@@ -1,4 +1,4 @@
-/* BigBBoy Agent Pulse UI v0.5.4 — Universal Native Obsidian Graph View Overlay
+/* BigBBoy Agent Pulse UI v0.5.5 — Universal Native Obsidian Graph View Overlay
  * Adaptive via Obsidian native CSS variables (--background-primary / --text-normal / --background-modifier-border).
  * Compact 12px-radius cards with 36x36 circular real Bot avatars, zero <button> pill leaks.
  */
@@ -18,7 +18,7 @@
 /* Right-side Floating Agent Dock */
 .t1p-graph-host .t1p-dock {
   position: absolute;
-  top: 92px;
+  top: 120px;
   right: 12px;
   bottom: 12px;
   width: 244px;

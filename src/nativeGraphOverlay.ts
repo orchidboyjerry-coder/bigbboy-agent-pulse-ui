@@ -406,7 +406,22 @@ class NativeGraphOverlayInstance {
     this.ripples = [];
   }
 
+  private updateDockTopOffset(): void {
+    const hostRect = this.hostEl.getBoundingClientRect();
+    let safeTop = 120;
+    const ctrl = this.hostEl.querySelector<HTMLElement>(".graph-controls");
+    if (ctrl) {
+      const r = ctrl.getBoundingClientRect();
+      // Only follow compact collapsed control capsules (never push dock down when full settings panel is open)
+      if (r.height > 0 && r.height <= 220 && r.bottom > hostRect.top) {
+        safeTop = Math.max(116, Math.min(240, Math.ceil(r.bottom - hostRect.top + 12)));
+      }
+    }
+    this.dockEl.style.top = `${safeTop}px`;
+  }
+
   private resizeCanvas(): void {
+    this.updateDockTopOffset();
     if (this.destroyed) return;
     const width = Math.max(1, Math.floor(this.hostEl.clientWidth));
     const height = Math.max(1, Math.floor(this.hostEl.clientHeight));
