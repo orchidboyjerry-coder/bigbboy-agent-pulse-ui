@@ -1,5 +1,5 @@
-import { Menu } from "obsidian";
-import { getStrings, I18nStrings } from "./i18n";
+import { Menu, setIcon } from "obsidian";
+import { getExtStrings, getStrings, I18nStrings, resolveLang } from "./i18n";
 import {
   ActivityRecord,
   AgentActivityState,
@@ -9,6 +9,7 @@ import {
   DockMode,
   GraphLayoutPreset,
   MissingLinkCandidate,
+  NodeTouchEntry,
   basenameOf,
   extractFallbackGlyph,
 } from "./types";
@@ -35,20 +36,42 @@ export interface DockPanelCallbacks {
   getHealthInfo: () => HealthInfo;
   isTestLoopRunning: () => boolean;
   isReplaying: () => boolean;
+  getReplayProgress: () => number;
+  isPresentationMode: () => boolean;
   isFrozen: () => boolean;
+  onTogglePresentationMode: () => void;
   onFitTribes: () => void;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
   onToggleTest: () => void;
   onToggleFreeze: () => void;
   onReplay: (taskId?: string) => void;
   onReconnect: () => void;
-  onToggleOverlayFlag: (flag: "showHeatmap" | "showOrphans" | "showMissingLinks") => void;
+  onToggleOverlayFlag: (flag: "showHeatmap" | "showOrphans" | "showMissingLinks" | "showHealthAudit") => void;
   onToggleSoloBot: (botId: string) => void;
   onHoverBot: (botId: string | null) => void;
   onFlyToNote: (nodePath: string) => void;
   onOpenNote: (nodePath: string) => void;
   onPersistDockMode: (mode: DockMode) => void;
   onDockModeChanged: () => void;
+  onDismissLegend?: () => void;
+  onToggleAuditSubFlag?: (sub: "auditShowOrphans" | "auditShowMissingLinks" | "auditShowBrokenStale" | "auditShowConflicts" | "auditShowBloated") => void;
+  onToggleFollowBot?: (botId: string) => void;
+  onToggleMuteBot?: (botId: string) => void;
+  isBotMuted?: (botId: string) => boolean;
+  onCopyDailyReport?: () => void;
+  onSaveDailyReport?: () => void;
+  isReplayPaused?: () => boolean;
+  onReplayTogglePause?: () => void;
+  onReplaySeek?: (fraction: number) => void;
+  onReplayStop?: () => void;
+}
+
+type OrbAction = "test" | "mode" | "trail" | "heat" | "audit" | "replay" | "zen";
+
+interface OrbControlDom {
+  el: HTMLElement;
+  iconEl: HTMLElement;
+  labelEl: HTMLElement;
 }
 
 function formatClock(ts: number): string {
@@ -75,27 +98,24 @@ export class DockPanel {
   public bottomEl: HTMLElement;
   private healthPopoverEl: HTMLElement;
   private missingLinkPopoverEl: HTMLElement;
+  private trailPopoverEl: HTMLElement;
+  private trailContainerEl: HTMLElement;
+  private nodeTracePopoverEl: HTMLElement;
+  private soloPillEl: HTMLElement;
+  private lastActivityOrHoverAt = Date.now();
+  private dockHovered = false;
 
-  private statusDotEl: HTMLElement;
-  private titleEl: HTMLElement;
-  private demoBadgeEl: HTMLElement;
-  private countEl: HTMLElement;
-  private fitBtnEl: HTMLElement;
-  private miniBtnEl: HTMLElement;
-  private collapseBtnEl: HTMLElement;
-
-  private tabLiveEl: HTMLElement;
-  private tabTrailEl: HTMLElement;
-  private testBtnEl: HTMLElement;
-  private freezeBtnEl: HTMLElement;
-
-  private heatToggleEl: HTMLElement;
-  private orphanToggleEl: HTMLElement;
-  private linkToggleEl: HTMLElement;
+  // Frosted liquid-glass control orb + left/right expanding control panel
+  private orbStageEl: HTMLElement;
+  private orbCoreEl: HTMLElement;
+  private orbCountEl: HTMLElement;
+  private orbStatusDotEl: HTMLElement;
+  private orbPanelEl: HTMLElement;
+  private panelOpen = false;
+  private controls = new Map<OrbAction, OrbControlDom>();
+  private lastTestIconState: boolean | null = null;
 
   private cardsContainerEl: HTMLElement;
-  private trailContainerEl: HTMLElement;
-
   private bottomTabsEl: HTMLElement;
   private stageBadgeEl: HTMLElement;
   private bottomDetailEl: HTMLElement;
@@ -110,173 +130,175 @@ export class DockPanel {
 
   private cardEls = new Map<string, HTMLElement>();
   private anchorEls = new Map<string, HTMLElement>();
+  private handoffAnchorEls = new Map<string, HTMLElement>();
   private badgeEls = new Map<string, HTMLElement>();
   private elapsedEls = new Map<string, HTMLElement>();
   private flipTimers = new Map<string, number>();
 
-  private dockMode: DockMode = "full";
-  private activeTab: "live" | "trail" = "live";
-  private isHoveringList = false;
+  private dockMode: DockMode = "mini";
+  private trailOpen = false;
   private lastRosterSignature = "";
   private lastTrailSignature = "";
+  private legendEl: HTMLElement | null = null;
+  private replayBarEl: HTMLElement | null = null;
+  private replayPauseBtn: HTMLElement | null = null;
+  private replaySliderEl: HTMLInputElement | null = null;
+  private replayTimeEl: HTMLElement | null = null;
+  private prevActiveBotIds = new Set<string>();
   private lastCardOrderKey = "";
   private lastRankAt = 0;
+  private rankFlushTimer: number | null = null;
+  private pendingRankIds: string[] | null = null;
+  private pendingRankOrderKey = "";
   private currentInputPath = "";
   private currentOutputPath = "";
   private healthOpen = false;
   private activeMissingCandidate: MissingLinkCandidate | null = null;
   private controlsObserver: MutationObserver | null = null;
-  private modeBeforeNativeDrawer: DockMode | null = null;
 
   constructor(hostEl: HTMLElement, cb: DockPanelCallbacks) {
     this.hostEl = hostEl;
     this.cb = cb;
-    this.dockMode = cb.getSettings().dockMode || "full";
+    this.dockMode = cb.getSettings().dockMode === "collapsed" ? "mini" : cb.getSettings().dockMode || "mini";
 
-    this.dockEl = this.hostEl.createDiv({ cls: "t1p-dock" });
+    // Frameless floating column: zero outer box, zero backdrop-filter artifact
+    this.dockEl = this.hostEl.createDiv({ cls: "t1p-dock t1p-dock-frameless" });
 
-    // Row 1: Health dot + Dynamic Title + Demo Badge + Count + Fit/Mini/Collapse
-    const row1 = this.dockEl.createDiv({ cls: "t1p-dock-row1" });
-    const brandWrap = row1.createDiv({ cls: "t1p-brand" });
-    this.statusDotEl = brandWrap.createEl("button", {
-      cls: "t1p-status-dot",
-      attr: { type: "button" },
+    // 1. Frosted liquid-glass control orb; panel opens sideways, never downward
+    this.orbStageEl = this.dockEl.createDiv({ cls: "t1p-orb-stage" });
+
+    this.orbCoreEl = this.orbStageEl.createEl("div", {
+      cls: "t1p-orb-core",
+      attr: { role: "button", tabindex: "0", "aria-expanded": "false" },
     });
-    this.statusDotEl.addEventListener("click", (e) => {
+    this.orbCountEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-count", text: "0" });
+    this.orbStatusDotEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-status-dot" });
+
+    this.orbCoreEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.setPanelOpen(!this.panelOpen);
+    });
+    this.orbCoreEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.setPanelOpen(!this.panelOpen);
+      }
+    });
+    this.orbCoreEl.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
       e.stopPropagation();
       this.toggleHealthPopover();
     });
 
-    this.titleEl = brandWrap.createSpan({ cls: "t1p-dock-title" });
-    this.demoBadgeEl = brandWrap.createSpan({ cls: "t1p-demo-badge" });
-    this.countEl = brandWrap.createSpan({ cls: "t1p-dock-count" });
+    this.orbPanelEl = this.orbStageEl.createDiv({
+      cls: "t1p-orb-panel",
+      attr: { role: "toolbar" },
+    });
+    this.addOrbControl(this.orbPanelEl, "test", "play", "t1p-orb-pill");
+    this.orbPanelEl.createSpan({ cls: "t1p-orb-sep" });
+    this.addOrbControl(this.orbPanelEl, "mode", "layout-grid", "t1p-orb-pill");
+    this.orbPanelEl.createSpan({ cls: "t1p-orb-sep" });
+    this.addOrbControl(this.orbPanelEl, "trail", "activity", "t1p-orb-chip");
+    this.addOrbControl(this.orbPanelEl, "heat", "flame", "t1p-orb-chip");
+    this.addOrbControl(this.orbPanelEl, "audit", "shield-check", "t1p-orb-chip");
+    const auditCtl = this.controls.get("audit");
+    if (auditCtl) {
+      auditCtl.el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openAuditSubMenu(e);
+      });
+    }
+    this.orbPanelEl.createSpan({ cls: "t1p-orb-sep" });
+    this.addOrbControl(this.orbPanelEl, "replay", "rotate-ccw", "t1p-orb-chip");
+    this.orbPanelEl.createSpan({ cls: "t1p-orb-sep" });
+    this.addOrbControl(this.orbPanelEl, "zen", "eye-off", "t1p-orb-chip");
 
-    const actions = row1.createDiv({ cls: "t1p-row1-actions" });
-    this.fitBtnEl = actions.createEl("button", {
-      cls: "t1p-icon-btn",
-      text: "⊞",
-      attr: { type: "button" },
-    });
-    this.fitBtnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onFitTribes();
-    });
-    this.fitBtnEl.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.openPresetMenu(e);
-    });
-
-    this.miniBtnEl = actions.createEl("button", {
-      cls: "t1p-icon-btn",
-      text: "▥",
-      attr: { type: "button" },
-    });
-    this.miniBtnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.setDockMode(this.dockMode === "mini" ? "full" : "mini", true);
-    });
-
-    this.collapseBtnEl = actions.createEl("button", {
-      cls: "t1p-icon-btn",
-      text: "›",
-      attr: { type: "button" },
-    });
-    this.collapseBtnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.setDockMode(this.dockMode === "collapsed" ? "full" : "collapsed", true);
+    this.dockEl.addEventListener("click", (e) => {
+      const target = e.target as Node | null;
+      if (this.panelOpen && target && !this.orbStageEl.contains(target)) {
+        this.setPanelOpen(false);
+      }
     });
 
-    // Row 2: Live | Trail segmented tabs + Test/Stop + conditional Freeze
-    const row2 = this.dockEl.createDiv({ cls: "t1p-dock-row2" });
-    const seg = row2.createDiv({ cls: "t1p-seg" });
-    this.tabLiveEl = seg.createEl("button", {
-      cls: "t1p-seg-btn is-active",
-      attr: { type: "button" },
-    });
-    this.tabLiveEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.setActiveTab("live");
-    });
-    this.tabTrailEl = seg.createEl("button", {
-      cls: "t1p-seg-btn",
-      attr: { type: "button" },
-    });
-    this.tabTrailEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.setActiveTab("trail");
-    });
-
-    const row2Right = row2.createDiv({ cls: "t1p-row2-right" });
-    this.freezeBtnEl = row2Right.createEl("button", {
-      cls: "t1p-pill-btn t1p-freeze-btn",
-      text: "⏸",
-      attr: { type: "button" },
-    });
-    this.freezeBtnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleFreeze();
-    });
-
-    this.testBtnEl = row2Right.createEl("button", {
-      cls: "t1p-pill-btn t1p-test-btn",
-      attr: { type: "button" },
-    });
-    this.testBtnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleTest();
-    });
-
-    // Subtle Overlay Toggles Strip (Heat / Orphans / Missing Links)
-    const overlayStrip = this.dockEl.createDiv({ cls: "t1p-overlay-strip" });
-    this.heatToggleEl = overlayStrip.createEl("button", {
-      cls: "t1p-chip-toggle",
-      attr: { type: "button" },
-    });
-    this.heatToggleEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleOverlayFlag("showHeatmap");
-    });
-
-    this.orphanToggleEl = overlayStrip.createEl("button", {
-      cls: "t1p-chip-toggle",
-      attr: { type: "button" },
-    });
-    this.orphanToggleEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleOverlayFlag("showOrphans");
-    });
-
-    this.linkToggleEl = overlayStrip.createEl("button", {
-      cls: "t1p-chip-toggle",
-      attr: { type: "button" },
-    });
-    this.linkToggleEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleOverlayFlag("showMissingLinks");
-    });
-
-    // Lists
-    this.cardsContainerEl = this.dockEl.createDiv({ cls: "t1p-cards" });
-    this.cardsContainerEl.addEventListener("mouseenter", () => {
-      this.isHoveringList = true;
-    });
+    // 2. Frameless Floating Bot Avatars Column
+    this.cardsContainerEl = this.dockEl.createDiv({ cls: "t1p-cards t1p-cards-frameless" });
+    const wakeHover = () => {
+      this.dockHovered = true;
+      this.lastActivityOrHoverAt = Date.now();
+      this.dockEl.removeClass("is-idle-dim");
+    };
+    const leaveHover = () => {
+      this.dockHovered = false;
+      this.lastActivityOrHoverAt = Date.now();
+    };
+    this.orbStageEl.addEventListener("mouseenter", wakeHover);
+    this.orbStageEl.addEventListener("mouseleave", leaveHover);
+    this.cardsContainerEl.addEventListener("mouseenter", wakeHover);
     this.cardsContainerEl.addEventListener("mouseleave", () => {
-      this.isHoveringList = false;
+      leaveHover();
       this.cb.onHoverBot(null);
     });
 
-    this.trailContainerEl = this.dockEl.createDiv({ cls: "t1p-trail" });
+    // Solo Spotlight dismissible pill
+    this.soloPillEl = this.hostEl.createDiv({
+      cls: "t1p-solo-pill is-hidden",
+      attr: { role: "button", tabindex: "0" },
+    });
+    this.soloPillEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const focused = this.cb.getFocusedBotId();
+      if (focused) this.cb.onToggleSoloBot(focused);
+    });
 
-    // Health Popover
-    this.healthPopoverEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-health-popover is-hidden" });
+    // 3. Floating Trail Popover (opened via panel "动态" chip)
+    this.trailPopoverEl = this.hostEl.createDiv({
+      cls: "t1p-popover t1p-trail-popover is-hidden",
+    });
+    const trailHead = this.trailPopoverEl.createDiv({ cls: "t1p-trail-pop-head" });
+    trailHead.createSpan({ cls: "t1p-pop-title", text: "Activity Trail" });
+    const reportBtn = trailHead.createEl("button", {
+      cls: "t1p-trail-report-btn",
+      text: getExtStrings(this.cb.getSettings().language).ctxReport,
+      attr: { type: "button" },
+    });
+    reportBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cb.onCopyDailyReport?.();
+    });
+    reportBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cb.onSaveDailyReport?.();
+    });
+    const trailCloseBtn = trailHead.createEl("div", {
+      cls: "t1p-icon-btn",
+      attr: { role: "button", tabindex: "0" },
+    });
+    setIcon(trailCloseBtn, "x");
+    trailCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.setTrailOpen(false);
+    });
+    this.trailContainerEl = this.trailPopoverEl.createDiv({ cls: "t1p-trail" });
 
-    // Missing-Link Confirmation Popover
+    // 4. Health Popover
+    this.healthPopoverEl = this.hostEl.createDiv({
+      cls: "t1p-popover t1p-health-popover is-hidden",
+    });
+
+    // 5. Missing-Link Confirmation Popover
     this.missingLinkPopoverEl = this.hostEl.createDiv({
       cls: "t1p-popover t1p-missing-popover is-hidden",
     });
 
-    // Bottom Flow Strip (100% hidden when idle!)
+    // 5b. Alt+Click Node Reverse Trace Popover
+    this.nodeTracePopoverEl = this.hostEl.createDiv({
+      cls: "t1p-popover t1p-node-trace-popover is-hidden",
+    });
+
+    // 6. Bottom Flow Strip (100% hidden when idle)
     this.bottomEl = this.hostEl.createDiv({ cls: "t1p-bottom is-idle" });
     this.bottomTabsEl = this.bottomEl.createDiv({ cls: "t1p-bottom-tabs" });
     const head = this.bottomEl.createDiv({ cls: "t1p-bottom-head" });
@@ -285,9 +307,9 @@ export class DockPanel {
     this.bottomDetailEl = this.bottomEl.createDiv({ cls: "t1p-bottom-grid" });
     this.stageInputWrapEl = this.bottomDetailEl.createDiv({ cls: "t1p-col" });
     this.stageInputLblEl = this.stageInputWrapEl.createSpan({ cls: "t1p-col-lbl" });
-    this.stageInputEl = this.stageInputWrapEl.createEl("button", {
+    this.stageInputEl = this.stageInputWrapEl.createEl("div", {
       cls: "t1p-col-val is-link",
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     this.stageInputEl.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -300,17 +322,166 @@ export class DockPanel {
 
     this.stageOutputWrapEl = this.bottomDetailEl.createDiv({ cls: "t1p-col" });
     this.stageOutputLblEl = this.stageOutputWrapEl.createSpan({ cls: "t1p-col-lbl" });
-    this.stageOutputEl = this.stageOutputWrapEl.createEl("button", {
+    this.stageOutputEl = this.stageOutputWrapEl.createEl("div", {
       cls: "t1p-col-val is-link",
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     this.stageOutputEl.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.currentOutputPath) this.cb.onOpenNote(this.currentOutputPath);
     });
 
+    // 7. Dismissible bottom-left 4-color micro-legend
+    const ext = getExtStrings(this.cb.getSettings().language);
+    if (!this.cb.getSettings().hideColorLegend) {
+      this.legendEl = this.hostEl.createDiv({
+        cls: "t1p-legend",
+        attr: { role: "button", tabindex: "0", title: ext.legendText },
+      });
+      const items: Array<[string, string]> = [
+        ["is-read", ext.legendText.split("·")[0]?.trim() || "Read"],
+        ["is-write", ext.legendText.split("·")[1]?.trim() || "Write"],
+        ["is-think", ext.legendText.split("·")[2]?.trim() || "Check"],
+        ["is-alert", ext.legendText.split("·")[3]?.trim() || "Alert"],
+      ];
+      for (const [dotCls, text] of items) {
+        const it = this.legendEl.createSpan({ cls: "t1p-legend-item" });
+        it.createSpan({ cls: `t1p-legend-dot ${dotCls}` });
+        it.createSpan({ text });
+      }
+      this.legendEl.createSpan({ cls: "t1p-legend-close", text: "×" });
+      this.legendEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.legendEl?.remove();
+        this.legendEl = null;
+        this.cb.onDismissLegend?.();
+      });
+    }
+
+    // 8. Scrubbable Mini Replay Timeline Bar
+    this.replayBarEl = this.hostEl.createDiv({ cls: "t1p-replay-bar is-hidden" });
+    this.replayPauseBtn = this.replayBarEl.createEl("button", {
+      cls: "t1p-replay-btn",
+      text: ext.replayPause,
+      attr: { type: "button" },
+    });
+    this.replayPauseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cb.onReplayTogglePause?.();
+    });
+    this.replaySliderEl = this.replayBarEl.createEl("input", {
+      cls: "t1p-replay-slider",
+      attr: { type: "range", min: "0", max: "100", value: "0" },
+    });
+    this.replaySliderEl.addEventListener("input", (e) => {
+      e.stopPropagation();
+      const val = Number((e.target as HTMLInputElement).value) / 100;
+      this.cb.onReplaySeek?.(val);
+    });
+    this.replayTimeEl = this.replayBarEl.createSpan({ cls: "t1p-replay-time", text: "0%" });
+    const replayStopBtn = this.replayBarEl.createEl("button", {
+      cls: "t1p-replay-btn",
+      text: "×",
+      attr: { type: "button", title: ext.replayClose },
+    });
+    replayStopBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cb.onReplayStop?.();
+    });
+
     this.attachControlsObserver();
     this.applyDockClasses();
+    this.syncDomState();
+  }
+
+  private openAuditSubMenu(e: MouseEvent): void {
+    const settings = this.cb.getSettings();
+    const ext = getExtStrings(settings.language);
+    const menu = new Menu();
+    const entries: Array<[
+      "auditShowOrphans" | "auditShowMissingLinks" | "auditShowBrokenStale" | "auditShowConflicts" | "auditShowBloated",
+      string,
+      boolean
+    ]> = [
+      ["auditShowOrphans", ext.auditSubOrphans, settings.auditShowOrphans !== false],
+      ["auditShowMissingLinks", ext.auditSubMissing, settings.auditShowMissingLinks !== false],
+      ["auditShowBrokenStale", ext.auditSubBrokenStale, settings.auditShowBrokenStale !== false],
+      ["auditShowConflicts", ext.auditSubConflicts, settings.auditShowConflicts !== false],
+      ["auditShowBloated", ext.auditSubBloated, settings.auditShowBloated !== false],
+    ];
+    for (const [key, title, checked] of entries) {
+      menu.addItem((item) => {
+        item.setTitle(title).setChecked(checked).onClick(() => {
+          this.cb.onToggleAuditSubFlag?.(key);
+        });
+      });
+    }
+    menu.showAtMouseEvent(e);
+  }
+
+  private addOrbControl(row: HTMLElement, key: OrbAction, icon: string, kind: string): void {
+    const el = row.createDiv({
+      cls: `${kind} t1p-orb-${key}`,
+      attr: { role: "button", tabindex: "0" },
+    });
+    const iconEl = el.createSpan({ cls: "t1p-orb-ctl-icon" });
+    setIcon(iconEl, icon);
+    const labelEl = el.createSpan({ cls: "t1p-orb-ctl-label" });
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.handleOrbAction(key);
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.handleOrbAction(key);
+      }
+    });
+    this.controls.set(key, { el, iconEl, labelEl });
+  }
+
+  private handleOrbAction(key: OrbAction): void {
+    switch (key) {
+      case "test":
+        this.cb.onToggleTest();
+        break;
+      case "mode":
+        this.setDockMode(this.dockMode === "full" ? "mini" : "full", true);
+        break;
+      case "trail":
+        this.setTrailOpen(!this.trailOpen);
+        break;
+      case "heat":
+        this.cb.onToggleOverlayFlag("showHeatmap");
+        break;
+      case "audit":
+        this.cb.onToggleOverlayFlag("showHealthAudit");
+        break;
+      case "replay":
+        this.cb.onReplay();
+        break;
+      case "zen":
+        this.setPanelOpen(false);
+        this.cb.onTogglePresentationMode();
+        break;
+    }
+  }
+
+  private setPanelOpen(open: boolean): void {
+    this.panelOpen = open;
+    this.orbStageEl.toggleClass("is-open", open);
+    this.orbCoreEl.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  private setTrailOpen(open: boolean): void {
+    this.trailOpen = open;
+    this.trailPopoverEl.toggleClass("is-hidden", !open);
+    if (open) {
+      this.healthOpen = false;
+      this.healthPopoverEl.addClass("is-hidden");
+      this.rebuildTrailIfNeeded(this.str());
+    }
     this.syncDomState();
   }
 
@@ -323,43 +494,25 @@ export class DockPanel {
   }
 
   public setDockMode(mode: DockMode, persist: boolean): void {
-    this.dockMode = mode;
-    if (persist) this.cb.onPersistDockMode(mode);
+    const safeMode: DockMode = mode === "collapsed" ? "mini" : mode;
+    this.dockMode = safeMode;
+    if (persist) this.cb.onPersistDockMode(safeMode);
     this.applyDockClasses();
     this.syncDomState();
     this.cb.onDockModeChanged();
   }
 
-  private setActiveTab(tab: "live" | "trail"): void {
-    this.activeTab = tab;
-    this.applyDockClasses();
-    this.syncDomState();
-  }
-
   private applyDockClasses(): void {
     const side = this.cb.getSettings().dockSide || "right";
+    const isExpanded = this.dockMode === "full";
     this.dockEl.toggleClass("is-left", side === "left");
     this.dockEl.toggleClass("is-right", side !== "left");
-
-    // Strict single-mode mutex
-    this.dockEl.toggleClass("mode-full-live", this.dockMode === "full" && this.activeTab === "live");
-    this.dockEl.toggleClass("mode-full-trail", this.dockMode === "full" && this.activeTab === "trail");
-    this.dockEl.toggleClass("mode-mini", this.dockMode === "mini");
-    this.dockEl.toggleClass("mode-collapsed", this.dockMode === "collapsed");
-
-    this.tabLiveEl.toggleClass("is-active", this.activeTab === "live");
-    this.tabTrailEl.toggleClass("is-active", this.activeTab === "trail");
-    this.miniBtnEl.toggleClass("is-active", this.dockMode === "mini");
-
-    this.collapseBtnEl.setText(
-      this.dockMode === "collapsed"
-        ? side === "left"
-          ? "›"
-          : "‹"
-        : side === "left"
-          ? "‹"
-          : "›"
-    );
+    this.dockEl.toggleClass("mode-expanded", isExpanded);
+    this.dockEl.toggleClass("mode-mini", !isExpanded);
+    this.trailPopoverEl.toggleClass("is-left-dock", side === "left");
+    this.healthPopoverEl.toggleClass("is-left-dock", side === "left");
+    this.trailPopoverEl.toggleClass("is-expanded-dock", isExpanded);
+    this.healthPopoverEl.toggleClass("is-expanded-dock", isExpanded);
   }
 
   private openPresetMenu(e: MouseEvent): void {
@@ -381,14 +534,131 @@ export class DockPanel {
   private toggleHealthPopover(): void {
     this.healthOpen = !this.healthOpen;
     this.healthPopoverEl.toggleClass("is-hidden", !this.healthOpen);
-    if (this.healthOpen) this.renderHealthPopover();
+    if (this.healthOpen) {
+      this.trailOpen = false;
+      this.trailPopoverEl.addClass("is-hidden");
+      this.renderHealthPopover();
+    }
   }
 
   public closePopovers(): void {
+    this.setPanelOpen(false);
     this.healthOpen = false;
+    this.trailOpen = false;
     this.healthPopoverEl.addClass("is-hidden");
-    this.activeMissingCandidate = null;
+    this.trailPopoverEl.addClass("is-hidden");
     this.missingLinkPopoverEl.addClass("is-hidden");
+    this.nodeTracePopoverEl.addClass("is-hidden");
+    this.activeMissingCandidate = null;
+  }
+
+  public closeAllChrome(): void {
+    this.setPanelOpen(false);
+    this.setTrailOpen(false);
+    this.closePopovers();
+  }
+
+  public showNodeTracePopover(
+    nodePath: string,
+    totalCount: number,
+    entries: NodeTouchEntry[],
+    x: number,
+    y: number
+  ): void {
+    const s = this.str();
+    const now = Date.now();
+    this.closePopovers();
+    this.nodeTracePopoverEl.empty();
+
+    const head = this.nodeTracePopoverEl.createDiv({ cls: "t1p-trace-head" });
+    const titleWrap = head.createDiv({ cls: "t1p-trace-title-wrap" });
+    titleWrap.createDiv({ cls: "t1p-pop-title", text: basenameOf(nodePath) });
+    titleWrap.createDiv({ cls: "t1p-trace-path", text: nodePath });
+    const closeBtn = head.createEl("div", {
+      cls: "t1p-icon-btn",
+      attr: { role: "button", tabindex: "0", title: s.nodeTraceClose },
+    });
+    setIcon(closeBtn, "x");
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.nodeTracePopoverEl.addClass("is-hidden");
+    });
+
+    this.nodeTracePopoverEl.createDiv({
+      cls: "t1p-trace-meta",
+      text: s.nodeTraceTotal(totalCount),
+    });
+
+    const list = this.nodeTracePopoverEl.createDiv({ cls: "t1p-trace-list" });
+    if (entries.length === 0) {
+      list.createDiv({ cls: "t1p-empty", text: s.nodeTraceEmpty });
+    } else {
+      for (const entry of entries.slice(0, 12)) {
+        const row = list.createDiv({ cls: "t1p-trace-row" });
+        const dot = row.createSpan({ cls: "t1p-trace-dot" });
+        dot.style.background = entry.botColor;
+        row.createSpan({ cls: "t1p-trace-bot", text: entry.botName });
+        const actionLabel =
+          entry.action === "write"
+            ? s.writing
+            : entry.action === "think"
+              ? s.stateThinking
+              : entry.action === "error"
+                ? s.stateError
+                : s.reading;
+        row.createSpan({
+          cls: `t1p-trace-act is-${entry.action}`,
+          text: actionLabel,
+        });
+        const agoSec = Math.max(0, Math.floor((now - entry.ts) / 1000));
+        const agoText =
+          agoSec < 5
+            ? "now"
+            : agoSec < 60
+              ? `${agoSec}s`
+              : agoSec < 3600
+                ? `${Math.floor(agoSec / 60)}m`
+                : `${Math.floor(agoSec / 3600)}h`;
+        row.createSpan({ cls: "t1p-trace-ago", text: agoText });
+      }
+    }
+
+    const actions = this.nodeTracePopoverEl.createDiv({ cls: "t1p-pop-actions" });
+    const openBtn = actions.createEl("div", {
+      cls: "t1p-pop-btn is-primary",
+      text: s.nodeTraceOpenNote,
+      attr: { role: "button", tabindex: "0" },
+    });
+    openBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.nodeTracePopoverEl.addClass("is-hidden");
+      this.cb.onOpenNote(nodePath);
+    });
+
+    const maxLeft = Math.max(12, this.hostEl.clientWidth - 280);
+    const maxTop = Math.max(12, this.hostEl.clientHeight - 240);
+    this.nodeTracePopoverEl.style.left = `${Math.max(12, Math.min(maxLeft, x + 14))}px`;
+    this.nodeTracePopoverEl.style.top = `${Math.max(12, Math.min(maxTop, y - 10))}px`;
+    this.nodeTracePopoverEl.removeClass("is-hidden");
+  }
+
+  private refreshIdleDim(): void {
+    const sessions = this.cb.getActiveSessions();
+    const busy =
+      sessions.size > 0 ||
+      this.panelOpen ||
+      this.trailOpen ||
+      this.healthOpen ||
+      this.dockHovered ||
+      this.cb.isReplaying() ||
+      Boolean(this.cb.getFocusedBotId());
+    if (busy) {
+      this.lastActivityOrHoverAt = Date.now();
+      this.dockEl.removeClass("is-idle-dim");
+      return;
+    }
+    const idleFor = Date.now() - this.lastActivityOrHoverAt;
+    this.dockEl.toggleClass("is-idle-dim", idleFor >= 30000);
   }
 
   public showMissingLinkPopover(
@@ -407,20 +677,20 @@ export class DockPanel {
       text: s.missingLinkDesc(basenameOf(cand.fromPath), basenameOf(cand.toPath), cand.count),
     });
     const btns = this.missingLinkPopoverEl.createDiv({ cls: "t1p-pop-actions" });
-    const addBtn = btns.createEl("button", {
+    const addBtn = btns.createEl("div", {
       cls: "t1p-pop-btn is-primary",
       text: s.missingLinkAdd,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     addBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.closePopovers();
       onAccept();
     });
-    const disBtn = btns.createEl("button", {
+    const disBtn = btns.createEl("div", {
       cls: "t1p-pop-btn",
       text: s.missingLinkDismiss,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     disBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -439,7 +709,7 @@ export class DockPanel {
     const s = this.str();
     const info = this.cb.getHealthInfo();
     this.healthPopoverEl.empty();
-    this.healthPopoverEl.createDiv({ cls: "t1p-pop-title", text: s.healthTitle });
+    this.healthPopoverEl.createDiv({ cls: "t1p-pop-title", text: `${s.dockTitle} v${this.cb.getVersion()} · ${s.healthTitle}` });
 
     const addRow = (k: string, v: string, tone?: "ok" | "warn" | "err") => {
       const row = this.healthPopoverEl.createDiv({ cls: "t1p-pop-row" });
@@ -466,10 +736,10 @@ export class DockPanel {
     );
 
     const actions = this.healthPopoverEl.createDiv({ cls: "t1p-pop-actions" });
-    const btn = actions.createEl("button", {
+    const btn = actions.createEl("div", {
       cls: "t1p-pop-btn is-primary",
       text: s.healthReconnect,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -480,21 +750,35 @@ export class DockPanel {
 
   public getBotAnchorPoint(botId: string): { x: number; y: number } | null {
     const hostRect = this.hostEl.getBoundingClientRect();
-    const isLeft = this.cb.getSettings().dockSide === "left";
-    if (this.dockMode === "collapsed") {
-      const dockRect = this.dockEl.getBoundingClientRect();
-      return {
-        x: (isLeft ? dockRect.right : dockRect.left) - hostRect.left,
-        y: dockRect.top - hostRect.top + dockRect.height * 0.5,
-      };
-    }
     const anchor = this.anchorEls.get(botId);
     if (!anchor) return null;
     const rect = anchor.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return null;
     return {
-      x: (isLeft ? rect.right : rect.left) - hostRect.left,
-      y: rect.top - hostRect.top + rect.height * 0.5,
+      x: rect.left + rect.width * 0.5 - hostRect.left,
+      y: rect.top + rect.height * 0.5 - hostRect.top,
+    };
+  }
+
+  public getBotHandoffAnchorPoint(botId: string): { x: number; y: number } | null {
+    const hostRect = this.hostEl.getBoundingClientRect();
+    const rightAnchor = this.handoffAnchorEls.get(botId);
+    if (rightAnchor) {
+      const aRect = rightAnchor.getBoundingClientRect();
+      if (aRect.width > 0 || aRect.height > 0) {
+        return {
+          x: aRect.left + aRect.width * 0.5 - hostRect.left,
+          y: aRect.top + aRect.height * 0.5 - hostRect.top,
+        };
+      }
+    }
+    const card = this.cardEls.get(botId);
+    if (!card) return null;
+    const rect = card.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return null;
+    return {
+      x: rect.right - hostRect.left + 8,
+      y: rect.top + rect.height * 0.5 - hostRect.top,
     };
   }
 
@@ -539,6 +823,7 @@ export class DockPanel {
         }
       }
     }
+    this.refreshIdleDim();
     if (this.healthOpen) this.renderHealthPopover();
   }
 
@@ -548,51 +833,107 @@ export class DockPanel {
     const agents = this.cb.getAgents();
     const sessions = this.cb.getActiveSessions();
     const testing = this.cb.isTestLoopRunning();
-    const replaying = this.cb.isReplaying();
-    const frozen = this.cb.isFrozen();
     const health = this.cb.getHealthInfo();
 
     this.applyDockClasses();
 
-    // Dynamic version from manifest.json (never hardcoded!)
-    this.titleEl.setText(`${s.dockTitle} v${this.cb.getVersion()}`);
-    this.demoBadgeEl.setText(s.demoBadge);
-    this.demoBadgeEl.toggleClass("is-visible", testing);
-    this.countEl.setText(s.agentCount(agents.length));
+    // Update frosted control orb
+    const activeCount = sessions.size;
+    this.orbCoreEl.toggleClass("is-busy", activeCount > 0);
+    this.orbCoreEl.toggleClass("is-testing", testing);
+    this.orbCountEl.setText(String(activeCount));
+    this.orbCoreEl.setAttribute(
+      "title",
+      `${s.dockTitle} v${this.cb.getVersion()} (${activeCount > 0 ? `${activeCount} active` : s.idle}) · Right-click for health`
+    );
 
-    this.statusDotEl.toggleClass("is-ok", health.listening && health.stalledCount === 0);
-    this.statusDotEl.toggleClass("is-warn", health.listening && health.stalledCount > 0);
-    this.statusDotEl.toggleClass("is-err", !health.listening);
-    this.statusDotEl.setAttribute("aria-label", s.healthTitle);
-    this.statusDotEl.setAttribute("title", s.healthTitle);
+    this.orbStatusDotEl.toggleClass("is-ok", health.listening && health.stalledCount === 0);
+    this.orbStatusDotEl.toggleClass("is-warn", health.listening && health.stalledCount > 0);
+    this.orbStatusDotEl.toggleClass("is-err", !health.listening);
 
-    this.fitBtnEl.setAttribute("title", s.fitTitle);
-    this.miniBtnEl.setAttribute("title", s.miniTitle);
-    this.collapseBtnEl.setAttribute("title", this.dockMode === "collapsed" ? s.expand : s.collapse);
+    const isExpanded = this.dockMode === "full";
+    const zh = resolveLang(settings.language) === "zh";
 
-    this.tabLiveEl.setText(s.tabLive);
-    this.tabTrailEl.setText(s.tabTrail);
+    const ctlTest = this.controls.get("test");
+    if (ctlTest) {
+      ctlTest.labelEl.setText(testing ? s.stopTest : zh ? "演示" : s.testPulse);
+      ctlTest.el.toggleClass("is-active", testing);
+      ctlTest.el.toggleClass("is-running", testing);
+      ctlTest.el.setAttribute("title", testing ? s.stopTestTitle : s.testPulseTitle);
+      if (this.lastTestIconState !== testing) {
+        setIcon(ctlTest.iconEl, testing ? "square" : "play");
+        this.lastTestIconState = testing;
+      }
+    }
+    const ctlMode = this.controls.get("mode");
+    if (ctlMode) {
+      ctlMode.labelEl.setText(isExpanded ? s.mini : zh ? "大卡片" : s.expand);
+      ctlMode.el.toggleClass("is-active", isExpanded);
+      ctlMode.el.setAttribute("title", s.miniTitle);
+    }
+    const ctlTrail = this.controls.get("trail");
+    if (ctlTrail) {
+      ctlTrail.labelEl.setText(s.tabTrail);
+      ctlTrail.el.toggleClass("is-active", this.trailOpen);
+    }
+    const ctlHeat = this.controls.get("heat");
+    if (ctlHeat) {
+      ctlHeat.labelEl.setText(s.toggleHeatmap);
+      ctlHeat.el.toggleClass("is-active", Boolean(settings.showHeatmap));
+    }
+    const ext = getExtStrings(settings.language);
+    const ctlAudit = this.controls.get("audit");
+    if (ctlAudit) {
+      ctlAudit.labelEl.setText(ext.auditShort);
+      ctlAudit.el.toggleClass("is-active", Boolean(settings.showHealthAudit));
+      ctlAudit.el.setAttribute("title", ext.auditTitle);
+    }
+    const reportBtn = this.trailPopoverEl.querySelector<HTMLElement>(".t1p-trail-report-btn");
+    if (reportBtn) reportBtn.setText(ext.ctxReport);
+    if (this.replayBarEl) {
+      const replaying = this.cb.isReplaying();
+      this.replayBarEl.toggleClass("is-hidden", !replaying);
+      if (replaying) {
+        const prog = Math.round(this.cb.getReplayProgress() * 100);
+        if (this.replaySliderEl) this.replaySliderEl.value = String(prog);
+        if (this.replayTimeEl) this.replayTimeEl.setText(`${prog}%`);
+        if (this.replayPauseBtn) {
+          this.replayPauseBtn.setText(this.cb.isReplayPaused?.() ? ext.replayPlay : ext.replayPause);
+        }
+      }
+    }
+    const ctlReplay = this.controls.get("replay");
+    if (ctlReplay) {
+      const replaying = this.cb.isReplaying();
+      const prog = Math.round(this.cb.getReplayProgress() * 100);
+      ctlReplay.labelEl.setText(replaying && prog > 0 ? `${s.replay} ${prog}%` : s.replay);
+      ctlReplay.el.toggleClass("is-active", replaying);
+      ctlReplay.el.setAttribute("title", s.replayTitle);
+    }
+    const ctlZen = this.controls.get("zen");
+    if (ctlZen) {
+      const zen = this.cb.isPresentationMode();
+      ctlZen.labelEl.setText(s.zenMode);
+      ctlZen.el.toggleClass("is-active", zen);
+      ctlZen.el.setAttribute("title", s.zenModeTitle);
+    }
 
-    this.testBtnEl.setText(testing ? `⏹ ${s.stopTest}` : `⚡ ${s.testPulse}`);
-    this.testBtnEl.setAttribute("title", testing ? s.stopTestTitle : s.testPulseTitle);
-    this.testBtnEl.toggleClass("is-running", testing);
+    const focusedId = this.cb.getFocusedBotId();
+    const focusedAgent = focusedId ? agents.find((a) => a.id === focusedId) : null;
+    if (focusedAgent) {
+      this.soloPillEl.setText(`${s.soloPillLabel(focusedAgent.name)} ×`);
+      this.soloPillEl.removeClass("is-hidden");
+    } else {
+      this.soloPillEl.addClass("is-hidden");
+    }
+    this.refreshIdleDim();
 
-    const showFreeze = testing || replaying || sessions.size > 0;
-    this.freezeBtnEl.toggleClass("is-visible", showFreeze);
-    this.freezeBtnEl.toggleClass("is-active", frozen);
-    this.freezeBtnEl.setText(frozen ? "▶" : "⏸");
-    this.freezeBtnEl.setAttribute("title", s.freezeTitle);
-
-    this.heatToggleEl.setText(`🔥 ${s.toggleHeatmap}`);
-    this.heatToggleEl.toggleClass("is-active", Boolean(settings.showHeatmap));
-    this.orphanToggleEl.setText(`🧭 ${s.toggleOrphans}`);
-    this.orphanToggleEl.toggleClass("is-active", Boolean(settings.showOrphans));
-    this.linkToggleEl.setText(`🔗 ${s.toggleMissingLinks}`);
-    this.linkToggleEl.toggleClass("is-active", Boolean(settings.showMissingLinks));
+    const trailTitle = this.trailPopoverEl.querySelector<HTMLElement>(".t1p-pop-title");
+    if (trailTitle) trailTitle.setText(s.tabTrail);
 
     this.rebuildCardsIfNeeded(agents, s, health.port);
     this.updateCardsState(agents, sessions, s);
-    this.rebuildTrailIfNeeded(s);
+    if (this.trailOpen) this.rebuildTrailIfNeeded(s);
     this.updateBottomStrip(sessions, s);
     if (this.healthOpen) this.renderHealthPopover();
   }
@@ -605,6 +946,7 @@ export class DockPanel {
     this.cardsContainerEl.empty();
     this.cardEls.clear();
     this.anchorEls.clear();
+    this.handoffAnchorEls.clear();
     this.badgeEls.clear();
     this.elapsedEls.clear();
 
@@ -619,6 +961,7 @@ export class DockPanel {
       card.style.setProperty("--bot-rgb", agent.accentRgb);
 
       const anchor = card.createSpan({ cls: "t1p-anchor" });
+      const rightAnchor = card.createSpan({ cls: "t1p-anchor-right" });
       const avatarWrap = card.createDiv({ cls: "t1p-avatar" });
       if (agent.avatarUrl) {
         const img = avatarWrap.createEl("img", {
@@ -639,14 +982,14 @@ export class DockPanel {
         });
       }
 
-      const body = card.createDiv({ cls: "t1p-card-body" });
-      const topLine = body.createDiv({ cls: "t1p-card-top" });
+      // Sleek hover flyout pill (appears to the left of the floating avatar)
+      const flyout = card.createDiv({ cls: "t1p-avatar-flyout" });
+      const topLine = flyout.createDiv({ cls: "t1p-card-top" });
       topLine.createSpan({ cls: "t1p-card-name", text: agent.name });
       const meta = topLine.createDiv({ cls: "t1p-card-meta" });
       const badge = meta.createSpan({ cls: "t1p-state-pill", text: s.idle });
       const elapsed = meta.createSpan({ cls: "t1p-elapsed" });
-
-      const subLine = body.createDiv({ cls: "t1p-card-sub" });
+      const subLine = flyout.createDiv({ cls: "t1p-card-sub" });
       subLine.setText(agent.duty || "");
 
       card.addEventListener("mouseenter", () => {
@@ -675,11 +1018,58 @@ export class DockPanel {
         e.stopPropagation();
         const sess = this.cb.getActiveSessions().get(agent.id);
         const targetNote = sess?.outputPath || sess?.inputPath || sess?.targetQueries[0] || "";
-        if (targetNote) this.cb.onFlyToNote(targetNote);
+        if (targetNote) {
+          this.cb.onFlyToNote(targetNote);
+          this.cb.onOpenNote(targetNote);
+        }
+      });
+      card.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const settings = this.cb.getSettings();
+        const ext = getExtStrings(settings.language);
+        const menu = new Menu();
+        const sess = this.cb.getActiveSessions().get(agent.id);
+        const targetNote = sess?.outputPath || sess?.inputPath || sess?.targetQueries[0] || "";
+        menu.addItem((item) => {
+          item
+            .setTitle(ext.ctxSolo)
+            .setChecked(this.cb.getFocusedBotId() === agent.id)
+            .onClick(() => this.cb.onToggleSoloBot(agent.id));
+        });
+        if (targetNote) {
+          menu.addItem((item) => {
+            item.setTitle(ext.ctxFocus).onClick(() => {
+              this.cb.onFlyToNote(targetNote);
+              this.cb.onOpenNote(targetNote);
+            });
+          });
+        }
+        menu.addItem((item) => {
+          item
+            .setTitle(ext.ctxFollow)
+            .setChecked(settings.followBotId === agent.id)
+            .onClick(() => this.cb.onToggleFollowBot?.(agent.id));
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle(ext.ctxMute)
+            .setChecked(Boolean(this.cb.isBotMuted?.(agent.id)))
+            .onClick(() => this.cb.onToggleMuteBot?.(agent.id));
+        });
+        menu.addSeparator();
+        menu.addItem((item) => {
+          item.setTitle(s.tabTrail).onClick(() => this.setTrailOpen(true));
+        });
+        menu.addItem((item) => {
+          item.setTitle(ext.ctxReport).onClick(() => this.cb.onCopyDailyReport?.());
+        });
+        menu.showAtMouseEvent(e);
       });
 
       this.cardEls.set(agent.id, card);
       this.anchorEls.set(agent.id, anchor);
+      this.handoffAnchorEls.set(agent.id, rightAnchor);
       this.badgeEls.set(agent.id, badge);
       this.elapsedEls.set(agent.id, elapsed);
     }
@@ -690,6 +1080,18 @@ export class DockPanel {
     sessions: Map<string, BotSession>,
     s: I18nStrings
   ): void {
+    for (const prevId of Array.from(this.prevActiveBotIds)) {
+      if (!sessions.has(prevId)) {
+        const cardEl = this.cardEls.get(prevId);
+        const avWrap = cardEl?.querySelector<HTMLElement>(".t1p-avatar");
+        if (avWrap) {
+          avWrap.querySelector(".t1p-done-check")?.remove();
+          const chk = avWrap.createSpan({ cls: "t1p-done-check", text: "✓" });
+          window.setTimeout(() => chk.remove(), 1050);
+        }
+      }
+    }
+    this.prevActiveBotIds = new Set(sessions.keys());
     const focused = this.cb.getFocusedBotId();
     const now = Date.now();
 
@@ -708,6 +1110,16 @@ export class DockPanel {
       card.toggleClass("is-error", Boolean(sess?.isError));
       card.toggleClass("is-waiting", sess?.state === "waiting");
       card.toggleClass("is-stalled", Boolean(sess?.isStalled));
+      const isDashedBeam = Boolean(
+        sess &&
+          !sess.isError &&
+          (sess.state === "thinking" ||
+            sess.state === "coding" ||
+            sess.state === "waiting" ||
+            sess.isStalled)
+      );
+      card.toggleClass("is-beam-dashed", isDashedBeam);
+      card.toggleClass("is-beam-solid", Boolean(sess && !isDashedBeam));
 
       const sub = card.querySelector<HTMLElement>(".t1p-card-sub");
       if (sess) {
@@ -715,19 +1127,10 @@ export class DockPanel {
         elapsed.setText(formatElapsed(sess.startedAt, now));
         const noteLabel = sess.outputLabel || sess.inputLabel || "";
         if (sub) sub.setText(noteLabel || sess.statusText || sess.processLabel);
-
-        const tipLines = [`${s.tipAction}: ${this.stateLabel(sess.state, s)}`];
-        if (sess.toolName) tipLines.push(`${s.tipTool}: ${sess.toolName}`);
-        if (sess.taskId) tipLines.push(`${s.tipTask}: ${sess.taskId}`);
-        if (noteLabel) tipLines.push(`${s.tipNote}: ${noteLabel}`);
-        tipLines.push(`${s.tipElapsed}: ${formatElapsed(sess.startedAt, now)}`);
-        if (sess.isStalled) tipLines.push(s.tipStalled);
-        card.setAttribute("title", tipLines.join("\n"));
       } else {
         badge.setText(s.idle);
         elapsed.setText("");
         if (sub) sub.setText(agent.duty || "");
-        card.setAttribute("title", agent.duty || agent.name);
       }
     }
 
@@ -747,11 +1150,35 @@ export class DockPanel {
       const st = sessions.get(a.id);
       return Boolean(st && (st.isError || st.state === "waiting" || st.isStalled));
     });
-    if (orderKey !== this.lastCardOrderKey && (!this.isHoveringList || hasUrgent)) {
-      if (now - this.lastRankAt > 280 || hasUrgent) {
+    if (orderKey !== this.lastCardOrderKey) {
+      const orderedIds = ranked.map((a) => a.id);
+      const elapsed = now - this.lastRankAt;
+      if (elapsed > 180 || hasUrgent || !this.lastCardOrderKey) {
+        if (this.rankFlushTimer !== null) {
+          window.clearTimeout(this.rankFlushTimer);
+          this.rankFlushTimer = null;
+        }
+        this.pendingRankIds = null;
+        this.pendingRankOrderKey = "";
         this.lastCardOrderKey = orderKey;
         this.lastRankAt = now;
-        this.applyFlipOrder(ranked.map((a) => a.id));
+        this.applyFlipOrder(orderedIds);
+      } else {
+        this.pendingRankIds = orderedIds;
+        this.pendingRankOrderKey = orderKey;
+        if (this.rankFlushTimer === null) {
+          this.rankFlushTimer = window.setTimeout(() => {
+            this.rankFlushTimer = null;
+            if (this.pendingRankIds && this.pendingRankOrderKey !== this.lastCardOrderKey) {
+              this.lastCardOrderKey = this.pendingRankOrderKey;
+              this.lastRankAt = Date.now();
+              const ids = this.pendingRankIds;
+              this.pendingRankIds = null;
+              this.pendingRankOrderKey = "";
+              this.applyFlipOrder(ids);
+            }
+          }, Math.max(30, 185 - elapsed));
+        }
       }
     }
   }
@@ -794,7 +1221,6 @@ export class DockPanel {
   }
 
   private rebuildTrailIfNeeded(s: I18nStrings): void {
-    if (this.activeTab !== "trail") return;
     const trail = this.cb.getActivityTrail();
     const sig = trail.map((r) => r.id).join(",");
     if (sig === this.lastTrailSignature) return;
@@ -802,12 +1228,11 @@ export class DockPanel {
 
     this.trailContainerEl.empty();
 
-    // 5x Movie Replay bar (Today + distinct task_ids)
     const replayBar = this.trailContainerEl.createDiv({ cls: "t1p-replay-bar" });
-    const todayBtn = replayBar.createEl("button", {
+    const todayBtn = replayBar.createEl("div", {
       cls: "t1p-replay-chip is-primary",
       text: s.replayToday,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     todayBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -818,10 +1243,10 @@ export class DockPanel {
       new Set(trail.filter((r) => !r.isTest && r.taskId).map((r) => r.taskId as string))
     ).slice(0, 3);
     for (const tid of taskIds) {
-      const tBtn = replayBar.createEl("button", {
+      const tBtn = replayBar.createEl("div", {
         cls: "t1p-replay-chip",
         text: s.replayTask(tid),
-        attr: { type: "button" },
+        attr: { role: "button", tabindex: "0" },
       });
       tBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -878,10 +1303,10 @@ export class DockPanel {
     this.bottomTabsEl.empty();
     if (list.length > 1) {
       for (const sess of list) {
-        const pill = this.bottomTabsEl.createEl("button", {
+        const pill = this.bottomTabsEl.createEl("div", {
           cls: `t1p-btab${sess.bot.id === active.bot.id ? " is-active" : ""}`,
           text: sess.bot.name,
-          attr: { type: "button" },
+          attr: { role: "button", tabindex: "0" },
         });
         pill.style.setProperty("--bot-color", sess.bot.color);
         pill.addEventListener("click", (e) => {
@@ -899,7 +1324,6 @@ export class DockPanel {
     );
     this.stageBadgeEl.style.setProperty("--bot-color", active.isError ? "#dc2626" : active.bot.color);
 
-    // Zero self-loop & clean empty hiding for pure thinking/coding
     const hasInput = Boolean(active.inputPath);
     const hasOutput = Boolean(active.outputPath && active.outputPath !== active.inputPath);
 
@@ -923,26 +1347,30 @@ export class DockPanel {
     if (!controls) return;
     this.controlsObserver = new MutationObserver(() => {
       const open = !controls.classList.contains("is-close");
-      if (open && this.dockMode === "full") {
-        this.modeBeforeNativeDrawer = this.dockMode;
-        this.setDockMode("mini", false);
-      } else if (!open && this.modeBeforeNativeDrawer) {
-        const prev = this.modeBeforeNativeDrawer;
-        this.modeBeforeNativeDrawer = null;
-        this.setDockMode(prev, false);
+      if (open && this.panelOpen) {
+        this.setPanelOpen(false);
       }
     });
     this.controlsObserver.observe(controls, { attributes: true, attributeFilter: ["class"] });
   }
 
   public destroy(): void {
+    if (this.rankFlushTimer !== null) {
+      window.clearTimeout(this.rankFlushTimer);
+      this.rankFlushTimer = null;
+    }
     for (const t of this.flipTimers.values()) window.clearTimeout(t);
     this.flipTimers.clear();
     this.controlsObserver?.disconnect();
     this.controlsObserver = null;
     this.dockEl.remove();
+    this.legendEl?.remove();
+    this.replayBarEl?.remove();
     this.bottomEl.remove();
+    this.trailPopoverEl.remove();
     this.healthPopoverEl.remove();
     this.missingLinkPopoverEl.remove();
+    this.nodeTracePopoverEl.remove();
+    this.soloPillEl.remove();
   }
 }

@@ -1,5 +1,5 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
-import { getStrings } from "./i18n";
+import { getExtStrings, getStrings } from "./i18n";
 import type BigBBoyAgentPulsePlugin from "./main";
 import { DockSide, hexToRgbString, pickPaletteColor } from "./types";
 
@@ -25,6 +25,111 @@ export class ConstellationSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(str.settingsHeading(this.plugin.manifest.version))
       .setHeading();
+
+    // ⚡ 30-Second Quick Onboarding Wizard (top of Settings for Marketplace users)
+    const wizardCard = containerEl.createDiv({ cls: "t1p-wizard-card" });
+    const wPort = this.plugin.settings.port || 18923;
+    const wTok = this.plugin.settings.authToken?.trim();
+    const wAuthCurl = wTok ? ` -H "Authorization: Bearer ${wTok}"` : "";
+    const wAuthPy = wTok ? `, "Authorization": "Bearer ${wTok}"` : "";
+    const wCurl = `curl -s -X POST http://127.0.0.1:${wPort}/event -H "Content-Type: application/json"${wAuthCurl} -d '{"bot_id":"Agent-1","state":"writing","phase":"progress","output_path":"README.md","process_label":"Updating note"}'`;
+    const wHook = JSON.stringify(
+      {
+        hooks: {
+          PostToolUse: [
+            {
+              matcher: "Write|Edit",
+              hooks: [
+                {
+                  type: "command",
+                  command: `curl -s -X POST http://127.0.0.1:${wPort}/event -H "Content-Type: application/json"${wAuthCurl} -d '{"bot_id":"Claude-Code","state":"writing","output_path":"$CLAUDE_FILE_PATH","tool_name":"Write"}'`,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      null,
+      2
+    );
+    const wPy = `import urllib.request, json\nreq = urllib.request.Request("http://127.0.0.1:${wPort}/event", data=json.dumps({"bot_id":"Agent-1","state":"writing","output_path":"README.md","process_label":"Updating note"}).encode(), headers={"Content-Type":"application/json"${wAuthPy}})\nurllib.request.urlopen(req, timeout=2)`;
+
+    new Setting(wizardCard).setName(str.wizardHeading).setHeading();
+    const statusBox = wizardCard.createDiv({ cls: "t1p-wizard-status" });
+    const diagInit = this.plugin.overlayManager.getDiagnostics();
+    const initOk = this.plugin.eventServer.isListening();
+    statusBox.addClass(initOk ? "is-ok" : "is-err");
+    statusBox.setText(
+      initOk
+        ? `● 127.0.0.1:${this.plugin.eventServer.getBoundPort()} · Active Agents: ${diagInit.activeAgents.length} · Graph Nodes: ${diagInit.nativeNodesCount} (${diagInit.vaultNotesCount} notes)`
+        : `● Server offline (${this.plugin.eventServer.getLastError() || "not listening"})`
+    );
+
+    const runHealthCheck = async () => {
+      statusBox.removeClass("is-ok", "is-err");
+      statusBox.setText("Checking http://127.0.0.1:" + wPort + "/health ...");
+      try {
+        const res = await fetch(`http://127.0.0.1:${wPort}/health`, { method: "GET" });
+        const data = (await res.json()) as { ok?: boolean; port?: number };
+        const d = this.plugin.overlayManager.getDiagnostics();
+        if (res.ok && data?.ok !== false) {
+          statusBox.addClass("is-ok");
+          statusBox.setText(
+            `✓ 127.0.0.1:${wPort}/health OK · Active Agents: ${d.activeAgents.length} · Graph Nodes: ${d.nativeNodesCount} (${d.vaultNotesCount} notes)`
+          );
+        } else {
+          statusBox.addClass("is-err");
+          statusBox.setText(`✕ HTTP ${res.status} on 127.0.0.1:${wPort}/health`);
+        }
+      } catch (err) {
+        statusBox.addClass("is-err");
+        statusBox.setText(`✕ Cannot reach 127.0.0.1:${wPort}/health (${err instanceof Error ? err.message : String(err)})`);
+      }
+    };
+
+    const sendRealTestPulse = async () => {
+      const files = this.app.vault.getMarkdownFiles();
+      const targetNote = files[0]?.path || "README.md";
+      const payload = {
+        bot_id: "QuickStart",
+        bot_name: "QuickStart Bot",
+        state: "writing",
+        direction: "write",
+        phase: "progress",
+        output_path: targetNote,
+        process_label: "QuickStart Test Pulse",
+        ttl_ms: 8000,
+      };
+      try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (wTok) headers["Authorization"] = `Bearer ${wTok}`;
+        const res = await fetch(`http://127.0.0.1:${wPort}/event`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch {
+        this.plugin.overlayManager.handleEvent(payload);
+      }
+      new Notice(str.noticeSelfTestSent);
+      await runHealthCheck();
+    };
+
+    new Setting(wizardCard)
+      .setName("Live Diagnostics & Pulse")
+      .addButton((b) => b.setButtonText(str.wizardHealthBtn).onClick(() => void runHealthCheck()))
+      .addButton((b) =>
+        b.setCta().setButtonText(str.wizardPulseBtn).onClick(() => void sendRealTestPulse())
+      );
+
+    new Setting(wizardCard)
+      .setName("Quick Copy")
+      .addButton((b) => b.setButtonText(str.wizardCopyCurl).onClick(() => this.copySnippet("curl", wCurl)))
+      .addButton((b) =>
+        b.setButtonText(str.wizardCopyHook).onClick(() => this.copySnippet("Codex / Claude Hook", wHook))
+      )
+      .addButton((b) => b.setButtonText(str.wizardCopyPy).onClick(() => this.copySnippet("Python", wPy)));
 
     new Setting(containerEl)
       .setName(str.setLang)
@@ -120,6 +225,67 @@ export class ConstellationSettingTab extends PluginSettingTab {
               this.plugin.settings.afterglowMinutes = parsed;
               await this.plugin.saveSettings();
             }
+          })
+      );
+
+    const ext = getExtStrings(this.plugin.settings.language);
+    new Setting(containerEl)
+      .setName(`${ext.tpMassDel} (%)`)
+      .setDesc(`${ext.tpMassDel} (default: 35%)`)
+      .addText((text) =>
+        text
+          .setValue(String(this.plugin.settings.massDeletionPct ?? 35))
+          .onChange(async (val) => {
+            const n = Number(val);
+            if (!Number.isNaN(n) && n >= 10 && n <= 95) {
+              this.plugin.settings.massDeletionPct = n;
+              await this.plugin.saveSettings();
+            }
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(`${ext.hcBloated} (${ext.hcWords})`)
+      .setDesc(`${ext.auditSubBloated} (default: 3000)`)
+      .addText((text) =>
+        text
+          .setValue(String(this.plugin.settings.bloatedWords ?? 3000))
+          .onChange(async (val) => {
+            const n = Number(val);
+            if (!Number.isNaN(n) && n >= 500 && n <= 50000) {
+              this.plugin.settings.bloatedWords = n;
+              await this.plugin.saveSettings();
+            }
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(`${ext.hcStale} (days)`)
+      .setDesc(`${ext.auditSubBrokenStale} (default: 30)`)
+      .addText((text) =>
+        text
+          .setValue(String(this.plugin.settings.staleDays ?? 30))
+          .onChange(async (val) => {
+            const n = Number(val);
+            if (!Number.isNaN(n) && n >= 7 && n <= 365) {
+              this.plugin.settings.staleDays = n;
+              await this.plugin.saveSettings();
+            }
+          })
+      );
+
+    new Setting(containerEl)
+      .setName(`${ext.hcSecret} — Exempt Folders`)
+      .setDesc(`${ext.hcSecret} (comma-separated)`)
+      .addText((text) =>
+        text
+          .setValue((this.plugin.settings.exemptFolders || []).join(", "))
+          .onChange(async (val) => {
+            this.plugin.settings.exemptFolders = val
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+            await this.plugin.saveSettings();
           })
       );
 
@@ -252,7 +418,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
       .setDesc(str.setJsonlDesc)
       .addText((text) =>
         text
-          .setPlaceholder("E:\\path\\to\\events.jsonl")
+          .setPlaceholder("/path/to/events.jsonl")
           .setValue(this.plugin.settings.jsonlPath || "")
           .onChange(async (value) => {
             this.plugin.settings.jsonlPath = value.trim();
@@ -383,7 +549,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
         b
           .setButtonText(str.presetTribal)
           .setCta()
-          .onClick(() => void this.plugin.applyGraphPreset("tribal"))
+          .onClick(() => void this.plugin.applyGraphPreset("compact"))
       )
       .addButton((b) =>
         b.setButtonText(str.presetCompact).onClick(() => void this.plugin.applyGraphPreset("compact"))

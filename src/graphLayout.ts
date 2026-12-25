@@ -6,13 +6,23 @@ export interface NativeGraphNodeLike {
   x?: number;
   y?: number;
   circle?: {
+    alpha?: number;
     getGlobalPosition?: () => { x: number; y: number };
+  };
+  text?: {
+    alpha?: number;
   };
 }
 
 export interface NativeGraphLinkLike {
   source?: string | { id?: string };
   target?: string | { id?: string };
+  line?: {
+    alpha?: number;
+  };
+  arrow?: {
+    alpha?: number;
+  };
 }
 
 export interface GraphPhysicsOptions {
@@ -27,6 +37,7 @@ export interface GraphPhysicsOptions {
 export interface NativeGraphRendererLike {
   nodes?: NativeGraphNodeLike[];
   links?: NativeGraphLinkLike[];
+  highlightNode?: unknown;
   panX?: number;
   panY?: number;
   scale?: number;
@@ -513,4 +524,80 @@ export function panToNode(
   } catch {
     return false;
   }
+}
+
+
+export function applyNativeNodeDimming(
+  leaf: WorkspaceLeaf,
+  activeNodeIds: Set<string>,
+  wasDimmed: boolean
+): boolean {
+  const renderer = (leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer;
+  if (!renderer || !Array.isArray(renderer.nodes)) return false;
+
+  // Never fight Obsidian's native mouse-hover highlight
+  if (renderer.highlightNode) return wasDimmed;
+
+  const shouldDim = activeNodeIds.size > 0;
+  if (!shouldDim && !wasDimmed) return false;
+
+  let dirty = false;
+
+  for (const node of renderer.nodes) {
+    const id = node.id || "";
+    const isLinked = !shouldDim || activeNodeIds.has(id);
+    const targetCircleAlpha = isLinked ? 1 : 0.22;
+    if (node.circle && typeof node.circle.alpha === "number") {
+      if (Math.abs(node.circle.alpha - targetCircleAlpha) > 0.01) {
+        node.circle.alpha = targetCircleAlpha;
+        dirty = true;
+      }
+    }
+    if (node.text && typeof node.text.alpha === "number") {
+      if (shouldDim && !isLinked && node.text.alpha > 0.18) {
+        node.text.alpha = 0.18;
+        dirty = true;
+      } else if (shouldDim && isLinked && node.text.alpha < 0.92) {
+        node.text.alpha = 1;
+        dirty = true;
+      } else if (!shouldDim && node.text.alpha < 0.95) {
+        node.text.alpha = 1;
+        dirty = true;
+      }
+    }
+  }
+
+  if (Array.isArray(renderer.links)) {
+    for (const link of renderer.links) {
+      const sId = typeof link.source === "string" ? link.source : link.source?.id || "";
+      const tId = typeof link.target === "string" ? link.target : link.target?.id || "";
+      const touchesLinked =
+        !shouldDim || activeNodeIds.has(sId) || activeNodeIds.has(tId);
+      const bothLinked =
+        !shouldDim || (activeNodeIds.has(sId) && activeNodeIds.has(tId));
+      const targetLineAlpha = !shouldDim ? 1 : bothLinked ? 0.85 : touchesLinked ? 0.36 : 0.12;
+      if (link.line && typeof link.line.alpha === "number") {
+        if (Math.abs(link.line.alpha - targetLineAlpha) > 0.01) {
+          link.line.alpha = targetLineAlpha;
+          dirty = true;
+        }
+      }
+      if (link.arrow && typeof link.arrow.alpha === "number") {
+        if (Math.abs(link.arrow.alpha - targetLineAlpha) > 0.01) {
+          link.arrow.alpha = targetLineAlpha;
+          dirty = true;
+        }
+      }
+    }
+  }
+
+  if (dirty) {
+    try {
+      renderer.changed?.();
+    } catch {
+      // ignore renderer redraw errors
+    }
+  }
+
+  return shouldDim;
 }

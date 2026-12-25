@@ -98,6 +98,22 @@ export interface I18nStrings {
   missingLinkDesc: (from: string, to: string, count: number) => string;
   missingLinkAdd: string;
   missingLinkDismiss: string;
+  zenMode: string;
+  zenModeTitle: string;
+  noticeZenEntered: string;
+  noticeZenExited: string;
+  soloPillLabel: (name: string) => string;
+  nodeTraceTitle: string;
+  nodeTraceTotal: (n: number) => string;
+  nodeTraceEmpty: string;
+  nodeTraceOpenNote: string;
+  nodeTraceClose: string;
+  wizardHeading: string;
+  wizardHealthBtn: string;
+  wizardPulseBtn: string;
+  wizardCopyCurl: string;
+  wizardCopyHook: string;
+  wizardCopyPy: string;
   settingsHeading: (v: string) => string;
   setLang: string;
   setLangDesc: string;
@@ -223,7 +239,7 @@ const ZH: I18nStrings = {
   noticeSelfTestSent: "已发送 1 次连通性自检脉冲",
   noticeGraphSaved: "已应用部落星群排版预设并同步刷新当前图谱（原参数已备份）",
   noticeGraphRestored: "已还原你原来的 graph.json 图谱参数（含节点大小）",
-  noticeNoReplayHistory: "暂无真实历史动态可供回放",
+  noticeNoReplayHistory: "暂无可重播记录，请先触发实时事件或开启演示",
   noticeReplayStarted: (c) => `开始 5x 电影回放（共 ${c} 条轨迹）`,
   noticeLinkAdded: (f, t) => `已向「${f}」补充双向链接 [[${t}]]`,
   healthTitle: "本地事件通道自检",
@@ -247,6 +263,22 @@ const ZH: I18nStrings = {
   missingLinkDesc: (f, t, c) => `Agent 已 ${c} 次「读《${f}》→ 写《${t}》」，但两篇笔记间尚无 [[wikilink]]。`,
   missingLinkAdd: "追加 [[链接]]",
   missingLinkDismiss: "忽略",
+  zenMode: "展演",
+  zenModeTitle: "纯净展演模式（Shift+P / Esc 恢复）",
+  noticeZenEntered: "已进入纯净展演模式（按 Shift+P 或 Esc 恢复）",
+  noticeZenExited: "已退出纯净展演模式",
+  soloPillLabel: (name: string) => `聚焦: ${name}`,
+  nodeTraceTitle: "节点逆向追踪",
+  nodeTraceTotal: (n: number) => `累计触达 ${n} 次`,
+  nodeTraceEmpty: "暂无 Bot 触达记录",
+  nodeTraceOpenNote: "打开笔记",
+  nodeTraceClose: "关闭",
+  wizardHeading: "⚡ 30 秒快速接入向导",
+  wizardHealthBtn: "一键连通性自检",
+  wizardPulseBtn: "一键发送真实测试脉冲",
+  wizardCopyCurl: "复制 curl 示例",
+  wizardCopyHook: "复制 Codex / Claude Hook 示例",
+  wizardCopyPy: "复制 Python 推送示例",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI（v${v}）`,
   setLang: "界面语言",
   setLangDesc: "默认自动跟随 Obsidian 客户端语言，也可手动指定。",
@@ -372,7 +404,7 @@ const EN: I18nStrings = {
   noticeSelfTestSent: "Sent 1 self-test pulse",
   noticeGraphSaved: "Applied Tribal Galaxy preset & synced live graph (original backed up)",
   noticeGraphRestored: "Restored original graph.json settings (including node size)",
-  noticeNoReplayHistory: "No real activity history to replay yet",
+  noticeNoReplayHistory: "No replayable events yet. Trigger a live event or start Demo first.",
   noticeReplayStarted: (c) => `Replaying ${c} events at 5x speed`,
   noticeLinkAdded: (f, t) => `Appended [[${t}]] to "${f}"`,
   healthTitle: "Local Event Channel Health",
@@ -396,6 +428,22 @@ const EN: I18nStrings = {
   missingLinkDesc: (f, t, c) => `Agent read "${f}" → wrote "${t}" ${c}x with no [[wikilink]] yet.`,
   missingLinkAdd: "Append [[link]]",
   missingLinkDismiss: "Dismiss",
+  zenMode: "Zen",
+  zenModeTitle: "Presentation Mode (Shift+P / Esc to restore)",
+  noticeZenEntered: "Entered Pure Presentation Mode (press Shift+P or Esc to restore)",
+  noticeZenExited: "Exited Presentation Mode",
+  soloPillLabel: (name: string) => `Solo: ${name}`,
+  nodeTraceTitle: "Node Reverse Trace",
+  nodeTraceTotal: (n: number) => `${n} total touches`,
+  nodeTraceEmpty: "No Bot touch history yet",
+  nodeTraceOpenNote: "Open Note",
+  nodeTraceClose: "Close",
+  wizardHeading: "⚡ 30-Second Quick Onboarding Wizard",
+  wizardHealthBtn: "Connectivity Self-Check",
+  wizardPulseBtn: "Send Live Test Pulse",
+  wizardCopyCurl: "Copy curl snippet",
+  wizardCopyHook: "Copy Codex / Claude Hook",
+  wizardCopyPy: "Copy Python snippet",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Language",
   setLangDesc: "Auto-follows Obsidian language by default, or pick manually.",
@@ -747,4 +795,288 @@ export function resolveLang(pref?: string): LangCode {
 
 export function getStrings(pref?: string): I18nStrings {
   return MAP[resolveLang(pref)];
+}
+
+export interface ExtI18nStrings {
+  auditShort: string;
+  auditTitle: string;
+  legendText: string;
+  hcWords: string;
+  hcLinks: string;
+  hcBroken: string;
+  hcTasks: string;
+  hcOverdue: string;
+  hcUnread: string;
+  hcGhost: string;
+  hcUnpersisted: string;
+  hcBloated: string;
+  hcProtected: string;
+  hcSecret: string;
+  hcConflict: string;
+  hcStale: string;
+  hcEmpty: string;
+  hcHumanEdit: string;
+  hcOpenNote: string;
+  hcJumpIssue: string;
+  hcQuickLink: string;
+  hcCopyReport: string;
+  tpFocus: string;
+  tpCreated: string;
+  tpRenamed: string;
+  tpSecret: string;
+  tpProtected: string;
+  tpConflict: string;
+  tpMassDel: string;
+  tpOscillation: string;
+  tpTaskDone: string;
+  tpStatus: string;
+  tpBroken: string;
+  tpEditLines: string;
+  tpEditWords: string;
+  tpGhost: string;
+  tpUnpersisted: string;
+  tpPatrolSecret: string;
+  tpPatrolOverdue: string;
+  tpPatrolBroken: string;
+  ctxSolo: string;
+  ctxFocus: string;
+  ctxFollow: string;
+  ctxUnfollow: string;
+  ctxMute: string;
+  ctxUnmute: string;
+  ctxReport: string;
+  auditSubOrphans: string;
+  auditSubMissing: string;
+  auditSubBrokenStale: string;
+  auditSubConflicts: string;
+  auditSubBloated: string;
+  replayPause: string;
+  replayPlay: string;
+  replayClose: string;
+  reportCopied: string;
+  reportSaved: string;
+}
+
+const EXT_ZH: ExtI18nStrings = {
+  auditShort: "体检",
+  auditTitle: "知识库全量体检（左键总开关，右键选子项）",
+  legendText: "蓝读 · 绿写 · 黄检 · 红警",
+  hcWords: "字数",
+  hcLinks: "双链",
+  hcBroken: "断链",
+  hcTasks: "待办",
+  hcOverdue: "超期",
+  hcUnread: "AI已改未读",
+  hcGhost: "外部未登记改动",
+  hcUnpersisted: "口头写入未落盘",
+  hcBloated: "超长臃肿",
+  hcProtected: "受保护目录",
+  hcSecret: "疑似敏感凭据",
+  hcConflict: "并发抢写冲突",
+  hcStale: "沉睡过期",
+  hcEmpty: "空壳笔记",
+  hcHumanEdit: "你正在编辑",
+  hcOpenNote: "打开笔记",
+  hcJumpIssue: "跳到异常行",
+  hcQuickLink: "补入双链",
+  hcCopyReport: "复制今日战报",
+  tpFocus: "协同聚焦",
+  tpCreated: "新建笔记",
+  tpRenamed: "改名移动",
+  tpSecret: "疑似密钥红线",
+  tpProtected: "受保护目录异动",
+  tpConflict: "并发抢写冲突",
+  tpMassDel: "骤删预警",
+  tpOscillation: "高频震荡",
+  tpTaskDone: "待办推进",
+  tpStatus: "属性",
+  tpBroken: "新增死链",
+  tpEditLines: "行",
+  tpEditWords: "字",
+  tpGhost: "外部改动",
+  tpUnpersisted: "未落盘",
+  tpPatrolSecret: "巡检:敏感风险",
+  tpPatrolOverdue: "巡检:待办超期",
+  tpPatrolBroken: "巡检:死链",
+  ctxSolo: "独奏聚焦（只看它）",
+  ctxFocus: "镜头飞去并打开笔记",
+  ctxFollow: "开启跟拍此 Bot",
+  ctxUnfollow: "关闭跟拍",
+  ctxMute: "静音此 Bot",
+  ctxUnmute: "取消静音",
+  ctxReport: "导出今日协作战报",
+  auditSubOrphans: "孤岛笔记",
+  auditSubMissing: "隐性缺链",
+  auditSubBrokenStale: "断链 / 沉睡 / 空壳",
+  auditSubConflicts: "冲突 / 红线 / 热点",
+  auditSubBloated: "臃肿超长笔记",
+  replayPause: "暂停",
+  replayPlay: "继续",
+  replayClose: "退出回放",
+  reportCopied: "今日 Bot 协作战报已复制到剪贴板",
+  reportSaved: "已生成今日 Bot 协作战报笔记",
+};
+
+const EXT_EN: ExtI18nStrings = {
+  auditShort: "Audit",
+  auditTitle: "Vault Health Audit (click toggle, right-click filters)",
+  legendText: "Blue Read · Green Write · Amber Patrol · Red Alert",
+  hcWords: "Words",
+  hcLinks: "Links",
+  hcBroken: "Broken",
+  hcTasks: "Tasks",
+  hcOverdue: "Overdue",
+  hcUnread: "Unread AI Edit",
+  hcGhost: "External Edit",
+  hcUnpersisted: "Unpersisted Write",
+  hcBloated: "Long Note",
+  hcProtected: "Protected Path",
+  hcSecret: "Secret Risk",
+  hcConflict: "Write Conflict",
+  hcStale: "Stale",
+  hcEmpty: "Stub",
+  hcHumanEdit: "You're editing",
+  hcOpenNote: "Open Note",
+  hcJumpIssue: "Jump to Issue",
+  hcQuickLink: "Add Link",
+  hcCopyReport: "Copy Daily Report",
+  tpFocus: "Focus Sync",
+  tpCreated: "Note Created",
+  tpRenamed: "Renamed/Moved",
+  tpSecret: "Secret Guardrail",
+  tpProtected: "Protected Path",
+  tpConflict: "Write Conflict",
+  tpMassDel: "Mass Delete Alert",
+  tpOscillation: "Rapid Loop",
+  tpTaskDone: "Tasks",
+  tpStatus: "Status",
+  tpBroken: "Broken Link",
+  tpEditLines: "L",
+  tpEditWords: "W",
+  tpGhost: "External Edit",
+  tpUnpersisted: "Unpersisted",
+  tpPatrolSecret: "Audit: Secret",
+  tpPatrolOverdue: "Audit: Overdue",
+  tpPatrolBroken: "Audit: Broken",
+  ctxSolo: "Solo Spotlight",
+  ctxFocus: "Fly to Active Note",
+  ctxFollow: "Follow This Bot",
+  ctxUnfollow: "Stop Following",
+  ctxMute: "Mute Bot",
+  ctxUnmute: "Unmute Bot",
+  ctxReport: "Export Daily Report",
+  auditSubOrphans: "Orphan Notes",
+  auditSubMissing: "Missing Links",
+  auditSubBrokenStale: "Broken / Stale / Stub",
+  auditSubConflicts: "Conflicts / Guardrails",
+  auditSubBloated: "Bloated Long Notes",
+  replayPause: "Pause",
+  replayPlay: "Play",
+  replayClose: "Exit Replay",
+  reportCopied: "Daily Bot report copied to clipboard",
+  reportSaved: "Saved daily Bot report note",
+};
+
+const EXT_JA: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "診断",
+  auditTitle: "Vault健全性診断（クリック切替・右クリック絞り込み）",
+  legendText: "青 読取 · 緑 書込 · 黄 巡回 · 赤 警告",
+  hcWords: "文字",
+  hcLinks: "リンク",
+  hcBroken: "リンク切れ",
+  hcTasks: "タスク",
+  hcOverdue: "期限超過",
+  hcUnread: "AI更新未読",
+  hcOpenNote: "ノートを開く",
+  hcJumpIssue: "該当行へ移動",
+  hcQuickLink: "リンク追加",
+  hcCopyReport: "本日の日報をコピー",
+  tpFocus: "フォーカス同期",
+  tpCreated: "新規作成",
+  tpRenamed: "名前変更",
+};
+
+const EXT_KO: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "점검",
+  auditTitle: "보관함 상태 점검 (클릭 전환, 우클릭 필터)",
+  legendText: "파랑 읽기 · 초록 쓰기 · 노랑 점검 · 빨강 경고",
+  hcWords: "단어",
+  hcLinks: "링크",
+  hcBroken: "깨진 링크",
+  hcTasks: "할 일",
+  hcOverdue: "기한 초과",
+  hcUnread: "AI 수정 미열람",
+  hcOpenNote: "노트 열기",
+  hcJumpIssue: "문제 줄로 이동",
+  hcQuickLink: "링크 추가",
+  hcCopyReport: "오늘 리포트 복사",
+};
+
+const EXT_DE: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "Prüfen",
+  legendText: "Blau Lesen · Grün Schreiben · Gelb Prüfung · Rot Alarm",
+  hcWords: "Wörter",
+  hcLinks: "Links",
+  hcBroken: "Defekt",
+  hcTasks: "Aufgaben",
+  hcOpenNote: "Notiz öffnen",
+  hcJumpIssue: "Zur Zeile",
+  hcCopyReport: "Tagesbericht kopieren",
+};
+
+const EXT_FR: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "Audit",
+  legendText: "Bleu Lecture · Vert Écriture · Ambre Veille · Rouge Alerte",
+  hcWords: "Mots",
+  hcLinks: "Liens",
+  hcBroken: "Cassés",
+  hcTasks: "Tâches",
+  hcOpenNote: "Ouvrir la note",
+  hcJumpIssue: "Aller à la ligne",
+  hcCopyReport: "Copier le rapport",
+};
+
+const EXT_ES: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "Salud",
+  legendText: "Azul Leer · Verde Escribir · Ámbar Revisar · Rojo Alerta",
+  hcWords: "Palabras",
+  hcLinks: "Enlaces",
+  hcBroken: "Rotos",
+  hcTasks: "Tareas",
+  hcOpenNote: "Abrir nota",
+  hcJumpIssue: "Ir a la línea",
+  hcCopyReport: "Copiar informe",
+};
+
+const EXT_PT: ExtI18nStrings = {
+  ...EXT_EN,
+  auditShort: "Saúde",
+  legendText: "Azul Ler · Verde Gravar · Âmbar Auditar · Vermelho Alerta",
+  hcWords: "Palavras",
+  hcLinks: "Links",
+  hcBroken: "Quebrados",
+  hcTasks: "Tarefas",
+  hcOpenNote: "Abrir nota",
+  hcJumpIssue: "Ir para linha",
+  hcCopyReport: "Copiar relatório",
+};
+
+const EXT_MAP: Record<LangCode, ExtI18nStrings> = {
+  zh: EXT_ZH,
+  en: EXT_EN,
+  ja: EXT_JA,
+  ko: EXT_KO,
+  de: EXT_DE,
+  fr: EXT_FR,
+  es: EXT_ES,
+  pt: EXT_PT,
+};
+
+export function getExtStrings(pref?: string): ExtI18nStrings {
+  return EXT_MAP[resolveLang(pref)];
 }

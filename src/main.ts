@@ -1,7 +1,7 @@
 import { Notice, Plugin, TAbstractFile, TFile } from "obsidian";
 import { ConstellationEventServer } from "./eventServer";
 import { computeAutoScaledTribalPhysics } from "./graphLayout";
-import { getStrings } from "./i18n";
+import { getExtStrings, getStrings } from "./i18n";
 import { NativeGraphOverlayManager } from "./nativeGraphOverlay";
 import { ConstellationSettingTab } from "./settings";
 import {
@@ -83,7 +83,12 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
         this.overlayManager.broadcastDomSync();
         this.updateStatusBar();
       },
+      getTelemetry: (nodePath) => this.overlayManager.getTelemetry(nodePath),
+      getGraphContext: (nodePath) => this.overlayManager.getGraphContext(nodePath),
       getDiagnostics: () => this.overlayManager.getDiagnostics(),
+    });
+    this.overlayManager.setStreamListener((payload) => {
+      this.eventServer?.broadcastStreamEvent(payload);
     });
 
     this.eventServer.start(this.settings.port);
@@ -138,6 +143,19 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       id: "replay-recent-agent-pulse",
       name: str.cmdReplay,
       callback: () => this.overlayManager.replayRecentActivity(),
+    });
+
+    const extStr = getExtStrings(this.settings.language);
+    this.addCommand({
+      id: "copy-daily-bot-war-report",
+      name: extStr.ctxReport,
+      callback: () => void this.overlayManager.copyDailyWarReport(),
+    });
+
+    this.addCommand({
+      id: "save-daily-bot-war-report",
+      name: `${extStr.ctxReport} (Vault Markdown)`,
+      callback: () => void this.overlayManager.saveDailyWarReport(),
     });
 
     this.addSettingTab(new ConstellationSettingTab(this.app, this));
@@ -293,21 +311,23 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       emit({
         bot_id: b0,
         state: "thinking",
-        direction: "none",
+        direction: "read",
         tool_name: "planner",
         task_id: "DEMO-01",
+        input_path: n0.path,
         process_label: str.procThinking,
-        status_text: str.procThinking,
+        status_text: n0.basename,
         ttl_ms: 9000,
       });
       emit({
         bot_id: b1,
         state: "coding",
-        direction: "none",
+        direction: "read",
         tool_name: "esbuild",
         task_id: "DEMO-01",
+        input_path: n2.path,
         process_label: str.procCoding,
-        status_text: str.procCoding,
+        status_text: n2.basename,
         ttl_ms: 9000,
       });
       emit({
@@ -364,11 +384,12 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       emit({
         bot_id: b0,
         state: "waiting",
-        direction: "none",
+        direction: "read",
         tool_name: "decision-card",
         task_id: "DEMO-03",
+        input_path: n2.path,
         process_label: str.procWaiting,
-        status_text: str.procWaiting,
+        status_text: n2.basename,
         ttl_ms: 9000,
       });
       emit({
@@ -409,14 +430,25 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     } else {
       emit({
         bot_id: b0,
-        state: "reading",
-        direction: "read",
-        tool_name: "cross-check",
+        state: "writing",
+        direction: "write",
+        tool_name: "diff-sync",
         task_id: "DEMO-05",
-        input_path: n0.path,
-        process_label: str.procReading,
+        output_path: n0.path,
+        process_label: `+18/-4 · ${getExtStrings(this.settings.language).hcTasks} 3/4`,
         status_text: n0.basename,
-        ttl_ms: 6500,
+        ttl_ms: 7500,
+      });
+      emit({
+        bot_id: b2,
+        state: "writing",
+        direction: "write",
+        tool_name: "conflict-demo",
+        task_id: "DEMO-05",
+        output_path: n0.path,
+        process_label: `${getExtStrings(this.settings.language).hcConflict} · ${getExtStrings(this.settings.language).hcBroken}`,
+        status_text: n0.basename,
+        ttl_ms: 7500,
       });
       emit({
         bot_id: b1,

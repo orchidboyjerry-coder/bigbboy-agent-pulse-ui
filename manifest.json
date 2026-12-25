@@ -1,7 +1,7 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "minAppVersion": "1.7.2",
   "description": "Overlay live multi-agent read/write pulse beams, tribal galaxy layout, and real bot avatars directly onto the native Graph View.",
   "author": "orchidboy92jerry",

@@ -1,5 +1,6 @@
 import * as http from "http";
 import * as fs from "fs";
+import * as path from "path";
 import {
   AgentProfile,
   ConstellationEvent,
@@ -15,6 +16,9 @@ export interface EventServerCallbacks {
   onSyncAgents: (agents: AgentProfile[], replace: boolean) => Promise<void> | void;
   onEvent: (event: ConstellationEvent) => void;
   onStatusChange?: () => void;
+  getTelemetry?: (nodePath?: string) => unknown;
+  getGraphContext?: (nodePath: string) => unknown;
+  getJsonlPath?: () => string | null;
   getDiagnostics: () => {
     vaultNotesCount: number;
     attachedGraphViews: number;
@@ -58,6 +62,9 @@ const JSONL_MAX_SKIP_BYTES = 4 * 1024 * 1024;
 
 export class ConstellationEventServer {
   private server: http.Server | null = null;
+  private sseClients = new Set<http.ServerResponse>();
+  private jsonlTimer: ReturnType<typeof setInterval> | null = null;
+  private jsonlOffset = 0;
   private boundPort = 0;
   private lastError = "";
   private lastPacketAt = 0;
@@ -65,8 +72,6 @@ export class ConstellationEventServer {
 
   // Optional read-only JSONL file tailing
   private jsonlPath = "";
-  private jsonlOffset = 0;
-  private jsonlTimer: number | null = null;
 
   constructor(callbacks: EventServerCallbacks) {
     this.callbacks = callbacks;
@@ -125,18 +130,69 @@ export class ConstellationEventServer {
       }
 
       const configuredToken = this.callbacks.getAuthToken().trim();
-      if (configuredToken && req.method === "POST") {
+      const needsAuth =
+        req.method === "POST" ||
+        urlPath === "/telemetry" ||
+        urlPath === "/graph/context" ||
+        urlPath === "/stream";
+      if (configuredToken && needsAuth) {
         const authHeader = String(req.headers.authorization || "");
         const xToken = String(req.headers["x-pulse-token"] || "");
+        const rawUrl = req.url || "";
+        const qIdx = rawUrl.indexOf("?");
+        const qToken = qIdx >= 0 ? new URLSearchParams(rawUrl.slice(qIdx + 1)).get("token") || "" : "";
         const bearer = authHeader.toLowerCase().startsWith("bearer ")
           ? authHeader.slice(7).trim()
           : "";
-        if (bearer !== configuredToken && xToken.trim() !== configuredToken) {
+        if (bearer !== configuredToken && xToken.trim() !== configuredToken && qToken.trim() !== configuredToken) {
           res.statusCode = 401;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
           return;
         }
+      }
+
+      if (req.method === "GET" && urlPath === "/telemetry") {
+        const rawUrl = req.url || "/telemetry";
+        const qIdx = rawUrl.indexOf("?");
+        let nodeParam: string | undefined;
+        if (qIdx >= 0) {
+          const params = new URLSearchParams(rawUrl.slice(qIdx + 1));
+          const n = params.get("node");
+          if (n && n.trim()) nodeParam = n.trim();
+        }
+        const payload = this.callbacks.getTelemetry
+          ? this.callbacks.getTelemetry(nodeParam)
+          : { ok: true, summary: null, nodes: {} };
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify(payload));
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/graph/context") {
+        const rawUrl = req.url || "/graph/context";
+        const qIdx = rawUrl.indexOf("?");
+        const nodeParam = qIdx >= 0 ? (new URLSearchParams(rawUrl.slice(qIdx + 1)).get("node") || "").trim() : "";
+        const ctx = nodeParam && this.callbacks.getGraphContext ? this.callbacks.getGraphContext(nodeParam) : null;
+        res.statusCode = ctx ? 200 : 404;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify(ctx ? { ok: true, context: ctx } : { ok: false, error: "node_not_found" }));
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/stream") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        res.write(`data: ${JSON.stringify({ type: "connected", ts: Date.now() })}\n\n`);
+        this.sseClients.add(res);
+        req.on("close", () => {
+          this.sseClients.delete(res);
+        });
+        return;
       }
 
       if (req.method === "POST" && urlPath === "/agents/sync") {
@@ -258,7 +314,7 @@ export class ConstellationEventServer {
       this.jsonlOffset = 0;
     }
 
-    this.jsonlTimer = window.setInterval(() => {
+    this.jsonlTimer = setInterval(() => {
       this.pollJsonlTail();
     }, 1000);
   }
@@ -332,7 +388,7 @@ export class ConstellationEventServer {
 
   private stopJsonlTail(): void {
     if (this.jsonlTimer !== null) {
-      window.clearInterval(this.jsonlTimer);
+      clearInterval(this.jsonlTimer);
       this.jsonlTimer = null;
     }
     this.jsonlPath = "";
@@ -421,5 +477,65 @@ export class ConstellationEventServer {
       path: this.jsonlPath,
       offset: this.jsonlOffset,
     };
+  }
+
+  public broadcastStreamEvent(evt: Record<string, unknown>): void {
+    if (this.sseClients.size === 0) return;
+    const chunk = `data: ${JSON.stringify(evt)}\n\n`;
+    for (const client of this.sseClients) {
+      try {
+        client.write(chunk);
+      } catch {
+        this.sseClients.delete(client);
+      }
+    }
+  }
+
+  public startJsonlTailer(): void {
+    this.stopJsonlTailer();
+    const filePath = this.callbacks.getJsonlPath?.();
+    if (!filePath) return;
+    this.pollJsonlFile(filePath, true);
+    this.jsonlTimer = setInterval(() => this.pollJsonlFile(filePath, false), 1200);
+  }
+
+  public stopJsonlTailer(): void {
+    if (this.jsonlTimer) {
+      clearInterval(this.jsonlTimer);
+      this.jsonlTimer = null;
+    }
+    for (const client of this.sseClients) {
+      try { client.end(); } catch { /* ignore */ }
+    }
+    this.sseClients.clear();
+  }
+
+  private pollJsonlFile(filePath: string, initialCatchup: boolean): void {
+    try {
+      if (!fs.existsSync(filePath)) return;
+      const st = fs.statSync(filePath);
+      if (st.size < this.jsonlOffset) this.jsonlOffset = 0;
+      if (st.size === this.jsonlOffset) return;
+      const startPos = initialCatchup ? Math.max(0, st.size - 16384) : this.jsonlOffset;
+      const fd = fs.openSync(filePath, "r");
+      const buf = Buffer.alloc(st.size - startPos);
+      fs.readSync(fd, buf, 0, buf.length, startPos);
+      fs.closeSync(fd);
+      this.jsonlOffset = st.size;
+      const lines = buf.toString("utf8").split(/\r?\n/).filter((l) => l.trim().startsWith("{"));
+      const slice = initialCatchup ? lines.slice(-12) : lines;
+      for (const line of slice) {
+        try {
+          const parsed = JSON.parse(line);
+          if (parsed && typeof parsed === "object" && (parsed.bot_id || parsed.bot_name || parsed.target_path)) {
+            this.callbacks.onEvent(parsed);
+          }
+        } catch {
+          // Ignore malformed JSONL line
+        }
+      }
+    } catch {
+      // Ignore transient file read error
+    }
   }
 }

@@ -34,6 +34,15 @@ export interface GraphBackupSnapshot {
   linkDistance?: number;
 }
 
+export interface NodeTouchEntry {
+  botId: string;
+  botName: string;
+  botColor: string;
+  action: "read" | "write" | "think" | "error";
+  processLabel: string;
+  ts: number;
+}
+
 export interface NodeHeatEntry {
   r: number;
   w: number;
@@ -62,6 +71,22 @@ export interface ConstellationSettings {
   showHeatmap?: boolean;
   showOrphans?: boolean;
   showMissingLinks?: boolean;
+  showHealthAudit?: boolean;
+  auditShowOrphans?: boolean;
+  auditShowMissingLinks?: boolean;
+  auditShowBrokenStale?: boolean;
+  auditShowConflicts?: boolean;
+  auditShowBloated?: boolean;
+  hideColorLegend?: boolean;
+  followBotId?: string;
+  folderFilter?: string;
+  massDeletionPct?: number;
+  oscillationThreshold?: number;
+  staleDays?: number;
+  emptyStubWords?: number;
+  bloatedWords?: number;
+  exemptFolders?: string[];
+  enableJsonlTailer?: boolean;
   protectedPaths: string[];
   graphBackup?: GraphBackupSnapshot;
   nodeHeat7d?: Record<string, NodeHeatEntry>;
@@ -88,6 +113,7 @@ export interface ConstellationEvent {
   status?: string;
   direction?: "read" | "write" | "bidirectional" | "none" | string;
   input_path?: string;
+  context_paths?: string[];
   input_label?: string;
   source_note?: string;
   output_path?: string;
@@ -159,6 +185,7 @@ export interface BotSession {
   isStalled: boolean;
   inputLabel: string;
   inputPath: string;
+  contextPaths?: string[];
   processLabel: string;
   outputLabel: string;
   outputPath: string;
@@ -242,6 +269,22 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   showHeatmap: false,
   showOrphans: false,
   showMissingLinks: false,
+  showHealthAudit: false,
+  auditShowOrphans: true,
+  auditShowMissingLinks: true,
+  auditShowBrokenStale: true,
+  auditShowConflicts: true,
+  auditShowBloated: true,
+  hideColorLegend: false,
+  followBotId: "",
+  folderFilter: "",
+  massDeletionPct: 50,
+  oscillationThreshold: 5,
+  staleDays: 30,
+  emptyStubWords: 15,
+  bloatedWords: 3000,
+  exemptFolders: ["templates", "drafts", "模板", "草稿"],
+  enableJsonlTailer: true,
   protectedPaths: [],
   nodeHeat7d: {},
   agents: [],
@@ -461,4 +504,30 @@ export function hexToRgbString(hex: string): string {
     if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return `${r}, ${g}, ${b}`;
   }
   return "2, 132, 199";
+}
+
+export interface UnifiedVisualStyle {
+  color: string;
+  dashed: boolean;
+  particleDir: "in" | "out" | "pulse" | "alert";
+  particleSpeed: number;
+}
+
+export function getUnifiedVisualStyle(
+  state: AgentActivityState,
+  direction?: "read" | "write" | string
+): UnifiedVisualStyle {
+  if (state === "error") {
+    return { color: "#dc2626", dashed: true, particleDir: "alert", particleSpeed: 2.2 };
+  }
+  if (state === "waiting") {
+    return { color: "#d97706", dashed: true, particleDir: "pulse", particleSpeed: 0.9 };
+  }
+  if (state === "thinking" || state === "reviewing") {
+    return { color: "#d97706", dashed: true, particleDir: "pulse", particleSpeed: 1.1 };
+  }
+  if (state === "writing" || state === "coding" || direction === "write") {
+    return { color: "#059669", dashed: false, particleDir: "out", particleSpeed: 1.5 };
+  }
+  return { color: "#0284c7", dashed: false, particleDir: "in", particleSpeed: 2.1 };
 }

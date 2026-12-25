@@ -8,6 +8,7 @@ import {
   ConstellationEvent,
   ConstellationSettings,
   MissingLinkCandidate,
+  NodeTouchEntry,
   NormalizedEvent,
   basenameOf,
   hexToRgbString,
@@ -17,6 +18,9 @@ import {
 } from "./types";
 
 const MAX_TRAIL_ITEMS = 80;
+const MAX_REPLAY_BUFFER = 120;
+const REPLAY_WINDOW_MS = 5 * 60 * 1000;
+const MAX_NODE_TOUCH_HISTORY = 30;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const CO_OCCUR_WINDOW_MS = 5 * 60 * 1000;
 
@@ -59,8 +63,11 @@ export class SessionStore {
   private realMissingLinks = new Map<string, MissingLinkCandidate>();
   private testMissingLinks = new Map<string, MissingLinkCandidate>();
 
+  private replayBuffer: ActivityRecord[] = [];
+  private nodeTouchHistory = new Map<string, NodeTouchEntry[]>();
   private replayTimers: number[] = [];
   private replaying = false;
+  private replayProgress = 0;
   private heatSaveTimer: number | null = null;
 
   constructor(app: App, cb: SessionStoreCallbacks) {
@@ -70,6 +77,50 @@ export class SessionStore {
 
   public isReplaying(): boolean {
     return this.replaying;
+  }
+
+  public getReplayProgress(): number {
+    return this.replaying ? this.replayProgress : 0;
+  }
+
+  public getNodeTouchHistory(nodePath: string): NodeTouchEntry[] {
+    const clean = normalizePathSlash(this.resolveVaultPath(nodePath));
+    return this.nodeTouchHistory.get(clean) || this.nodeTouchHistory.get(normalizePathSlash(nodePath)) || [];
+  }
+
+  public getNodeTotalTouchCount(nodePath: string): number {
+    const clean = normalizePathSlash(this.resolveVaultPath(nodePath));
+    const hist = this.getNodeTouchHistory(clean);
+    const heat = this.cb.getSettings().nodeHeat7d?.[clean];
+    const heatCount = heat ? (heat.r || 0) + (heat.w || 0) : 0;
+    return Math.max(hist.length, heatCount);
+  }
+
+  private recordNodeTouch(
+    rawPath: string,
+    bot: AgentProfile,
+    action: "read" | "write" | "think" | "error",
+    processLabel: string,
+    ts: number
+  ): void {
+    const clean = normalizePathSlash(this.resolveVaultPath(rawPath));
+    if (!clean) return;
+    let arr = this.nodeTouchHistory.get(clean);
+    if (!arr) {
+      arr = [];
+      this.nodeTouchHistory.set(clean, arr);
+    }
+    arr.unshift({
+      botId: bot.id,
+      botName: bot.name,
+      botColor: bot.color,
+      action,
+      processLabel,
+      ts,
+    });
+    if (arr.length > MAX_NODE_TOUCH_HISTORY) {
+      arr.length = MAX_NODE_TOUCH_HISTORY;
+    }
   }
 
   public getActiveSessions(): Map<string, BotSession> {
@@ -326,9 +377,8 @@ export class SessionStore {
     const norm = normalizeEvent(raw);
     if (!norm.botId) return;
 
-    if (!norm.isTest && !fromReplay && this.cb.isTestLoopRunning()) {
-      this.cb.onAutoStopTest();
-    }
+    // Never auto-stop continuous demo loop on local telemetry or background real events;
+    // dual-bucket isolation keeps realSessions updated quietly until the user clicks Stop Demo.
 
     const bot = this.resolveOrRegisterAgent(norm);
     const now = Date.now();
@@ -406,6 +456,11 @@ export class SessionStore {
       isStalled: false,
       inputLabel: norm.inputLabel,
       inputPath: norm.inputPath,
+      contextPaths: Array.from(new Set([
+        ...((Array.isArray(raw.context_paths) ? raw.context_paths : []).map((p) => this.resolveVaultPath(String(p || ""))).filter(Boolean)),
+        ...(norm.inputPath ? [norm.inputPath] : []),
+        ...norm.readTargets,
+      ])),
       processLabel,
       outputLabel: norm.outputLabel,
       outputPath: norm.outputPath,
@@ -449,6 +504,30 @@ export class SessionStore {
       const trail = norm.isTest ? this.testTrail : this.realTrail;
       trail.unshift(record);
       if (trail.length > MAX_TRAIL_ITEMS) trail.length = MAX_TRAIL_ITEMS;
+
+      this.replayBuffer.push(record);
+      const cutoff = now - REPLAY_WINDOW_MS;
+      while (this.replayBuffer.length > MAX_REPLAY_BUFFER || (this.replayBuffer.length > 0 && this.replayBuffer[0].ts < cutoff)) {
+        this.replayBuffer.shift();
+      }
+
+      const touchAction: "read" | "write" | "think" | "error" =
+        session.isError || session.isProtectedAlert || session.state === "error" || session.state === "waiting"
+          ? "error"
+          : session.state === "thinking" || session.state === "coding"
+            ? "think"
+            : direction === "write"
+              ? "write"
+              : "read";
+      const touchedSet = new Set<string>([
+        ...norm.readTargets,
+        ...resolvedWrites,
+        ...(norm.outputPath ? [norm.outputPath] : []),
+        ...(norm.inputPath ? [norm.inputPath] : []),
+      ]);
+      for (const tp of touchedSet) {
+        if (tp) this.recordNodeTouch(tp, bot, touchAction, processLabel, now);
+      }
     }
 
     if (settings.enableHandoffArcs) {
@@ -602,50 +681,73 @@ export class SessionStore {
   public stopReplay(): void {
     for (const id of this.replayTimers) window.clearTimeout(id);
     this.replayTimers = [];
+    const wasReplaying = this.replaying;
     this.replaying = false;
+    this.replayProgress = 0;
+    if (wasReplaying) {
+      this.cb.onStateChanged();
+    }
   }
 
   public replayRecentActivity(filterTaskId?: string): void {
     const str = getStrings(this.cb.getSettings().language);
+    if (this.replaying) {
+      this.stopReplay();
+      return;
+    }
     if (this.cb.isTestLoopRunning()) {
       this.cb.onAutoStopTest();
     }
-    this.stopReplay();
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    const now = Date.now();
+    const cutoff = now - REPLAY_WINDOW_MS;
+    let items = this.replayBuffer.filter(
+      (r) => r.ts >= cutoff && (!filterTaskId || r.taskId === filterTaskId)
+    );
 
-    let items = this.realTrail
-      .filter((r) => !r.isTest)
-      .filter((r) => (filterTaskId ? r.taskId === filterTaskId : r.ts >= todayStart.getTime()));
-
-    if (items.length === 0 && !filterTaskId) {
-      items = this.realTrail.filter((r) => !r.isTest).slice(0, 24);
+    if (items.length === 0) {
+      items = [...this.realTrail, ...this.testTrail]
+        .filter((r) => !filterTaskId || r.taskId === filterTaskId)
+        .slice(0, 30)
+        .reverse();
     }
 
-    items = items.slice(0, 30).reverse();
     if (items.length === 0) {
       new Notice(str.noticeNoReplayHistory);
       return;
     }
 
+    items = items.slice(-MAX_REPLAY_BUFFER);
     this.replaying = true;
+    this.replayProgress = 0.02;
+    this.cb.onStateChanged();
     new Notice(str.noticeReplayStarted(items.length));
 
-    let cursorMs = 0;
+    const totalMs = Math.min(10000, Math.max(2400, items.length * 420));
+    const firstTs = items[0].ts;
+    const spanTs = Math.max(1, items[items.length - 1].ts - firstTs);
+
     items.forEach((rec, idx) => {
-      if (idx > 0) {
-        const rawDelta = Math.max(0, rec.ts - items[idx - 1].ts);
-        const scaled = Math.round(rawDelta / 5);
-        cursorMs += Math.max(180, Math.min(900, scaled || 320));
-      }
+      const delayMs =
+        items.length === 1
+          ? 0
+          : spanTs > 500
+            ? Math.round(((rec.ts - firstTs) / spanTs) * totalMs)
+            : Math.round((idx / (items.length - 1)) * totalMs);
+
       const timerId = window.setTimeout(() => {
-        if (this.cb.isFrozen()) return;
-        this.handleEvent({ ...rec.event, is_test: false, ttl_ms: 4200 }, true);
+        if (this.cb.isFrozen() || !this.replaying) return;
+        this.replayProgress = Math.min(1, (idx + 1) / items.length);
+        this.handleEvent({ ...rec.event, is_test: false, ttl_ms: 3600 }, true);
         if (idx === items.length - 1) {
-          this.replaying = false;
+          const endTimer = window.setTimeout(() => {
+            this.replaying = false;
+            this.replayProgress = 0;
+            this.cb.onStateChanged();
+          }, 900);
+          this.replayTimers.push(endTimer);
         }
-      }, cursorMs);
+      }, delayMs);
       this.replayTimers.push(timerId);
     });
   }
