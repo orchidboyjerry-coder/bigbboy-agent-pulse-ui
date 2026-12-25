@@ -1,9 +1,8 @@
 # BigBBoy Agent Pulse UI
 
-直接叠加在 **Obsidian 原生关系图谱（Graph View）** 之上的多 Agent 实时读写脉冲可视化插件。  
-*Real-time multi-agent read/write pulse visualization overlaid directly onto Obsidian's native Graph View.*
+**简体中文** | [English](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.en.md)
 
-[中文说明](#核心亮点) · [English](#english)
+直接叠加在 **Obsidian 原生关系图谱（Graph View）** 之上的多 Agent 实时读写脉冲可视化插件。
 
 ![BigBBoy Agent Pulse UI — 原生关系图谱实时脉冲叠加效果](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/preview.png)
 
@@ -68,36 +67,3 @@ curl -X POST http://127.0.0.1:18923/event \
 3. 在 **设置 → 第三方插件** 中启用 **BigBBoy Agent Pulse UI**。
 
 > **仅限桌面端**：需要桌面端 Node.js 环境运行本地 `127.0.0.1` 事件接收服务。
-
----
-
-## English
-
-Real-time multi-agent activity visualization overlaid directly onto **Obsidian's native Graph View**.
-
-### Highlights
-- **100% Native Graph View Base**: Zero fake nodes or replacement canvas. Keeps your real vault notes, `.obsidian/graph.json` color groups, zoom, pan, and native force-directed drag physics.
-- **Universal Dynamic Agent Roster & Real Avatars**: Works out of the box with any user's Grok Bots or local AI agents. Automatically registers agents from live events or `POST /agents/sync`, maps real circular avatars (`avatar_url` / `data:image`), and falls back cleanly to Emoji or initials.
-- **Clear Read / Write Visual Language**:
-  - **Write (`Agent → Note`)**: Solid luminous Bezier curve with directional light orbs flowing from the agent card to the note node.
-  - **Read (`Note → Agent`)**: Dashed luminous Bezier curve with directional light orbs flowing from the note node to the agent card.
-  - **Shared Nodes**: Concentric multi-color rings when multiple agents access the same note concurrently; idle agents stay quiet with zero beams.
-- **3-Stage Animation Lifecycle**: 220ms curve growth + 350ms node ripple on connect, steady directional flow while active, and 300ms in-place fade-out on completion or note switch.
-- **Theme Adaptive**: Follows Obsidian's native CSS variables for both light and dark themes.
-
-### Quick Start (3 Steps)
-1. **Install & Enable**: Install **BigBBoy Agent Pulse UI** from **Settings → Community plugins → Browse**, enable it, and open the native **Graph View**.
-2. **Sync Your Agents (optional)**: Push your bots and avatars to `POST http://127.0.0.1:18923/agents/sync` (or skip — agents auto-register on their first event).
-3. **Stream Live Events**: Send read/write JSON events to `POST http://127.0.0.1:18923/event`. Beams lock onto real note nodes in real time and fade out cleanly when done.
-
-### Local Event API (`http://127.0.0.1:18923`)
-- `GET /health` — Plugin version, status, attached Graph View count, and active agent IDs.
-- `POST /agents/sync` — Push agent roster `{ "agents": [{ "id", "name", "duty", "avatar_url", "color" }] }`.
-- `POST /event` — Push live event `{ "bot_id", "bot_name", "avatar_url", "direction": "read"|"write", "target_notes": ["path/to/note.md"], "process_label", "stage": "processing"|"done"|"error", "ttl_ms" }`.
-
-### Privacy & Local-Only Guarantee
-- Listens strictly on **`127.0.0.1`** — never exposed to LAN or the internet.
-- **Zero external network calls** and **zero vault note writes**.
-- Stores only plugin settings in `<vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/data.json`.
-
-> **Desktop only**: requires Node.js for the local `127.0.0.1` HTTP event server.
