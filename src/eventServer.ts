@@ -1,87 +1,406 @@
-import * as rawHttp from "http";
+import * as http from "http";
+import * as fs from "fs";
+import {
+  AgentProfile,
+  ConstellationEvent,
+  hexToRgbString,
+  pickPaletteColor,
+  sanitizeAvatarUrl,
+} from "./types";
 
-interface NodeHttpError extends Error {
-  code?: string;
+export interface EventServerCallbacks {
+  getVersion: () => string;
+  getAuthToken: () => string;
+  getAgents: () => AgentProfile[];
+  onSyncAgents: (agents: AgentProfile[], replace: boolean) => Promise<void> | void;
+  onEvent: (event: ConstellationEvent) => void;
+  onStatusChange?: () => void;
+  getDiagnostics: () => {
+    vaultNotesCount: number;
+    attachedGraphViews: number;
+    nativeNodesCount: number;
+    activeAgents: string[];
+    coordTier: string;
+    jsonlPath: string;
+  };
 }
 
-interface NodeHttpRequest {
-  method?: string;
-  url?: string;
-  on(event: "data", listener: (chunk: Uint8Array | string) => void): void;
-  on(event: "end" | "error", listener: () => void): void;
-  destroy(): void;
-}
-
-interface NodeHttpResponse {
-  writableEnded?: boolean;
-  setHeader(name: string, value: string): void;
-  writeHead(statusCode: number): void;
-  end(data?: string): void;
-}
-
-interface NodeHttpServer {
-  on(event: "error", listener: (err: NodeHttpError) => void): void;
-  on(event: "listening", listener: () => void): void;
-  listen(port: number, host: string): void;
-  close(): void;
-}
-
-interface NodeHttpModule {
-  createServer(
-    handler: (req: NodeHttpRequest, res: NodeHttpResponse) => void
-  ): NodeHttpServer;
-}
-
-const httpModule = rawHttp as unknown as NodeHttpModule;
-const utf8Encoder = new TextEncoder();
-const utf8Decoder = new TextDecoder("utf-8");
-import type { ConstellationEvent } from "./types";
-
-export interface SyncAgentPayload {
-  id: string;
+interface RawAgentPayload {
+  id?: string;
+  bot_id?: string;
   name?: string;
+  bot_name?: string;
   duty?: string;
-  avatar_url?: string;
+  role?: string;
   avatar?: string;
+  avatarUrl?: string;
+  avatar_url?: string;
   color?: string;
   aliases?: string[];
 }
 
-export interface EventServerHealthInfo {
-  version: string;
-  notesCount: number;
-  agentsCount: number;
-  activeBotId: string;
-  activeBotIds: string[];
-  attachedGraphs: number;
-  nativeNodesCount: number;
-  coordTier: string;
+function isAllowedOrigin(origin: string | undefined): string | null {
+  if (!origin) return null;
+  const lower = origin.toLowerCase();
+  if (
+    lower === "app://obsidian.md" ||
+    lower === "capacitor://localhost" ||
+    lower.startsWith("http://127.0.0.1") ||
+    lower.startsWith("http://localhost")
+  ) {
+    return origin;
+  }
+  return null;
 }
 
-export interface EventServerHooks {
-  getPort: () => number;
-  getHealthInfo: () => EventServerHealthInfo;
-  onEvent: (event: ConstellationEvent) => void;
-  onSyncAgents: (agents: SyncAgentPayload[], replace: boolean) => void;
-  onStatusChange?: (listening: boolean, message: string) => void;
-}
-
-// Allow up to 2 MiB on /agents/sync so multiple base64 data:image avatars fit comfortably
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const JSONL_CHUNK_BYTES = 256 * 1024;
+const JSONL_MAX_SKIP_BYTES = 4 * 1024 * 1024;
 
 export class ConstellationEventServer {
-  private server: NodeHttpServer | null = null;
-  private listening = false;
-  private boundPort = 18923;
+  private server: http.Server | null = null;
+  private boundPort = 0;
   private lastError = "";
-  private hooks: EventServerHooks;
+  private lastPacketAt = 0;
+  private callbacks: EventServerCallbacks;
 
-  constructor(hooks: EventServerHooks) {
-    this.hooks = hooks;
+  // Optional read-only JSONL file tailing
+  private jsonlPath = "";
+  private jsonlOffset = 0;
+  private jsonlTimer: number | null = null;
+
+  constructor(callbacks: EventServerCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  public start(port: number): void {
+    this.stopServerOnly();
+    this.lastError = "";
+
+    const server = http.createServer((req, res) => {
+      const allowed = isAllowedOrigin(req.headers.origin);
+      if (allowed) {
+        res.setHeader("Access-Control-Allow-Origin", allowed);
+        res.setHeader("Vary", "Origin");
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Pulse-Token");
+
+      if (req.method === "OPTIONS") {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+
+      const urlPath = (req.url || "/").split("?")[0];
+
+      if (req.method === "GET" && urlPath === "/health") {
+        const diag = this.callbacks.getDiagnostics();
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(
+          JSON.stringify({
+            ok: true,
+            plugin: "bigbboy-agent-pulse-ui",
+            version: this.callbacks.getVersion(),
+            port: this.boundPort,
+            authEnabled: Boolean(this.callbacks.getAuthToken().trim()),
+            lastPacketAt: this.lastPacketAt,
+            agentsCount: this.callbacks.getAgents().length,
+            ...diag,
+          })
+        );
+        return;
+      }
+
+      if (req.method === "GET" && urlPath === "/agents") {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(
+          JSON.stringify({
+            ok: true,
+            agents: this.callbacks.getAgents(),
+          })
+        );
+        return;
+      }
+
+      const configuredToken = this.callbacks.getAuthToken().trim();
+      if (configuredToken && req.method === "POST") {
+        const authHeader = String(req.headers.authorization || "");
+        const xToken = String(req.headers["x-pulse-token"] || "");
+        const bearer = authHeader.toLowerCase().startsWith("bearer ")
+          ? authHeader.slice(7).trim()
+          : "";
+        if (bearer !== configuredToken && xToken.trim() !== configuredToken) {
+          res.statusCode = 401;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+          return;
+        }
+      }
+
+      if (req.method === "POST" && urlPath === "/agents/sync") {
+        this.readJsonBody(req, res, 2 * 1024 * 1024, async (parsed) => {
+          const obj = parsed as { agents?: RawAgentPayload[]; replace?: boolean } | RawAgentPayload[];
+          const list = Array.isArray(obj) ? obj : Array.isArray(obj.agents) ? obj.agents : [];
+          const replace = !Array.isArray(obj) && Boolean(obj.replace);
+
+          const normalized: AgentProfile[] = [];
+          list.forEach((item, idx) => {
+            const id = String(item.id || item.bot_id || "").trim();
+            if (!id) return;
+            const pal = pickPaletteColor(idx);
+            const color =
+              typeof item.color === "string" && item.color.trim().startsWith("#")
+                ? item.color.trim()
+                : pal.color;
+            normalized.push({
+              id,
+              name: String(item.name || item.bot_name || id).trim(),
+              duty: String(item.duty || item.role || "").trim(),
+              avatarUrl: sanitizeAvatarUrl(item.avatarUrl || item.avatar_url || item.avatar),
+              color,
+              accentRgb: hexToRgbString(color),
+              aliases: Array.isArray(item.aliases) ? item.aliases.map(String) : undefined,
+            });
+          });
+
+          await this.callbacks.onSyncAgents(normalized, replace);
+          this.lastPacketAt = Date.now();
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(
+            JSON.stringify({
+              ok: true,
+              synced: normalized.length,
+              total: this.callbacks.getAgents().length,
+            })
+          );
+        });
+        return;
+      }
+
+      if (req.method === "POST" && urlPath === "/event") {
+        this.readJsonBody(req, res, 512 * 1024, (parsed) => {
+          const ev = parsed as ConstellationEvent;
+          if (!ev || typeof ev.bot_id !== "string" || !ev.bot_id.trim()) {
+            res.statusCode = 400;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify({ ok: false, error: "bot_id is required" }));
+            return;
+          }
+          if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
+          if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
+          this.callbacks.onEvent(ev);
+          this.lastPacketAt = Date.now();
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: true }));
+        });
+        return;
+      }
+
+      if (req.method === "POST" && urlPath === "/events/batch") {
+        this.readJsonBody(req, res, 1024 * 1024, (parsed) => {
+          const obj = parsed as { events?: ConstellationEvent[] } | ConstellationEvent[];
+          const list = Array.isArray(obj) ? obj : Array.isArray(obj.events) ? obj.events : [];
+          let accepted = 0;
+          for (const ev of list) {
+            if (!ev || typeof ev.bot_id !== "string" || !ev.bot_id.trim()) continue;
+            if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
+            if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
+            this.callbacks.onEvent(ev);
+            accepted++;
+          }
+          this.lastPacketAt = Date.now();
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: true, accepted }));
+        });
+        return;
+      }
+
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: false, error: "not_found" }));
+    });
+
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      this.lastError = err.message || String(err);
+      this.boundPort = 0;
+      this.callbacks.onStatusChange?.();
+    });
+
+    server.listen(port, "127.0.0.1", () => {
+      this.boundPort = port;
+      this.lastError = "";
+      this.callbacks.onStatusChange?.();
+    });
+
+    this.server = server;
+  }
+
+  public configureJsonlTail(filePath: string): void {
+    const clean = (filePath || "").trim();
+    if (clean === this.jsonlPath) return;
+    this.stopJsonlTail();
+    this.jsonlPath = clean;
+    if (!clean) return;
+
+    try {
+      if (fs.existsSync(clean)) {
+        const stat = fs.statSync(clean);
+        this.jsonlOffset = stat.size;
+      } else {
+        this.jsonlOffset = 0;
+      }
+    } catch {
+      this.jsonlOffset = 0;
+    }
+
+    this.jsonlTimer = window.setInterval(() => {
+      this.pollJsonlTail();
+    }, 1000);
+  }
+
+  private pollJsonlTail(): void {
+    if (!this.jsonlPath) return;
+    try {
+      if (!fs.existsSync(this.jsonlPath)) return;
+      const stat = fs.statSync(this.jsonlPath);
+      if (stat.size < this.jsonlOffset) {
+        this.jsonlOffset = 0;
+      }
+      if (stat.size <= this.jsonlOffset) return;
+
+      const bytesToRead = Math.min(stat.size - this.jsonlOffset, JSONL_CHUNK_BYTES);
+      const fd = fs.openSync(this.jsonlPath, "r");
+      try {
+        const buf = Buffer.alloc(bytesToRead);
+        const readLen = fs.readSync(fd, buf, 0, bytesToRead, this.jsonlOffset);
+        const slice = buf.subarray(0, readLen);
+        const lastNl = slice.lastIndexOf(0x0a);
+
+        if (lastNl < 0) {
+          // If a single line exceeds 256KB, scan forward to the next newline (or cap skip) so jsonlOffset never wedges!
+          if (readLen >= JSONL_CHUNK_BYTES) {
+            let scanPos = this.jsonlOffset + readLen;
+            const scanLimit = Math.min(stat.size, this.jsonlOffset + JSONL_MAX_SKIP_BYTES);
+            const scanBuf = Buffer.alloc(64 * 1024);
+            while (scanPos < scanLimit) {
+              const step = Math.min(scanBuf.length, scanLimit - scanPos);
+              const n = fs.readSync(fd, scanBuf, 0, step, scanPos);
+              if (n <= 0) break;
+              const nl = scanBuf.subarray(0, n).indexOf(0x0a);
+              if (nl >= 0) {
+                this.jsonlOffset = scanPos + nl + 1;
+                return;
+              }
+              scanPos += n;
+            }
+            this.jsonlOffset = scanPos;
+          }
+          return;
+        }
+
+        const consumeLen = lastNl + 1;
+        this.jsonlOffset += consumeLen;
+        const text = slice.subarray(0, consumeLen).toString("utf-8");
+        const lines = text.split(/\r?\n/);
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const ev = JSON.parse(trimmed) as ConstellationEvent;
+            if (ev && typeof ev.bot_id === "string" && ev.bot_id.trim()) {
+              if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
+              if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
+              this.callbacks.onEvent(ev);
+              this.lastPacketAt = Date.now();
+            }
+          } catch {
+            // Skip malformed partial lines safely
+          }
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      // Read-only watcher never crashes the plugin
+    }
+  }
+
+  private stopJsonlTail(): void {
+    if (this.jsonlTimer !== null) {
+      window.clearInterval(this.jsonlTimer);
+      this.jsonlTimer = null;
+    }
+    this.jsonlPath = "";
+    this.jsonlOffset = 0;
+  }
+
+  private readJsonBody(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    maxBytes: number,
+    onParsed: (data: unknown) => void | Promise<void>
+  ): void {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let tooLarge = false;
+
+    req.on("data", (chunk: Buffer) => {
+      if (tooLarge) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        tooLarge = true;
+        res.statusCode = 413;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: false, error: "payload_too_large" }));
+        return;
+      }
+      chunks.push(buf);
+    });
+
+    req.on("end", () => {
+      if (tooLarge) return;
+      try {
+        const body = chunks.length > 0 ? Buffer.concat(chunks).toString("utf-8") : "";
+        const parsed: unknown = body ? JSON.parse(body) : {};
+        void Promise.resolve(onParsed(parsed)).catch(() => {
+          if (!res.writableEnded) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ ok: false, error: "internal_error" }));
+          }
+        });
+      } catch {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: false, error: "invalid_json" }));
+      }
+    });
+  }
+
+  private stopServerOnly(): void {
+    if (this.server) {
+      try {
+        this.server.close();
+      } catch {
+        // ignore close errors
+      }
+      this.server = null;
+    }
+    this.boundPort = 0;
+  }
+
+  public stop(): void {
+    this.stopServerOnly();
+    this.stopJsonlTail();
   }
 
   public isListening(): boolean {
-    return this.listening;
+    return this.boundPort > 0;
   }
 
   public getBoundPort(): number {
@@ -92,224 +411,15 @@ export class ConstellationEventServer {
     return this.lastError;
   }
 
-  public start(): void {
-    this.stop();
-    const port = this.hooks.getPort();
-    this.boundPort = port;
-    this.lastError = "";
-
-    const server = httpModule.createServer((req, res) => {
-      this.handleRequest(req, res);
-    });
-
-    server.on("error", (err: NodeHttpError) => {
-      this.listening = false;
-      if (err.code === "EADDRINUSE") {
-        this.lastError = `端口 127.0.0.1:${port} 已被占用，请在插件设置中更换端口。`;
-      } else {
-        this.lastError = `事件监听启动失败: ${err.message}`;
-      }
-      console.warn("[bigbboy-agent-pulse-ui]", this.lastError);
-      this.hooks.onStatusChange?.(false, this.lastError);
-      try {
-        server.close();
-      } catch {
-        // ignore close errors
-      }
-      if (this.server === server) {
-        this.server = null;
-      }
-    });
-
-    server.on("listening", () => {
-      this.listening = true;
-      this.lastError = "";
-      this.hooks.onStatusChange?.(true, `127.0.0.1:${port} 监听中`);
-    });
-
-    this.server = server;
-    try {
-      server.listen(port, "127.0.0.1");
-    } catch (err) {
-      this.listening = false;
-      this.lastError = err instanceof Error ? err.message : String(err);
-      console.warn("[bigbboy-agent-pulse-ui] listen exception:", this.lastError);
-      this.hooks.onStatusChange?.(false, this.lastError);
-      this.server = null;
-    }
+  public getLastPacketAt(): number {
+    return this.lastPacketAt;
   }
 
-  public stop(): void {
-    if (this.server) {
-      const s = this.server;
-      this.server = null;
-      this.listening = false;
-      try {
-        s.close();
-      } catch {
-        // ignore close errors
-      }
-      this.hooks.onStatusChange?.(false, "已停止监听");
-    }
-  }
-
-  private setCorsHeaders(res: NodeHttpResponse): void {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-  }
-
-  private readJsonBody(
-    req: NodeHttpRequest,
-    res: NodeHttpResponse,
-    onParsed: (parsed: Record<string, unknown>) => void
-  ): void {
-    let body = "";
-    let totalBytes = 0;
-    let aborted = false;
-
-    req.on("data", (chunk: Uint8Array | string) => {
-      if (aborted) return;
-      const size = typeof chunk === "string" ? utf8Encoder.encode(chunk).length : chunk.byteLength;
-      totalBytes += size;
-      if (totalBytes > MAX_BODY_BYTES) {
-        aborted = true;
-        res.writeHead(413);
-        res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
-        req.destroy();
-        return;
-      }
-      body += typeof chunk === "string" ? chunk : utf8Decoder.decode(chunk, { stream: true });
-    });
-
-    req.on("end", () => {
-      if (aborted) return;
-      try {
-        const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
-        onParsed(parsed);
-      } catch (err) {
-        res.writeHead(400);
-        res.end(
-          JSON.stringify({
-            ok: false,
-            error: err instanceof Error ? err.message : "Invalid JSON",
-          })
-        );
-      }
-    });
-
-    req.on("error", () => {
-      if (!aborted && !res.writableEnded) {
-        res.writeHead(400);
-        res.end(JSON.stringify({ ok: false, error: "Request stream error" }));
-      }
-    });
-  }
-
-  private handleRequest(req: NodeHttpRequest, res: NodeHttpResponse): void {
-    this.setCorsHeaders(res);
-
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    const urlPath = (req.url || "/").split("?")[0];
-
-    if (req.method === "GET" && urlPath === "/health") {
-      const info = this.hooks.getHealthInfo();
-      res.writeHead(200);
-      res.end(
-        JSON.stringify({
-          ok: true,
-          plugin: "bigbboy-agent-pulse-ui",
-          version: info.version,
-          mode: "native-graph-overlay",
-          port: this.boundPort,
-          notesCount: info.notesCount,
-          agentsCount: info.agentsCount,
-          activeBotId: info.activeBotId,
-          activeBotIds: info.activeBotIds,
-          attachedGraphs: info.attachedGraphs,
-          nativeNodesCount: info.nativeNodesCount,
-          coordTier: info.coordTier,
-        })
-      );
-      return;
-    }
-
-    if (req.method === "POST" && urlPath === "/agents/sync") {
-      this.readJsonBody(req, res, (parsed) => {
-        const rawList = Array.isArray(parsed.agents) ? parsed.agents : [];
-        const agents: SyncAgentPayload[] = [];
-        for (const item of rawList) {
-          if (!item || typeof item !== "object") continue;
-          const rec = item as Record<string, unknown>;
-          if (typeof rec.id !== "string" || !rec.id.trim()) continue;
-          agents.push({
-            id: rec.id.trim(),
-            name: typeof rec.name === "string" ? rec.name : undefined,
-            duty: typeof rec.duty === "string" ? rec.duty : undefined,
-            avatar_url: typeof rec.avatar_url === "string" ? rec.avatar_url : undefined,
-            avatar: typeof rec.avatar === "string" ? rec.avatar : undefined,
-            color: typeof rec.color === "string" ? rec.color : undefined,
-            aliases: Array.isArray(rec.aliases)
-              ? rec.aliases.filter((x): x is string => typeof x === "string")
-              : undefined,
-          });
-        }
-        const replace = parsed.replace === true;
-        this.hooks.onSyncAgents(agents, replace);
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true, synced: agents.length, replace }));
-      });
-      return;
-    }
-
-    if (req.method === "POST" && urlPath === "/event") {
-      this.readJsonBody(req, res, (parsed) => {
-        const evt: ConstellationEvent = {
-          bot_id: typeof parsed.bot_id === "string" ? parsed.bot_id : "Agent",
-          bot_name: typeof parsed.bot_name === "string" ? parsed.bot_name : undefined,
-          duty: typeof parsed.duty === "string" ? parsed.duty : undefined,
-          avatar_url: typeof parsed.avatar_url === "string" ? parsed.avatar_url : undefined,
-          avatar: typeof parsed.avatar === "string" ? parsed.avatar : undefined,
-          color: typeof parsed.color === "string" ? parsed.color : undefined,
-          stage: typeof parsed.stage === "string" ? parsed.stage : "processing",
-          phase: typeof parsed.phase === "string" ? parsed.phase : undefined,
-          direction: typeof parsed.direction === "string" ? parsed.direction : undefined,
-          input_path: typeof parsed.input_path === "string" ? parsed.input_path : undefined,
-          input_label: typeof parsed.input_label === "string" ? parsed.input_label : undefined,
-          source_note: typeof parsed.source_note === "string" ? parsed.source_note : undefined,
-          process_label:
-            typeof parsed.process_label === "string" ? parsed.process_label : undefined,
-          action_text: typeof parsed.action_text === "string" ? parsed.action_text : undefined,
-          output_path: typeof parsed.output_path === "string" ? parsed.output_path : undefined,
-          output_label: typeof parsed.output_label === "string" ? parsed.output_label : undefined,
-          output_note: typeof parsed.output_note === "string" ? parsed.output_note : undefined,
-          target_notes: Array.isArray(parsed.target_notes)
-            ? parsed.target_notes.filter((x): x is string => typeof x === "string")
-            : undefined,
-          target_paths: Array.isArray(parsed.target_paths)
-            ? parsed.target_paths.filter((x): x is string => typeof x === "string")
-            : undefined,
-          status: typeof parsed.status === "string" ? parsed.status : undefined,
-          status_text: typeof parsed.status_text === "string" ? parsed.status_text : undefined,
-          progress: typeof parsed.progress === "number" ? parsed.progress : undefined,
-          ttl_ms: typeof parsed.ttl_ms === "number" ? parsed.ttl_ms : undefined,
-          duration_ms: typeof parsed.duration_ms === "number" ? parsed.duration_ms : undefined,
-          ts: typeof parsed.ts === "number" ? parsed.ts : Date.now(),
-        };
-        this.hooks.onEvent(evt);
-        res.writeHead(200);
-        res.end(JSON.stringify({ ok: true, accepted: true, bot_id: evt.bot_id }));
-      });
-      return;
-    }
-
-    res.writeHead(404);
-    res.end(JSON.stringify({ ok: false, error: "Not found" }));
+  public getJsonlStatus(): { enabled: boolean; path: string; offset: number } {
+    return {
+      enabled: Boolean(this.jsonlPath),
+      path: this.jsonlPath,
+      offset: this.jsonlOffset,
+    };
   }
 }

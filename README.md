@@ -1,69 +1,18 @@
-# BigBBoy Agent Pulse UI
+# BigBBoy Agent Pulse UI (v0.9.0)
 
-**简体中文** · [English](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.en.md) · [日本語](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ja.md) · [한국어](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ko.md) · [Deutsch](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.de.md) · [Français](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.fr.md) · [Español](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.es.md) · [Português](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.pt-BR.md)
+[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
-直接叠加在 **Obsidian 原生关系图谱（Graph View）** 之上的多 Agent 实时读写脉冲可视化插件。
+> **在 Obsidian 原生关系图谱（Graph View / Local Graph）上，实时可视化多 AI Agent 读写脉冲光束、真实头像、部落星群排版与知识缺链发现。**
 
-![BigBBoy Agent Pulse UI — 原生关系图谱实时脉冲叠加效果](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/preview.png)
+- **作者**：`orchidboy92jerry`（品牌 **BigBBoy**）
+- **版本**：`0.9.0`（支持 Obsidian `1.7.2+` 桌面端）
+- **许可证**：MIT License
 
-## 核心亮点
-
-- **100% 原生关系图谱底座**：不替换画布、不造假节点，完整保留你自己的真实笔记节点、颜色分组（`.obsidian/graph.json`）、缩放平移和原生力导向弹簧拖拽手感。
-- **通用动态 Agent 列表与真实头像映射**：任何用户下载后都能直接接入自己的 Grok Bot 或本地 AI Agent。支持 `POST /agents/sync` 同步或在首次推送事件时自动注册，自动映射圆形真实头像（支持 `https://` 与离线 `data:image`），无头像时优雅降级为 Emoji 或首字母。
-- **一眼分清读 / 写与多 Agent 并发**：
-  - **写入（`Agent → 笔记`）**：实线发光贝塞尔曲线 + 从 Agent 卡片流向笔记节点的定向光球；
-  - **读取（`笔记 → Agent`）**：虚线发光贝塞尔曲线 + 从笔记节点流向 Agent 卡片的定向光球；
-  - **多 Agent 并发与共享节点**：哪个 Agent 在干活就同时连线，多个 Agent 访问同一篇笔记时节点外圈亮起同心多色光环，待机 Agent 保持静默不连线。
-- **三段式自然动效生命周期**：接通时 220ms 曲线生长 + 350ms 节点涟漪，运行中匀速定向光流，完成或切换笔记时 300ms 原地淡出（零跨屏漂移，无任务时 100% 静止省电）。
-- **浅色 / 深色主题自适应**：完全跟随 Obsidian 原生 CSS 变量，自动融入你的当前主题。
-
-## 快速上手（3 步）
-
-1. **安装并启用**：在 Obsidian 打开 **设置 → 第三方插件 → 浏览**，搜索 **BigBBoy Agent Pulse UI**，点击 **安装** 并 **启用**，然后打开原生 **关系图谱**。
-2. **同步你的 Agent（可选）**：向 `POST http://127.0.0.1:18923/agents/sync` 推送你的 Bot 列表与真实头像（也可跳过，首个事件到达时会自动注册）。
-3. **推送实时事件**：当 AI Agent 读取或写入库内笔记时，向 `POST http://127.0.0.1:18923/event` 发送 JSON 事件，光束会实时锁死到真实笔记节点中心，任务结束自动原地淡出。
-
-## 本地事件接口（`http://127.0.0.1:18923`）
-
-插件仅在本机 `127.0.0.1` 启动轻量 HTTP 监听服务（端口可在插件设置中修改，默认 `18923`）：
-
-- `GET /health` — 查看插件版本、状态、已挂载的原生图谱数量及当前活跃 Agent。
-- `POST /agents/sync` — 同步 Agent 列表与真实头像：`{ "agents": [{ "id", "name", "duty", "avatar_url", "color" }] }`。
-- `POST /event` — 推送实时读写脉冲事件：`{ "bot_id", "bot_name", "avatar_url", "direction": "read"|"write", "target_notes": ["路径/笔记.md"], "process_label", "stage": "processing"|"done"|"error", "ttl_ms" }`。
-
-```bash
-# 1. 检查本地监听状态
-curl http://127.0.0.1:18923/health
-
-# 2. 同步 Agent 列表（头像支持 https:// 或本地 data:image）
-curl -X POST http://127.0.0.1:18923/agents/sync \
-  -H "Content-Type: application/json" \
-  -d '{"agents":[{"id":"architect","name":"架构师","duty":"系统设计","avatar_url":"data:image/png;base64,..."}]}'
-
-# 3. 推送一条实时读写脉冲事件
-curl -X POST http://127.0.0.1:18923/event \
-  -H "Content-Type: application/json" \
-  -d '{"bot_id":"architect","bot_name":"架构师","direction":"write","target_notes":["系统架构.md"],"stage":"processing"}'
-```
-
-## 隐私与纯本地安全承诺
-
-- 本地监听严格绑定 **`127.0.0.1`**，绝不对局域网或公网开放。
-- 插件自身**零外部网络请求**、零遥测、零数据上传。
-- **绝不修改你的任何笔记**（只读渲染叠加层，不新建、不改写、不删除任何 Vault 文件）。
-- 仅将端口与 Agent 列表保存在插件自身目录 `<vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/data.json`。
-- 如希望头像 100% 离线加载，直接传入 `data:image` 格式即可。
-
-## 安装与更新
-
-### 通过 Obsidian 官方插件商城（推荐）
-1. 打开 **设置 → 第三方插件 → 浏览**，搜索 **BigBBoy Agent Pulse UI**。
-2. 点击 **安装**，随后点击 **启用**。
-3. 后续版本更新，直接在 **设置 → 第三方插件** 点 **检查更新** 即可一键升级。
-
-### 从 GitHub Releases 手动安装
-1. 前往 [最新发布页](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/latest) 下载 `main.js`、`manifest.json`、`styles.css`。
-2. 将三个文件放入 `<vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/`。
-3. 在 **设置 → 第三方插件** 中启用 **BigBBoy Agent Pulse UI**。
-
-> **仅限桌面端**：需要桌面端 Node.js 环境运行本地 `127.0.0.1` 事件接收服务。
+## v0.9.0 核心能力
+- **部落星群布局（Tribal Galaxy）**：默认采用弱中心 + 强连线 + 中高斥力，按笔记总数自动微调节点比例；点击 `⊞` 按连通部落横竖错落铺平并居中适配，右键切换「部落星群 / 紧凑总览 / 还原原生」并实时生效。
+- **真假数据双桶严格隔离**：`realSessions` 与 `testSessions` 独立分桶，停止演示秒清场且绝不抹掉真实会话；真实事件一来自动退出测试态。
+- **悬停聚光灯 + 单击独奏 + 故障一键飞向笔记**：悬停 Bot 卡片将无关光束淡化至 18%，单击锁独奏，异常/待确认/卡顿卡片单击直接定位到对应真实笔记，`Ctrl/Cmd + 单击` 直达编辑。
+- **真 1Hz 走表 + 90s 心跳卡顿预警 + 顶部连接健康灯自检**：点左上角状态灯一键查看端口、最近收包、JSONL 追尾、活跃会话与一键重连。
+- **5 倍速电影级回放**：在「动态」页签一键 `▶ 5x 回放今天` 或按 `task_id` 回放跨 Bot 协作轨迹。
+- **7 天节点读写热力外圈 + 孤岛体检 + 隐性缺链发现**：`🔥 热力` 展示近 7 天高频核心笔记，`🧭 孤岛` 标出零连接笔记，`🔗 缺链` 在 Agent 反复「读 A → 写 B」且尚无双链时弹出淡虚线提示，点击确认即可补写 `[[wikilink]]`。
+- **30 秒一键接入**：设置页内置 Grok Bot / Claude Code / Codex / Python / PowerShell / cURL 一键复制模板与实时诊断快照。

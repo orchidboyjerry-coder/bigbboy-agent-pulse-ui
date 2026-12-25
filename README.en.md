@@ -1,69 +1,18 @@
-# BigBBoy Agent Pulse UI
+# BigBBoy Agent Pulse UI (v0.9.0)
 
-[简体中文](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.md) · **English** · [日本語](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ja.md) · [한국어](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ko.md) · [Deutsch](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.de.md) · [Français](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.fr.md) · [Español](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.es.md) · [Português](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.pt-BR.md)
+[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
-Real-time multi-agent activity visualization overlaid directly onto **Obsidian's native Graph View**.
+> **Overlay live multi-agent read/write pulse beams, real bot avatars, Tribal Galaxy layout, and implicit missing-link discovery directly onto Obsidian's native Graph View & Local Graph.**
 
-![BigBBoy Agent Pulse UI — Native Graph View Overlay](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/preview.png)
+- **Author**: `orchidboy92jerry` (**BigBBoy**)
+- **Version**: `0.9.0` (Obsidian `1.7.2+` Desktop)
+- **License**: MIT License
 
-## Highlights
-
-- **100% Native Graph View Base**: Zero fake nodes or replacement canvas. Keeps your real vault notes, `.obsidian/graph.json` color groups, zoom, pan, and native force-directed drag physics.
-- **Universal Dynamic Agent Roster & Real Avatars**: Works out of the box with any user's Grok Bots or local AI agents. Automatically registers agents from live events or `POST /agents/sync`, maps real circular avatars (`https://` or offline `data:image`), and falls back cleanly to Emoji or initials.
-- **Clear Read / Write Visual Language**:
-  - **Write (`Agent → Note`)**: Solid luminous Bezier curve with directional light orbs flowing from the agent card to the note node.
-  - **Read (`Note → Agent`)**: Dashed luminous Bezier curve with directional light orbs flowing from the note node to the agent card.
-  - **Concurrent Agents & Shared Nodes**: Multiple active agents connect simultaneously, shared notes display concentric multi-color rings, and idle agents stay quiet with zero beams.
-- **3-Stage Animation Lifecycle**: 220ms curve growth + 350ms node ripple on connect, steady directional flow while active, and 300ms in-place fade-out on completion or note switch (zero cross-screen drift; 100% static when idle).
-- **Theme Adaptive**: Follows Obsidian's native CSS variables to harmonize cleanly with both light and dark themes.
-
-## Quick Start (3 Steps)
-
-1. **Install & Enable**: Open **Settings → Community plugins → Browse**, search for **BigBBoy Agent Pulse UI**, click **Install** and **Enable**, then open the native **Graph View**.
-2. **Sync Your Agents (optional)**: Push your bots with real avatars to `POST http://127.0.0.1:18923/agents/sync` (or skip — agents auto-register on their first event).
-3. **Stream Live Events**: Whenever an AI agent reads or writes a vault note, send a JSON event to `POST http://127.0.0.1:18923/event`. Beams lock onto the real note nodes in real time and fade out in place when done.
-
-## Local Event API (`http://127.0.0.1:18923`)
-
-The plugin runs a local HTTP server bound strictly to `127.0.0.1` (configurable port in plugin settings, default `18923`):
-
-- `GET /health` — Plugin version, status, attached native Graph View count, and active agent IDs.
-- `POST /agents/sync` — Push your agent roster `{ "agents": [{ "id", "name", "duty", "avatar_url", "color" }] }`.
-- `POST /event` — Push a live read/write event `{ "bot_id", "bot_name", "avatar_url", "direction": "read"|"write", "target_notes": ["path/to/note.md"], "process_label", "stage": "processing"|"done"|"error", "ttl_ms" }`.
-
-```bash
-# 1. Check server health
-curl http://127.0.0.1:18923/health
-
-# 2. Sync agent roster (supports https:// or offline data:image avatars)
-curl -X POST http://127.0.0.1:18923/agents/sync \
-  -H "Content-Type: application/json" \
-  -d '{"agents":[{"id":"architect","name":"Architect","duty":"System design","avatar_url":"data:image/png;base64,..."}]}'
-
-# 3. Emit a live read/write pulse event
-curl -X POST http://127.0.0.1:18923/event \
-  -H "Content-Type: application/json" \
-  -d '{"bot_id":"architect","bot_name":"Architect","direction":"write","target_notes":["System Architecture.md"],"stage":"processing"}'
-```
-
-## Privacy & Local-Only Guarantee
-
-- Listens strictly on **`127.0.0.1`** — never exposed to LAN or the internet.
-- **Zero external network calls**, zero telemetry, zero data uploads.
-- **Zero vault note writes** — never creates, modifies, or deletes any note.
-- Stores only plugin settings (agent roster and port) in `<vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/data.json`.
-- Use `data:image` avatar URLs for 100% offline/local avatar rendering.
-
-## Installation & Updates
-
-### From Obsidian Community Plugins (Recommended)
-1. Open **Settings → Community plugins → Browse** and search for **BigBBoy Agent Pulse UI**.
-2. Click **Install**, then **Enable**.
-3. Use **Check for updates** in **Settings → Community plugins** for future releases.
-
-### Manual Install from GitHub Releases
-1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/latest).
-2. Place the three files into `<vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/`.
-3. Enable **BigBBoy Agent Pulse UI** in **Settings → Community plugins**.
-
-> **Desktop only**: requires Node.js for the local `127.0.0.1` HTTP event server.
+## What's New in v0.9.0
+- **Tribal Galaxy Layout**: Auto-scaled physics preset (weak center + strong links + balanced repel) with live engine sync. Click `⊞` to pack connected tribes across your viewport aspect ratio; right-click for **Tribal Galaxy / Compact Overview / Restore Original**.
+- **Strict Dual-Bucket Isolation**: `realSessions` and `testSessions` never collide. Stopping Demo wipes only test visuals and restores real work; incoming real events automatically exit Demo mode.
+- **Hover Spotlight, Solo Follow & Error Fly-To**: Hover an active Bot card to dim unrelated beams to 18%, click to Solo, click error/waiting/stalled cards to fly directly to the target note, or `Ctrl/Cmd + Click` to open.
+- **True 1Hz Live Timer, 90s Stalled Alert & Health Popover**: Click the top-left status light to inspect port status, last packet time, JSONL tailing, active sessions, and reconnect in one click.
+- **5x Movie Replay**: Replay today's real activity or a specific `task_id` at 5x speed from the Trail tab.
+- **7-Day Heatmap, Orphan Audit & Implicit Missing-Link Discovery**: Toggle `🔥 Heat`, `🧭 Orphans`, and `🔗 Links` (`Read A → Write B` dashed suggestion with one-click `[[wikilink]]` append).
+- **30-Second One-Click Integration**: Pre-filled snippets for Grok Bot, Claude Code Hook, Codex Hook, Python, PowerShell, and cURL in Settings.

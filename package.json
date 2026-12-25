@@ -1,17 +1,19 @@
 {
   "name": "bigbboy-agent-pulse-ui",
-  "version": "0.5.6",
-  "description": "Overlay live multi-agent read/write pulse beams and real bot avatars directly onto the native Graph View.",
+  "version": "0.9.0",
+  "description": "Overlay live multi-agent read/write pulse beams, tribal galaxy layout, and real bot avatars directly onto the native Graph View.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-    "typecheck": "tsc -noEmit -skipLibCheck"
+    "typecheck": "tsc -noEmit -skipLibCheck",
+    "check-release": "node scripts/check-release.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.0",
     "obsidian": "^1.7.2",
     "typescript": "^5.7.2"
-  }
+  },
+  "author": "orchidboy92jerry"
 }

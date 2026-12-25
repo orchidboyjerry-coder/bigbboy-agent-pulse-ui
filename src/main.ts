@@ -1,145 +1,487 @@
 import { Notice, Plugin, TAbstractFile, TFile } from "obsidian";
-import { ConstellationEventServer, SyncAgentPayload } from "./eventServer";
+import { ConstellationEventServer } from "./eventServer";
+import { computeAutoScaledTribalPhysics } from "./graphLayout";
+import { getStrings } from "./i18n";
 import { NativeGraphOverlayManager } from "./nativeGraphOverlay";
 import { ConstellationSettingTab } from "./settings";
 import {
-  ConstellationEvent,
   ConstellationSettings,
   DEFAULT_SETTINGS,
+  GraphBackupSnapshot,
+  GraphLayoutPreset,
 } from "./types";
 
+interface ObsidianGraphConfig {
+  lineSizeMultiplier?: number;
+  nodeSizeMultiplier?: number;
+  centerStrength?: number;
+  repelStrength?: number;
+  linkStrength?: number;
+  linkDistance?: number;
+  [key: string]: unknown;
+}
+
 export default class BigBBoyAgentPulsePlugin extends Plugin {
-  public settings: ConstellationSettings = { ...DEFAULT_SETTINGS, agents: [] };
+  public settings: ConstellationSettings = { ...DEFAULT_SETTINGS };
   public eventServer!: ConstellationEventServer;
   public overlayManager!: NativeGraphOverlayManager;
-  private loadedAt = 0;
+  private statusBarEl: HTMLElement | null = null;
+  private testScenarioIdx = 0;
+  private testLoopTimer: number | null = null;
+  private pendingTimers = new Set<number>();
+
+  private scheduleTimeout(fn: () => void, ms: number): void {
+    const id = window.setTimeout(() => {
+      this.pendingTimers.delete(id);
+      fn();
+    }, ms);
+    this.pendingTimers.add(id);
+  }
 
   async onload(): Promise<void> {
-    this.loadedAt = Date.now();
     await this.loadSettings();
 
-    // Clean up any legacy standalone view tabs
-    this.app.workspace.detachLeavesOfType("t1-agent-constellation-view");
-
-    this.overlayManager = new NativeGraphOverlayManager(
-      this.app,
-      () => this.settings,
-      () => this.saveSettings()
-    );
-
-    this.addRibbonIcon("network", "打开 Agent Pulse 原生图谱叠加层", () => {
-      void this.openNativeGraphWithOverlay();
-    });
-
-    this.addCommand({
-      id: "open-agent-pulse-native-graph",
-      name: "打开原生关系图谱并显示 Agent Pulse 叠加层",
-      callback: () => {
-        void this.openNativeGraphWithOverlay();
+    this.overlayManager = new NativeGraphOverlayManager(this.app, {
+      getVersion: () => this.manifest.version,
+      getSettings: () => this.settings,
+      saveSettings: () => this.saveSettings(),
+      getServerStatus: () => {
+        const jsonl = this.eventServer
+          ? this.eventServer.getJsonlStatus()
+          : { enabled: false, path: "", offset: 0 };
+        return {
+          listening: this.eventServer ? this.eventServer.isListening() : false,
+          port: this.eventServer ? this.eventServer.getBoundPort() : 0,
+          error: this.eventServer ? this.eventServer.getLastError() : "",
+          lastPacketAt: this.eventServer ? this.eventServer.getLastPacketAt() : 0,
+          jsonlEnabled: jsonl.enabled,
+          jsonlPath: jsonl.path,
+        };
       },
-    });
-
-    this.addCommand({
-      id: "toggle-agent-pulse-overlay",
-      name: "开启/关闭原生关系图谱 Agent 叠加层",
-      callback: async () => {
-        this.settings.overlayEnabled = !this.settings.overlayEnabled;
-        await this.saveSettings();
-        this.overlayManager.syncLeaves();
-        new Notice(
-          this.settings.overlayEnabled
-            ? "已开启原生关系图谱 Agent 叠加层"
-            : "已关闭原生关系图谱 Agent 叠加层"
-        );
+      onActivityChange: () => this.updateStatusBar(),
+      onTriggerTest: () => this.toggleContinuousTestLoop(),
+      onStopTest: (clear) => this.stopContinuousTestLoop(clear),
+      isTestLoopRunning: () => this.testLoopTimer !== null,
+      onReconnectServer: () => this.restartEventServer(),
+      onApplyPreset: (preset) => {
+        if (preset === "restore") void this.restoreGraphBackup();
+        else void this.applyGraphPreset(preset);
       },
     });
 
     this.eventServer = new ConstellationEventServer({
-      getPort: () => this.settings.port,
-      getHealthInfo: () => {
-        const diag = this.overlayManager.getHealthDiagnostics();
-        return {
-          version: this.manifest.version,
-          notesCount: this.app.vault.getMarkdownFiles().length,
-          agentsCount: this.settings.agents.length,
-          activeBotId: this.overlayManager.getActiveBotId(),
-          activeBotIds: this.overlayManager.getActiveBotIds(),
-          attachedGraphs: diag.attachedGraphs,
-          nativeNodesCount: diag.nativeNodesCount,
-          coordTier: diag.coordTier,
-        };
+      getVersion: () => this.manifest.version,
+      getAuthToken: () => this.settings.authToken || "",
+      getAgents: () => this.settings.agents,
+      onSyncAgents: async (agents, replace) => {
+        await this.overlayManager.syncAgents(agents, replace);
       },
-      onEvent: (evt: ConstellationEvent) => {
-        this.overlayManager.ingestEvent(evt);
+      onEvent: (event) => {
+        this.overlayManager.handleEvent(event);
       },
-      onSyncAgents: (agents: SyncAgentPayload[], replace: boolean) => {
-        this.overlayManager.syncAgentsRoster(agents, replace);
+      onStatusChange: () => {
+        this.overlayManager.broadcastDomSync();
+        this.updateStatusBar();
       },
+      getDiagnostics: () => this.overlayManager.getDiagnostics(),
     });
-    this.eventServer.start();
 
-    this.app.workspace.onLayoutReady(() => {
-      this.overlayManager.syncLeaves();
+    this.eventServer.start(this.settings.port);
+    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
+
+    this.statusBarEl = this.addStatusBarItem();
+    this.statusBarEl.addClass("t1p-statusbar-item");
+    this.statusBarEl.addEventListener("click", () => {
+      void this.openNativeGraphWithOverlay();
     });
+    this.updateStatusBar();
+
+    const str = getStrings(this.settings.language);
+
+    this.addRibbonIcon("orbit", "BigBBoy Agent Pulse UI", () => {
+      void this.openNativeGraphWithOverlay();
+    });
+
+    this.addCommand({
+      id: "open-native-graph-agent-pulse",
+      name: str.cmdOpen,
+      callback: () => void this.openNativeGraphWithOverlay(),
+    });
+
+    this.addCommand({
+      id: "toggle-native-graph-agent-pulse",
+      name: str.cmdToggle,
+      callback: async () => {
+        this.settings.overlayEnabled = !this.settings.overlayEnabled;
+        await this.saveSettings();
+        this.overlayManager.syncLeaves();
+      },
+    });
+
+    this.addCommand({
+      id: "fit-native-graph-viewport",
+      name: str.cmdFit,
+      callback: () => this.overlayManager.fitAllGraphs(true),
+    });
+
+    this.addCommand({
+      id: "toggle-soft-graph-links",
+      name: str.cmdSoftLinks,
+      callback: async () => {
+        this.settings.softGraphLinks = !this.settings.softGraphLinks;
+        await this.saveSettings();
+        this.syncOverlaySettings();
+      },
+    });
+
+    this.addCommand({
+      id: "replay-recent-agent-pulse",
+      name: str.cmdReplay,
+      callback: () => this.overlayManager.replayRecentActivity(),
+    });
+
+    this.addSettingTab(new ConstellationSettingTab(this.app, this));
 
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.overlayManager.syncLeaves();
       })
     );
+
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
         this.overlayManager.syncLeaves();
       })
     );
 
-    const handleVaultWrite = (file: TAbstractFile, verb: "新建笔记" | "更新笔记") => {
+    const handleVaultChange = (file: TAbstractFile, action: "create" | "modify") => {
       if (!this.settings.watchVaultWrites) return;
-      if (Date.now() - this.loadedAt < 2000) return;
       if (!(file instanceof TFile) || file.extension !== "md") return;
-      const firstAgent = this.settings.agents[0];
-      const botId = firstAgent ? firstAgent.id : "Vault";
-      const botName = firstAgent ? firstAgent.name : "Vault 监听";
-      this.overlayManager.ingestEvent({
-        bot_id: botId,
-        bot_name: botName,
+      if (this.overlayManager.wasRecentlyReportedViaEvent(file.path, 3000)) return;
+
+      const s = getStrings(this.settings.language);
+      this.overlayManager.handleEvent({
+        bot_id: "local-edit",
+        is_local_edit: true,
+        bot_name: s.localEditName,
+        duty: s.localEditDuty,
+        color: "#64748b",
+        state: "writing",
         stage: "write",
         direction: "write",
-        input_path: file.path,
-        process_label: `库内变动 · ${verb}`,
         output_path: file.path,
-        target_notes: [file.path],
-        status: `${botName} · 检测到${verb}：${file.basename}`,
-        ttl_ms: 15000,
+        output_label: file.basename,
+        process_label: s.localEditDuty,
+        status_text: `${action === "create" ? "+" : "~"} ${file.basename}`,
+        ttl_ms: 8000,
       });
     };
 
-    this.registerEvent(
-      this.app.vault.on("create", (file) => handleVaultWrite(file, "新建笔记"))
-    );
-    this.registerEvent(
-      this.app.vault.on("modify", (file) => handleVaultWrite(file, "更新笔记"))
-    );
+    this.registerEvent(this.app.vault.on("create", (file) => handleVaultChange(file, "create")));
+    this.registerEvent(this.app.vault.on("modify", (file) => handleVaultChange(file, "modify")));
 
-    this.addSettingTab(new ConstellationSettingTab(this.app, this));
+    this.app.workspace.onLayoutReady(() => {
+      this.overlayManager.syncLeaves();
+      this.updateStatusBar();
+    });
   }
 
   onunload(): void {
-    if (this.eventServer) {
-      this.eventServer.stop();
-    }
-    if (this.overlayManager) {
-      this.overlayManager.destroyAll();
-    }
+    this.stopContinuousTestLoop(false);
+    for (const id of this.pendingTimers) window.clearTimeout(id);
+    this.pendingTimers.clear();
+    if (this.eventServer) this.eventServer.stop();
+    if (this.overlayManager) this.overlayManager.destroy();
   }
 
-  public restartEventServer(): void {
-    this.eventServer?.start();
+  public updateStatusBar(): void {
+    if (!this.statusBarEl) return;
+    const str = getStrings(this.settings.language);
+    const listening = this.eventServer?.isListening();
+    const activeCount = this.overlayManager?.getActiveSessions().size || 0;
+    const totalCount = this.settings.agents.length;
+
+    this.statusBarEl.empty();
+    const dot = this.statusBarEl.createSpan({
+      cls: listening
+        ? activeCount > 0
+          ? "t1p-sb-dot is-active"
+          : "t1p-sb-dot is-ok"
+        : "t1p-sb-dot is-err",
+    });
+    dot.setAttribute("aria-hidden", "true");
+    this.statusBarEl.createSpan({
+      text: !listening
+        ? str.statusBarError
+        : activeCount > 0
+          ? str.statusBarActive(activeCount)
+          : str.statusBarIdle(totalCount),
+    });
   }
 
   public syncOverlaySettings(): void {
-    this.overlayManager?.syncLeaves();
-    this.overlayManager?.syncAllDom();
+    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
+    this.overlayManager.syncLeaves();
+    this.overlayManager.broadcastDomSync();
+    this.overlayManager.triggerNativeRedraw();
+    this.updateStatusBar();
+  }
+
+  public restartEventServer(): void {
+    this.eventServer.start(this.settings.port);
+    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
+    this.scheduleTimeout(() => {
+      this.overlayManager.broadcastDomSync();
+      this.updateStatusBar();
+    }, 250);
+  }
+
+  public toggleContinuousTestLoop(): void {
+    if (this.testLoopTimer !== null) {
+      this.stopContinuousTestLoop(true);
+      return;
+    }
+    this.testScenarioIdx = 0;
+    this.testLoopTimer = window.setInterval(() => {
+      if (this.overlayManager.isFrozen()) return;
+      this.sendManualSelfTestPulse();
+    }, 5200);
+    this.sendManualSelfTestPulse();
+    this.overlayManager.broadcastDomSync();
+  }
+
+  public stopContinuousTestLoop(clearSessions = true): void {
+    if (this.testLoopTimer !== null) {
+      window.clearInterval(this.testLoopTimer);
+      this.testLoopTimer = null;
+    }
+    if (clearSessions && this.overlayManager) {
+      this.overlayManager.clearTestBucketAndVisuals();
+    }
+    this.overlayManager?.broadcastDomSync();
+  }
+
+  public sendManualSelfTestPulse(): void {
+    const str = getStrings(this.settings.language);
+    const files = this.app.vault.getMarkdownFiles();
+    if (files.length === 0) return;
+    const agents = this.settings.agents;
+    const startIdx = Math.floor(Math.random() * files.length);
+    const pickNotes: TFile[] = [];
+    for (let i = 0; i < Math.min(6, files.length); i++) {
+      pickNotes.push(files[(startIdx + i * 7) % files.length]);
+    }
+    const n0 = pickNotes[0];
+    const n1 = pickNotes[1] || n0;
+    const n2 = pickNotes[2] || n0;
+    const n3 = pickNotes[3] || n1;
+
+    const shift = this.testScenarioIdx % Math.max(1, agents.length);
+    const pickBot = (offset: number) =>
+      agents.length > 0 ? agents[(shift + offset) % agents.length].id : `A0${offset + 1}`;
+    const b0 = pickBot(0);
+    const b1 = pickBot(1);
+    const b2 = pickBot(2);
+    const b3 = pickBot(3);
+
+    const scenario = this.testScenarioIdx % 5;
+    this.testScenarioIdx += 1;
+    const emit = (ev: Parameters<NativeGraphOverlayManager["handleEvent"]>[0]) =>
+      this.overlayManager.handleEvent({ ...ev, is_test: true });
+
+    if (scenario === 0) {
+      emit({
+        bot_id: b0,
+        state: "thinking",
+        direction: "none",
+        tool_name: "planner",
+        task_id: "DEMO-01",
+        process_label: str.procThinking,
+        status_text: str.procThinking,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b1,
+        state: "coding",
+        direction: "none",
+        tool_name: "esbuild",
+        task_id: "DEMO-01",
+        process_label: str.procCoding,
+        status_text: str.procCoding,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b2,
+        state: "writing",
+        direction: "write",
+        tool_name: "vault-sync",
+        task_id: "DEMO-01",
+        input_path: n0.path,
+        output_path: n1.path,
+        process_label: str.procWriting,
+        status_text: n1.basename,
+        ttl_ms: 9000,
+      });
+    } else if (scenario === 1) {
+      // Showcases Read A -> Write B co-occurrence for implicit Missing-Link discovery + Handoff Arc
+      emit({
+        bot_id: b0,
+        state: "writing",
+        direction: "write",
+        tool_name: "handoff",
+        task_id: "DEMO-02",
+        input_path: n0.path,
+        output_path: n1.path,
+        handoff_to: agents.length > 1 ? b1 : undefined,
+        process_label: str.procWriting,
+        status_text: n1.basename,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b1,
+        state: "reading",
+        direction: "read",
+        tool_name: "read-note",
+        task_id: "DEMO-02",
+        parent_bot_id: b0,
+        input_path: n2.path,
+        process_label: str.procReading,
+        status_text: n2.basename,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b3,
+        state: "reviewing",
+        direction: "read",
+        tool_name: "rubric-audit",
+        task_id: "DEMO-02",
+        input_path: n3.path,
+        process_label: str.procReviewing,
+        status_text: n3.basename,
+        ttl_ms: 9000,
+      });
+    } else if (scenario === 2) {
+      emit({
+        bot_id: b0,
+        state: "waiting",
+        direction: "none",
+        tool_name: "decision-card",
+        task_id: "DEMO-03",
+        process_label: str.procWaiting,
+        status_text: str.procWaiting,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b2,
+        state: "error",
+        stage: "error",
+        direction: "write",
+        tool_name: "guard-check",
+        task_id: "DEMO-03",
+        output_path: n0.path,
+        process_label: str.procProtected,
+        status_text: n0.basename,
+        ttl_ms: 9000,
+      });
+    } else if (scenario === 3) {
+      emit({
+        bot_id: b1,
+        state: "testing",
+        direction: "read",
+        tool_name: "e2e-verify",
+        task_id: "DEMO-04",
+        input_path: n1.path,
+        process_label: str.stateTesting,
+        status_text: n1.basename,
+        ttl_ms: 9000,
+      });
+      emit({
+        bot_id: b3,
+        state: "searching",
+        direction: "read",
+        tool_name: "graph-query",
+        task_id: "DEMO-04",
+        input_path: n3.path,
+        process_label: str.stateSearching,
+        status_text: n3.basename,
+        ttl_ms: 9000,
+      });
+    } else {
+      emit({
+        bot_id: b0,
+        state: "reading",
+        direction: "read",
+        tool_name: "cross-check",
+        task_id: "DEMO-05",
+        input_path: n0.path,
+        process_label: str.procReading,
+        status_text: n0.basename,
+        ttl_ms: 6500,
+      });
+      emit({
+        bot_id: b1,
+        state: "writing",
+        direction: "write",
+        tool_name: "merge-note",
+        task_id: "DEMO-05",
+        output_path: n0.path,
+        handoff_to: agents.length > 2 ? b2 : undefined,
+        process_label: str.procWriting,
+        status_text: n0.basename,
+        ttl_ms: 6500,
+      });
+    }
+  }
+
+  public async applyGraphPreset(preset: GraphLayoutPreset): Promise<void> {
+    const adapter = this.app.vault.adapter;
+    const graphPath = `${this.app.vault.configDir}/graph.json`;
+    try {
+      const exists = await adapter.exists(graphPath);
+      const raw = exists ? await adapter.read(graphPath) : "{}";
+      const cfg = JSON.parse(raw) as ObsidianGraphConfig;
+
+      if (!this.settings.graphBackup) {
+        const snap: GraphBackupSnapshot = {
+          lineSizeMultiplier: cfg.lineSizeMultiplier,
+          nodeSizeMultiplier: cfg.nodeSizeMultiplier,
+          centerStrength: cfg.centerStrength,
+          repelStrength: cfg.repelStrength,
+          linkStrength: cfg.linkStrength,
+          linkDistance: cfg.linkDistance,
+        };
+        this.settings.graphBackup = snap;
+        await this.saveSettings();
+      }
+
+      const nodeCount = this.app.vault.getMarkdownFiles().length;
+      const physics = computeAutoScaledTribalPhysics(nodeCount, preset);
+      Object.assign(cfg, physics);
+
+      await adapter.write(graphPath, JSON.stringify(cfg, null, 2));
+      // Push live physics directly to open Graph views without reopening the tab!
+      this.overlayManager.syncLivePhysicsToAllGraphs(physics);
+      new Notice(getStrings(this.settings.language).noticeGraphSaved);
+    } catch {
+      // ignore fs errors gracefully
+    }
+  }
+
+  public async restoreGraphBackup(): Promise<void> {
+    if (!this.settings.graphBackup) return;
+    const adapter = this.app.vault.adapter;
+    const graphPath = `${this.app.vault.configDir}/graph.json`;
+    try {
+      const exists = await adapter.exists(graphPath);
+      const raw = exists ? await adapter.read(graphPath) : "{}";
+      const cfg = JSON.parse(raw) as ObsidianGraphConfig;
+      Object.assign(cfg, this.settings.graphBackup);
+      await adapter.write(graphPath, JSON.stringify(cfg, null, 2));
+      this.overlayManager.syncLivePhysicsToAllGraphs(this.settings.graphBackup);
+      new Notice(getStrings(this.settings.language).noticeGraphRestored);
+    } catch {
+      // ignore
+    }
   }
 
   public async openNativeGraphWithOverlay(): Promise<void> {
@@ -151,19 +493,15 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     const { workspace } = this.app;
     let leaf = workspace.getLeavesOfType("graph")[0];
     if (!leaf) {
-      const cmdApi = (this.app as unknown as {
-        commands?: { executeCommandById?: (id: string) => boolean };
-      }).commands;
-      const executed = cmdApi?.executeCommandById?.("graph:open");
-      if (!executed) {
-        leaf = workspace.getLeaf(true);
+      leaf = workspace.getLeaf("tab");
+      if (leaf) {
         await leaf.setViewState({ type: "graph", active: true });
       }
     } else {
       await workspace.revealLeaf(leaf);
     }
 
-    window.setTimeout(() => {
+    this.scheduleTimeout(() => {
       this.overlayManager.syncLeaves();
       this.overlayManager.expandAllDocks();
     }, 120);
@@ -174,6 +512,18 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data || {});
     if (!Array.isArray(this.settings.agents)) {
       this.settings.agents = [];
+    } else {
+      const cleaned = this.settings.agents.filter((a) => a && a.id !== "local-edit");
+      if (cleaned.length !== this.settings.agents.length) {
+        this.settings.agents = cleaned;
+        await this.saveData(this.settings);
+      }
+    }
+    if (!Array.isArray(this.settings.protectedPaths)) {
+      this.settings.protectedPaths = [];
+    }
+    if (!this.settings.nodeHeat7d || typeof this.settings.nodeHeat7d !== "object") {
+      this.settings.nodeHeat7d = {};
     }
   }
 
