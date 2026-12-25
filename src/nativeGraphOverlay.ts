@@ -177,13 +177,13 @@ class NativeGraphOverlayInstance {
     this.ctx = this.canvasEl.getContext("2d");
 
     // 2. Right-side collapsible Bot Dock (strictly <div>, never <button>)
-    this.dockEl = this.hostEl.createEl("div", { cls: "t1p-dock" });
-    const dockHeader = this.dockEl.createEl("div", { cls: "t1p-dock-header" });
-    const titleWrap = dockHeader.createEl("div", { cls: "t1p-dock-title-wrap" });
-    titleWrap.createEl("span", { cls: "t1p-dock-title", text: "AGENT PULSE" });
-    this.dockCountEl = titleWrap.createEl("span", { cls: "t1p-dock-count" });
+    this.dockEl = this.hostEl.createDiv({ cls: "t1p-dock" });
+    const dockHeader = this.dockEl.createDiv({ cls: "t1p-dock-header" });
+    const titleWrap = dockHeader.createDiv({ cls: "t1p-dock-title-wrap" });
+    titleWrap.createSpan({ cls: "t1p-dock-title", text: "AGENT PULSE" });
+    this.dockCountEl = titleWrap.createSpan({ cls: "t1p-dock-count" });
 
-    this.dockToggleEl = dockHeader.createEl("div", {
+    this.dockToggleEl = dockHeader.createDiv({
       cls: "t1p-dock-toggle",
       text: "收起",
       attr: {
@@ -197,27 +197,27 @@ class NativeGraphOverlayInstance {
       this.setDockCollapsed(!this.dockCollapsed);
     });
 
-    this.cardsContainerEl = this.dockEl.createEl("div", { cls: "t1p-cards" });
+    this.cardsContainerEl = this.dockEl.createDiv({ cls: "t1p-cards" });
 
     // 3. Compact Bottom-Left Live Status Strip
-    this.bottomEl = this.hostEl.createEl("div", { cls: "t1p-bottom is-idle" });
-    const headerRow = this.bottomEl.createEl("div", { cls: "t1p-bottom-head" });
-    this.stageBadgeEl = headerRow.createEl("span", { cls: "t1p-bottom-badge", text: "待机中" });
-    this.bottomSummaryEl = headerRow.createEl("span", { cls: "t1p-bottom-summary" });
+    this.bottomEl = this.hostEl.createDiv({ cls: "t1p-bottom is-idle" });
+    const headerRow = this.bottomEl.createDiv({ cls: "t1p-bottom-head" });
+    this.stageBadgeEl = headerRow.createSpan({ cls: "t1p-bottom-badge", text: "待机中" });
+    this.bottomSummaryEl = headerRow.createSpan({ cls: "t1p-bottom-summary" });
 
-    this.bottomDetailEl = this.bottomEl.createEl("div", { cls: "t1p-bottom-stages" });
+    this.bottomDetailEl = this.bottomEl.createDiv({ cls: "t1p-bottom-stages" });
 
     const makeStage = (label: string) => {
-      const box = this.bottomDetailEl.createEl("div", { cls: "t1p-stage-item" });
-      box.createEl("span", { cls: "t1p-stage-lbl", text: label });
-      const val = box.createEl("span", { cls: "t1p-stage-val", text: "—" });
+      const box = this.bottomDetailEl.createDiv({ cls: "t1p-stage-item" });
+      box.createSpan({ cls: "t1p-stage-lbl", text: label });
+      const val = box.createSpan({ cls: "t1p-stage-val", text: "—" });
       return val;
     };
 
     this.stageInputEl = makeStage("输入");
-    this.bottomDetailEl.createEl("span", { cls: "t1p-stage-arrow", text: "→" });
+    this.bottomDetailEl.createSpan({ cls: "t1p-stage-arrow", text: "→" });
     this.stageProcessEl = makeStage("处理");
-    this.bottomDetailEl.createEl("span", { cls: "t1p-stage-arrow", text: "→" });
+    this.bottomDetailEl.createSpan({ cls: "t1p-stage-arrow", text: "→" });
     this.stageOutputEl = makeStage("产出");
 
     if (typeof ResizeObserver !== "undefined") {
@@ -258,7 +258,7 @@ class NativeGraphOverlayInstance {
     this.dockCountEl.textContent = `${agents.length} 个 Agent`;
 
     if (agents.length === 0) {
-      this.cardsContainerEl.createEl("div", {
+      this.cardsContainerEl.createDiv({
         cls: "t1p-empty-state",
         text: `等待接入 Agent（监听 127.0.0.1:${this.manager.getSettings().port}）`,
       });
@@ -266,17 +266,17 @@ class NativeGraphOverlayInstance {
     }
 
     for (const bot of agents) {
-      const card = this.cardsContainerEl.createEl("div", {
+      const card = this.cardsContainerEl.createDiv({
         cls: "t1p-card is-idle",
         attr: { role: "button", tabindex: "0" },
       });
       card.style.setProperty("--t1p-accent", bot.color);
       card.style.setProperty("--t1p-accent-rgb", bot.accentRgb);
 
-      const anchor = card.createEl("span", { cls: "t1p-card-anchor" });
+      const anchor = card.createSpan({ cls: "t1p-card-anchor" });
 
       // 36x36 circular real avatar with 1.5px status ring, fallback to Emoji/initials
-      const avatarWrap = card.createEl("div", { cls: "t1p-avatar-wrap" });
+      const avatarWrap = card.createDiv({ cls: "t1p-avatar-wrap" });
       const fallbackGlyph = extractFallbackGlyph(bot.name, bot.id);
 
       if (bot.avatarUrl && bot.avatarUrl.trim()) {
@@ -286,17 +286,17 @@ class NativeGraphOverlayInstance {
         });
         img.addEventListener("error", () => {
           img.remove();
-          avatarWrap.createEl("span", { cls: "t1p-avatar-fallback", text: fallbackGlyph });
+          avatarWrap.createSpan({ cls: "t1p-avatar-fallback", text: fallbackGlyph });
         });
       } else {
-        avatarWrap.createEl("span", { cls: "t1p-avatar-fallback", text: fallbackGlyph });
+        avatarWrap.createSpan({ cls: "t1p-avatar-fallback", text: fallbackGlyph });
       }
 
-      const body = card.createEl("div", { cls: "t1p-card-body" });
-      const topRow = body.createEl("div", { cls: "t1p-card-top" });
-      topRow.createEl("span", { cls: "t1p-card-name", text: bot.name });
-      const badgeEl = topRow.createEl("span", { cls: "t1p-card-badge", text: "待机" });
-      body.createEl("div", { cls: "t1p-card-duty", text: bot.duty || bot.id });
+      const body = card.createDiv({ cls: "t1p-card-body" });
+      const topRow = body.createDiv({ cls: "t1p-card-top" });
+      topRow.createSpan({ cls: "t1p-card-name", text: bot.name });
+      const badgeEl = topRow.createSpan({ cls: "t1p-card-badge", text: "待机" });
+      body.createDiv({ cls: "t1p-card-duty", text: bot.duty || bot.id });
 
       const handleClick = (e: Event) => {
         e.stopPropagation();
@@ -802,39 +802,90 @@ class NativeGraphOverlayInstance {
       ctx.stroke();
     }
 
-    // Top-layer anti-overlap node title pills
+    // Top-layer anti-overlap node title pills with bounding-box collision avoidance
     if (showLabels && nodeRings.size > 0) {
       ctx.font =
         '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      for (const rings of nodeRings.values()) {
-        const primary = rings[0];
-        if (!primary || primary.alpha <= 0.3) continue;
+      const candidates = Array.from(nodeRings.values())
+        .map((rings) => ({ rings, primary: rings[0] }))
+        .filter((item) => Boolean(item.primary) && item.primary.alpha > 0.3)
+        .sort((a, b) => a.primary.pt.y - b.primary.pt.y || a.primary.pt.x - b.primary.pt.x);
 
+      const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      const padX = 7;
+      const pillH = 20;
+      const gap = 4;
+
+      const overlaps = (x1: number, y1: number, x2: number, y2: number): boolean =>
+        placed.some(
+          (r) => !(x2 + gap < r.x1 || x1 - gap > r.x2 || y2 + gap < r.y1 || y1 - gap > r.y2)
+        );
+
+      for (const { rings, primary } of candidates) {
         const text =
           primary.label.length > 20 ? `${primary.label.slice(0, 19)}…` : primary.label;
-        const padX = 7;
-        const pillH = 20;
         const pillW = ctx.measureText(text).width + padX * 2;
-        const cx = primary.pt.x;
-        const cy = primary.pt.y - (18 + (rings.length - 1) * 4.5);
+        const ringRadius = 9 + (rings.length - 1) * 4.5;
+        const defaultCy = primary.pt.y - (ringRadius + 11);
+        const belowCy = primary.pt.y + (ringRadius + 13);
+
+        const cx = Math.max(
+          pillW / 2 + 8,
+          Math.min(this.lastCanvasWidth - pillW / 2 - 8, primary.pt.x)
+        );
+
+        const tryYs = [
+          defaultCy,
+          belowCy,
+          defaultCy - 24,
+          belowCy + 24,
+          defaultCy - 48,
+          belowCy + 48,
+          defaultCy - 72,
+        ];
+
+        let cy = defaultCy;
+        for (const candY of tryYs) {
+          const clampedY = Math.max(
+            pillH / 2 + 8,
+            Math.min(this.lastCanvasHeight - pillH / 2 - 8, candY)
+          );
+          if (!overlaps(cx - pillW / 2, clampedY - pillH / 2, cx + pillW / 2, clampedY + pillH / 2)) {
+            cy = clampedY;
+            break;
+          }
+        }
+
         const rx = cx - pillW / 2;
         const ry = cy - pillH / 2;
+        placed.push({ x1: rx, y1: ry, x2: rx + pillW, y2: ry + pillH });
+
+        // Draw subtle 1px leader line when pill was shifted away from default spot
+        if (Math.abs(cy - defaultCy) > 6) {
+          const edgeY = cy < primary.pt.y ? ry + pillH : ry;
+          ctx.beginPath();
+          ctx.moveTo(primary.pt.x, primary.pt.y);
+          ctx.lineTo(cx, edgeY);
+          ctx.strokeStyle = `rgba(${primary.rgb}, ${0.52 * primary.alpha})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
 
         ctx.beginPath();
         ctx.roundRect(rx, ry, pillW, pillH, 6);
         ctx.fillStyle = isLightTheme
-          ? `rgba(15, 23, 42, ${0.84 * primary.alpha})`
-          : `rgba(11, 13, 18, ${0.90 * primary.alpha})`;
+          ? `rgba(15, 23, 42, ${0.86 * primary.alpha})`
+          : `rgba(11, 13, 18, ${0.92 * primary.alpha})`;
         ctx.fill();
 
-        ctx.strokeStyle = `rgba(${primary.rgb}, ${0.78 * primary.alpha})`;
+        ctx.strokeStyle = `rgba(${primary.rgb}, ${0.82 * primary.alpha})`;
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        ctx.fillStyle = `rgba(248, 250, 252, ${0.96 * primary.alpha})`;
+        ctx.fillStyle = `rgba(248, 250, 252, ${0.97 * primary.alpha})`;
         ctx.fillText(text, cx, cy + 0.5);
       }
     }

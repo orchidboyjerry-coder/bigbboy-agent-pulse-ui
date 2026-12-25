@@ -1,4 +1,4 @@
-/* BigBBoy Agent Pulse UI v0.5.3 — Universal Native Obsidian Graph View Overlay
+/* BigBBoy Agent Pulse UI v0.5.4 — Universal Native Obsidian Graph View Overlay
  * Adaptive via Obsidian native CSS variables (--background-primary / --text-normal / --background-modifier-border).
  * Compact 12px-radius cards with 36x36 circular real Bot avatars, zero <button> pill leaks.
  */
@@ -18,7 +18,7 @@
 /* Right-side Floating Agent Dock */
 .t1p-graph-host .t1p-dock {
   position: absolute;
-  top: 52px;
+  top: 92px;
   right: 12px;
   bottom: 12px;
   width: 244px;
@@ -143,11 +143,18 @@
 }
 
 .t1p-graph-host .t1p-card.is-idle {
-  opacity: 0.48;
+  opacity: 1;
+  background: color-mix(in srgb, var(--background-primary) 72%, transparent);
+  border-color: color-mix(in srgb, var(--background-modifier-border) 68%, transparent);
+}
+
+.t1p-graph-host .t1p-card.is-idle .t1p-card-badge {
+  opacity: 0.68;
 }
 
 .t1p-graph-host .t1p-card.is-idle:hover {
-  opacity: 0.78;
+  background: color-mix(in srgb, var(--background-primary) 88%, transparent);
+  border-color: var(--text-muted);
 }
 
 .t1p-graph-host .t1p-card.is-active {
