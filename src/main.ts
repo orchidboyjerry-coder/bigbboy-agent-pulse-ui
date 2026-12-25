@@ -160,7 +160,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
         await leaf.setViewState({ type: "graph", active: true });
       }
     } else {
-      workspace.revealLeaf(leaf);
+      await workspace.revealLeaf(leaf);
     }
 
     window.setTimeout(() => {

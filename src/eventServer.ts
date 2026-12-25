@@ -1,4 +1,4 @@
-import * as http from "node:http";
+import * as http from "http";
 import type { ConstellationEvent } from "./types";
 
 export interface SyncAgentPayload {

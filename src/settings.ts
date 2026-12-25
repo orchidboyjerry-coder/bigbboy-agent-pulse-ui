@@ -14,9 +14,9 @@ export class ConstellationSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", {
-      text: `BigBBoy Agent Pulse UI（v${this.plugin.manifest.version}）`,
-    });
+    new Setting(containerEl)
+      .setName(`BigBBoy Agent Pulse UI（v${this.plugin.manifest.version}）`)
+      .setHeading();
 
     new Setting(containerEl)
       .setName("在 Obsidian 原生关系图谱上开启 Agent 实时叠加层")
@@ -71,9 +71,9 @@ export class ConstellationSettingTab extends PluginSettingTab {
           })
       );
 
-    containerEl.createEl("h3", {
-      text: `已接入的 Agent 列表（共 ${this.plugin.settings.agents.length} 个，支持自动同步与手动管理）`,
-    });
+    new Setting(containerEl)
+      .setName(`已接入的 Agent 列表（共 ${this.plugin.settings.agents.length} 个，支持自动同步与手动管理）`)
+      .setHeading();
 
     new Setting(containerEl)
       .setName("新增一个 Agent")

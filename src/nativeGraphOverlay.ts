@@ -302,7 +302,7 @@ class NativeGraphOverlayInstance {
     if (sig === this.lastRosterSignature) return;
     this.lastRosterSignature = sig;
 
-    this.cardsContainerEl.innerHTML = "";
+    this.cardsContainerEl.empty();
     this.cardEls.clear();
     this.anchorEls.clear();
     this.badgeEls.clear();
