@@ -168,108 +168,57 @@ class NativeGraphOverlayInstance {
     this.manager = manager;
 
     const viewEl = leaf.view.containerEl;
-    const contentEl = (viewEl.querySelector(".view-content") as HTMLElement | null) || viewEl;
+    const contentEl = viewEl.querySelector<HTMLElement>(".view-content") ?? viewEl;
     this.hostEl = contentEl;
     this.hostEl.classList.add("t1p-graph-host");
 
     // 1. Transparent non-interactive beam overlay canvas (pointer-events: none)
-    this.canvasEl = document.createElement("canvas");
-    this.canvasEl.className = "t1p-overlay-canvas";
-    this.hostEl.appendChild(this.canvasEl);
+    this.canvasEl = this.hostEl.createEl("canvas", { cls: "t1p-overlay-canvas" });
     this.ctx = this.canvasEl.getContext("2d");
 
     // 2. Right-side collapsible Bot Dock (strictly <div>, never <button>)
-    this.dockEl = document.createElement("div");
-    this.dockEl.className = "t1p-dock";
+    this.dockEl = this.hostEl.createEl("div", { cls: "t1p-dock" });
+    const dockHeader = this.dockEl.createEl("div", { cls: "t1p-dock-header" });
+    const titleWrap = dockHeader.createEl("div", { cls: "t1p-dock-title-wrap" });
+    titleWrap.createEl("span", { cls: "t1p-dock-title", text: "AGENT PULSE" });
+    this.dockCountEl = titleWrap.createEl("span", { cls: "t1p-dock-count" });
 
-    const dockHeader = document.createElement("div");
-    dockHeader.className = "t1p-dock-header";
-
-    const titleWrap = document.createElement("div");
-    titleWrap.className = "t1p-dock-title-wrap";
-    const titleEl = document.createElement("span");
-    titleEl.className = "t1p-dock-title";
-    titleEl.textContent = "AGENT PULSE";
-    this.dockCountEl = document.createElement("span");
-    this.dockCountEl.className = "t1p-dock-count";
-    titleWrap.appendChild(titleEl);
-    titleWrap.appendChild(this.dockCountEl);
-
-    this.dockToggleEl = document.createElement("div");
-    this.dockToggleEl.className = "t1p-dock-toggle";
-    this.dockToggleEl.setAttribute("role", "button");
-    this.dockToggleEl.setAttribute("tabindex", "0");
-    this.dockToggleEl.setAttribute("title", "收起/展开右侧 Agent 面板");
-    this.dockToggleEl.textContent = "收起";
+    this.dockToggleEl = dockHeader.createEl("div", {
+      cls: "t1p-dock-toggle",
+      text: "收起",
+      attr: {
+        role: "button",
+        tabindex: "0",
+        title: "收起/展开右侧 Agent 面板",
+      },
+    });
     this.dockToggleEl.addEventListener("click", (e) => {
       e.stopPropagation();
       this.setDockCollapsed(!this.dockCollapsed);
     });
 
-    dockHeader.appendChild(titleWrap);
-    dockHeader.appendChild(this.dockToggleEl);
-    this.dockEl.appendChild(dockHeader);
-
-    this.cardsContainerEl = document.createElement("div");
-    this.cardsContainerEl.className = "t1p-cards";
-    this.dockEl.appendChild(this.cardsContainerEl);
-    this.hostEl.appendChild(this.dockEl);
+    this.cardsContainerEl = this.dockEl.createEl("div", { cls: "t1p-cards" });
 
     // 3. Compact Bottom-Left Live Status Strip
-    this.bottomEl = document.createElement("div");
-    this.bottomEl.className = "t1p-bottom is-idle";
+    this.bottomEl = this.hostEl.createEl("div", { cls: "t1p-bottom is-idle" });
+    const headerRow = this.bottomEl.createEl("div", { cls: "t1p-bottom-head" });
+    this.stageBadgeEl = headerRow.createEl("span", { cls: "t1p-bottom-badge", text: "待机中" });
+    this.bottomSummaryEl = headerRow.createEl("span", { cls: "t1p-bottom-summary" });
 
-    const headerRow = document.createElement("div");
-    headerRow.className = "t1p-bottom-head";
-
-    this.stageBadgeEl = document.createElement("span");
-    this.stageBadgeEl.className = "t1p-bottom-badge";
-    this.stageBadgeEl.textContent = "待机中";
-
-    this.bottomSummaryEl = document.createElement("span");
-    this.bottomSummaryEl.className = "t1p-bottom-summary";
-    headerRow.appendChild(this.stageBadgeEl);
-    headerRow.appendChild(this.bottomSummaryEl);
-    this.bottomEl.appendChild(headerRow);
-
-    this.bottomDetailEl = document.createElement("div");
-    this.bottomDetailEl.className = "t1p-bottom-stages";
+    this.bottomDetailEl = this.bottomEl.createEl("div", { cls: "t1p-bottom-stages" });
 
     const makeStage = (label: string) => {
-      const box = document.createElement("div");
-      box.className = "t1p-stage-item";
-      const lbl = document.createElement("span");
-      lbl.className = "t1p-stage-lbl";
-      lbl.textContent = label;
-      const val = document.createElement("span");
-      val.className = "t1p-stage-val";
-      val.textContent = "—";
-      box.appendChild(lbl);
-      box.appendChild(val);
-      return { box, val };
+      const box = this.bottomDetailEl.createEl("div", { cls: "t1p-stage-item" });
+      box.createEl("span", { cls: "t1p-stage-lbl", text: label });
+      const val = box.createEl("span", { cls: "t1p-stage-val", text: "—" });
+      return val;
     };
 
-    const sIn = makeStage("输入");
-    const sProc = makeStage("处理");
-    const sOut = makeStage("产出");
-    this.stageInputEl = sIn.val;
-    this.stageProcessEl = sProc.val;
-    this.stageOutputEl = sOut.val;
-
-    const arrow1 = document.createElement("span");
-    arrow1.className = "t1p-stage-arrow";
-    arrow1.textContent = "→";
-    const arrow2 = document.createElement("span");
-    arrow2.className = "t1p-stage-arrow";
-    arrow2.textContent = "→";
-
-    this.bottomDetailEl.appendChild(sIn.box);
-    this.bottomDetailEl.appendChild(arrow1);
-    this.bottomDetailEl.appendChild(sProc.box);
-    this.bottomDetailEl.appendChild(arrow2);
-    this.bottomDetailEl.appendChild(sOut.box);
-    this.bottomEl.appendChild(this.bottomDetailEl);
-    this.hostEl.appendChild(this.bottomEl);
+    this.stageInputEl = makeStage("输入");
+    this.bottomDetailEl.createEl("span", { cls: "t1p-stage-arrow", text: "→" });
+    this.stageProcessEl = makeStage("处理");
+    this.bottomDetailEl.createEl("span", { cls: "t1p-stage-arrow", text: "→" });
+    this.stageOutputEl = makeStage("产出");
 
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => this.resizeCanvas());
@@ -309,72 +258,45 @@ class NativeGraphOverlayInstance {
     this.dockCountEl.textContent = `${agents.length} 个 Agent`;
 
     if (agents.length === 0) {
-      const emptyEl = document.createElement("div");
-      emptyEl.className = "t1p-empty-state";
-      emptyEl.textContent = `等待接入 Agent（监听 127.0.0.1:${this.manager.getSettings().port}）`;
-      this.cardsContainerEl.appendChild(emptyEl);
+      this.cardsContainerEl.createEl("div", {
+        cls: "t1p-empty-state",
+        text: `等待接入 Agent（监听 127.0.0.1:${this.manager.getSettings().port}）`,
+      });
       return;
     }
 
     for (const bot of agents) {
-      const card = document.createElement("div");
-      card.className = "t1p-card is-idle";
-      card.setAttribute("role", "button");
-      card.setAttribute("tabindex", "0");
+      const card = this.cardsContainerEl.createEl("div", {
+        cls: "t1p-card is-idle",
+        attr: { role: "button", tabindex: "0" },
+      });
       card.style.setProperty("--t1p-accent", bot.color);
       card.style.setProperty("--t1p-accent-rgb", bot.accentRgb);
 
-      const anchor = document.createElement("span");
-      anchor.className = "t1p-card-anchor";
-      card.appendChild(anchor);
+      const anchor = card.createEl("span", { cls: "t1p-card-anchor" });
 
       // 36x36 circular real avatar with 1.5px status ring, fallback to Emoji/initials
-      const avatarWrap = document.createElement("div");
-      avatarWrap.className = "t1p-avatar-wrap";
-
-      const fallbackSpan = document.createElement("span");
-      fallbackSpan.className = "t1p-avatar-fallback";
-      fallbackSpan.textContent = extractFallbackGlyph(bot.name, bot.id);
+      const avatarWrap = card.createEl("div", { cls: "t1p-avatar-wrap" });
+      const fallbackGlyph = extractFallbackGlyph(bot.name, bot.id);
 
       if (bot.avatarUrl && bot.avatarUrl.trim()) {
-        const img = document.createElement("img");
-        img.className = "t1p-avatar-img";
-        img.src = bot.avatarUrl.trim();
-        img.alt = bot.name;
+        const img = avatarWrap.createEl("img", {
+          cls: "t1p-avatar-img",
+          attr: { src: bot.avatarUrl.trim(), alt: bot.name },
+        });
         img.addEventListener("error", () => {
           img.remove();
-          avatarWrap.appendChild(fallbackSpan);
+          avatarWrap.createEl("span", { cls: "t1p-avatar-fallback", text: fallbackGlyph });
         });
-        avatarWrap.appendChild(img);
       } else {
-        avatarWrap.appendChild(fallbackSpan);
+        avatarWrap.createEl("span", { cls: "t1p-avatar-fallback", text: fallbackGlyph });
       }
-      card.appendChild(avatarWrap);
 
-      const body = document.createElement("div");
-      body.className = "t1p-card-body";
-
-      const topRow = document.createElement("div");
-      topRow.className = "t1p-card-top";
-
-      const nameEl = document.createElement("span");
-      nameEl.className = "t1p-card-name";
-      nameEl.textContent = bot.name;
-
-      const badgeEl = document.createElement("span");
-      badgeEl.className = "t1p-card-badge";
-      badgeEl.textContent = "待机";
-
-      topRow.appendChild(nameEl);
-      topRow.appendChild(badgeEl);
-
-      const dutyEl = document.createElement("div");
-      dutyEl.className = "t1p-card-duty";
-      dutyEl.textContent = bot.duty || bot.id;
-
-      body.appendChild(topRow);
-      body.appendChild(dutyEl);
-      card.appendChild(body);
+      const body = card.createEl("div", { cls: "t1p-card-body" });
+      const topRow = body.createEl("div", { cls: "t1p-card-top" });
+      topRow.createEl("span", { cls: "t1p-card-name", text: bot.name });
+      const badgeEl = topRow.createEl("span", { cls: "t1p-card-badge", text: "待机" });
+      body.createEl("div", { cls: "t1p-card-duty", text: bot.duty || bot.id });
 
       const handleClick = (e: Event) => {
         e.stopPropagation();
@@ -388,7 +310,6 @@ class NativeGraphOverlayInstance {
         }
       });
 
-      this.cardsContainerEl.appendChild(card);
       this.cardEls.set(bot.id, card);
       this.anchorEls.set(bot.id, anchor);
       this.badgeEls.set(bot.id, badgeEl);
@@ -524,9 +445,9 @@ class NativeGraphOverlayInstance {
         return map;
       }
 
-      const nativeCanvas = this.hostEl.querySelector(
+      const nativeCanvas = this.hostEl.querySelector<HTMLCanvasElement>(
         "canvas:not(.t1p-overlay-canvas)"
-      ) as HTMLCanvasElement | null;
+      );
       if (!nativeCanvas) {
         this.lastNativeNodeCount = renderer.nodes.length;
         this.lastCoordTier = "no-canvas";

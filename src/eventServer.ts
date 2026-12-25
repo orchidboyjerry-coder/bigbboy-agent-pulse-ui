@@ -1,4 +1,40 @@
-import * as http from "http";
+import * as rawHttp from "http";
+
+interface NodeHttpError extends Error {
+  code?: string;
+}
+
+interface NodeHttpRequest {
+  method?: string;
+  url?: string;
+  on(event: "data", listener: (chunk: Uint8Array | string) => void): void;
+  on(event: "end" | "error", listener: () => void): void;
+  destroy(): void;
+}
+
+interface NodeHttpResponse {
+  writableEnded?: boolean;
+  setHeader(name: string, value: string): void;
+  writeHead(statusCode: number): void;
+  end(data?: string): void;
+}
+
+interface NodeHttpServer {
+  on(event: "error", listener: (err: NodeHttpError) => void): void;
+  on(event: "listening", listener: () => void): void;
+  listen(port: number, host: string): void;
+  close(): void;
+}
+
+interface NodeHttpModule {
+  createServer(
+    handler: (req: NodeHttpRequest, res: NodeHttpResponse) => void
+  ): NodeHttpServer;
+}
+
+const httpModule = rawHttp as unknown as NodeHttpModule;
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8");
 import type { ConstellationEvent } from "./types";
 
 export interface SyncAgentPayload {
@@ -34,7 +70,7 @@ export interface EventServerHooks {
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 export class ConstellationEventServer {
-  private server: http.Server | null = null;
+  private server: NodeHttpServer | null = null;
   private listening = false;
   private boundPort = 18923;
   private lastError = "";
@@ -62,11 +98,11 @@ export class ConstellationEventServer {
     this.boundPort = port;
     this.lastError = "";
 
-    const server = http.createServer((req, res) => {
+    const server = httpModule.createServer((req, res) => {
       this.handleRequest(req, res);
     });
 
-    server.on("error", (err: NodeJS.ErrnoException) => {
+    server.on("error", (err: NodeHttpError) => {
       this.listening = false;
       if (err.code === "EADDRINUSE") {
         this.lastError = `端口 127.0.0.1:${port} 已被占用，请在插件设置中更换端口。`;
@@ -117,7 +153,7 @@ export class ConstellationEventServer {
     }
   }
 
-  private setCorsHeaders(res: http.ServerResponse): void {
+  private setCorsHeaders(res: NodeHttpResponse): void {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -125,17 +161,17 @@ export class ConstellationEventServer {
   }
 
   private readJsonBody(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
+    req: NodeHttpRequest,
+    res: NodeHttpResponse,
     onParsed: (parsed: Record<string, unknown>) => void
   ): void {
     let body = "";
     let totalBytes = 0;
     let aborted = false;
 
-    req.on("data", (chunk: Buffer | string) => {
+    req.on("data", (chunk: Uint8Array | string) => {
       if (aborted) return;
-      const size = typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
+      const size = typeof chunk === "string" ? utf8Encoder.encode(chunk).length : chunk.byteLength;
       totalBytes += size;
       if (totalBytes > MAX_BODY_BYTES) {
         aborted = true;
@@ -144,7 +180,7 @@ export class ConstellationEventServer {
         req.destroy();
         return;
       }
-      body += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      body += typeof chunk === "string" ? chunk : utf8Decoder.decode(chunk, { stream: true });
     });
 
     req.on("end", () => {
@@ -171,7 +207,7 @@ export class ConstellationEventServer {
     });
   }
 
-  private handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
+  private handleRequest(req: NodeHttpRequest, res: NodeHttpResponse): void {
     this.setCorsHeaders(res);
 
     if (req.method === "OPTIONS") {

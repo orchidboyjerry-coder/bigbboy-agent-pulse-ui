@@ -1,6 +1,6 @@
 {
   "name": "bigbboy-agent-pulse-ui",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Overlay live multi-agent read/write pulse beams and real bot avatars directly onto the native Graph View.",
   "main": "main.js",
   "scripts": {

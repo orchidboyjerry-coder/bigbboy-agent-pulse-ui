@@ -17,9 +17,11 @@ export interface ConstellationEvent {
   avatar_url?: string;
   avatar?: string;
   color?: string;
-  stage?: "input" | "read" | "process" | "processing" | "output" | "write" | "done" | "idle" | "error" | string;
+  /** Known stages: "input" | "read" | "process" | "processing" | "output" | "write" | "done" | "idle" | "error" */
+  stage?: string;
   phase?: string;
-  direction?: BeamDirection | string;
+  /** "read" | "write" */
+  direction?: string;
   input_path?: string;
   input_label?: string;
   source_note?: string;
