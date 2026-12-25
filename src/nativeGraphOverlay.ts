@@ -23,6 +23,7 @@ interface NativeGraphRendererLike {
   panX?: number;
   panY?: number;
   scale?: number;
+  changed?: () => void;
   hanger?: {
     toGlobal?: (pt: { x: number; y: number }) => { x: number; y: number };
   };
@@ -183,7 +184,22 @@ class NativeGraphOverlayInstance {
     titleWrap.createSpan({ cls: "t1p-dock-title", text: "AGENT PULSE" });
     this.dockCountEl = titleWrap.createSpan({ cls: "t1p-dock-count" });
 
-    this.dockToggleEl = dockHeader.createDiv({
+    const actionsWrap = dockHeader.createDiv({ cls: "t1p-dock-actions" });
+    const fitBtnEl = actionsWrap.createDiv({
+      cls: "t1p-dock-fit",
+      text: "适配",
+      attr: {
+        role: "button",
+        tabindex: "0",
+        title: "自动缩放并居中铺满左侧可用画面",
+      },
+    });
+    fitBtnEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.fitGraphToViewport();
+    });
+
+    this.dockToggleEl = actionsWrap.createDiv({
       cls: "t1p-dock-toggle",
       text: "收起",
       attr: {
@@ -228,6 +244,13 @@ class NativeGraphOverlayInstance {
     this.rebuildCardsIfNeeded();
     this.syncDomState();
     this.startLoop();
+    if (this.manager.getSettings().autoFitGraphViewport) {
+      window.setTimeout(() => {
+        if (!this.destroyed) {
+          this.fitGraphToViewport();
+        }
+      }, 950);
+    }
   }
 
   public setDockCollapsed(collapsed: boolean): void {
@@ -316,8 +339,84 @@ class NativeGraphOverlayInstance {
     }
   }
 
+  public fitGraphToViewport(): boolean {
+    if (this.destroyed) return false;
+    try {
+      const view = this.leaf.view as unknown as { renderer?: NativeGraphRendererLike };
+      const renderer = view?.renderer;
+      if (!renderer || !Array.isArray(renderer.nodes) || renderer.nodes.length === 0) {
+        return false;
+      }
+
+      const nativeCanvas = this.hostEl.querySelector<HTMLCanvasElement>(
+        "canvas:not(.t1p-overlay-canvas)"
+      );
+      if (!nativeCanvas || nativeCanvas.clientWidth <= 0 || nativeCanvas.clientHeight <= 0) {
+        return false;
+      }
+
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const n of renderer.nodes) {
+        if (typeof n.x === "number" && typeof n.y === "number" && Number.isFinite(n.x) && Number.isFinite(n.y)) {
+          xs.push(n.x);
+          ys.push(n.y);
+        }
+      }
+      if (xs.length === 0) return false;
+
+      xs.sort((a, b) => a - b);
+      ys.sort((a, b) => a - b);
+      const trim = xs.length >= 16 ? Math.floor(xs.length * 0.03) : 0;
+      const minX = xs[trim];
+      const maxX = xs[xs.length - 1 - trim];
+      const minY = ys[trim];
+      const maxY = ys[ys.length - 1 - trim];
+      const worldW = Math.max(80, maxX - minX);
+      const worldH = Math.max(80, maxY - minY);
+      const worldCx = (minX + maxX) * 0.5;
+      const worldCy = (minY + maxY) * 0.5;
+
+      const hostW = Math.max(300, this.hostEl.clientWidth);
+      const hostH = Math.max(240, this.hostEl.clientHeight);
+      const rightReserve = this.dockCollapsed ? 28 : 268;
+      const availLeft = 24;
+      const availRight = Math.max(availLeft + 200, hostW - rightReserve);
+      const availTop = 28;
+      const availBottom = Math.max(availTop + 180, hostH - 76);
+
+      const availW = availRight - availLeft;
+      const availH = availBottom - availTop;
+      const targetCssCx = (availLeft + availRight) * 0.5;
+      const targetCssCy = (availTop + availBottom) * 0.5;
+
+      const bufferRatio = nativeCanvas.width / nativeCanvas.clientWidth;
+      const targetScale = Math.max(
+        0.16,
+        Math.min(
+          2.2,
+          Math.min(
+            (availW * bufferRatio * 0.82) / worldW,
+            (availH * bufferRatio * 0.82) / worldH
+          )
+        )
+      );
+
+      renderer.scale = targetScale;
+      renderer.panX = targetCssCx * bufferRatio - worldCx * targetScale;
+      renderer.panY = targetCssCy * bufferRatio - worldCy * targetScale;
+      if (typeof renderer.changed === "function") {
+        renderer.changed();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public syncDomState(): void {
     if (this.destroyed) return;
+    this.hostEl.classList.toggle("t1p-soft-links", this.manager.getSettings().softGraphLinks);
     this.rebuildCardsIfNeeded();
 
     const sessions = this.manager.getActiveSessions();

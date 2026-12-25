@@ -46,6 +46,8 @@ export interface ConstellationSettings {
   watchVaultWrites: boolean;
   overlayEnabled: boolean;
   showNodeLabelsOnActive: boolean;
+  softGraphLinks: boolean;
+  autoFitGraphViewport: boolean;
   agents: AgentProfile[];
 }
 
@@ -68,6 +70,8 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   watchVaultWrites: true,
   overlayEnabled: true,
   showNodeLabelsOnActive: true,
+  softGraphLinks: true,
+  autoFitGraphViewport: true,
   agents: [],
 };
 

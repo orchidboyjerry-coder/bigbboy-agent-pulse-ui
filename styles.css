@@ -1,4 +1,4 @@
-/* BigBBoy Agent Pulse UI v0.5.5 — Universal Native Obsidian Graph View Overlay
+/* BigBBoy Agent Pulse UI v0.5.6 — Universal Native Obsidian Graph View Overlay
  * Adaptive via Obsidian native CSS variables (--background-primary / --text-normal / --background-modifier-border).
  * Compact 12px-radius cards with 36x36 circular real Bot avatars, zero <button> pill leaks.
  */
@@ -79,6 +79,13 @@
   color: var(--text-muted);
 }
 
+.t1p-graph-host .t1p-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.t1p-graph-host .t1p-dock-fit,
 .t1p-graph-host .t1p-dock-toggle {
   font-size: 10.5px;
   font-weight: 600;
@@ -91,8 +98,26 @@
   line-height: 1.4;
 }
 
+.t1p-graph-host .t1p-dock-fit:hover,
 .t1p-graph-host .t1p-dock-toggle:hover {
   border-color: var(--text-muted);
+}
+
+.t1p-graph-host .t1p-dock.is-collapsed .t1p-dock-fit {
+  display: none;
+}
+
+/* Optional softened native graph links (toggled by softGraphLinks setting) */
+.theme-light .t1p-graph-host.t1p-soft-links .graph-view.color-line {
+  color: rgba(100, 116, 139, 0.16);
+}
+
+.theme-dark .t1p-graph-host.t1p-soft-links .graph-view.color-line {
+  color: rgba(148, 163, 184, 0.14);
+}
+
+.t1p-graph-host.t1p-soft-links .graph-view.color-line-highlight {
+  color: var(--interactive-accent);
 }
 
 .t1p-graph-host .t1p-cards {

@@ -1,7 +1,7 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "minAppVersion": "1.7.2",
   "description": "Overlay live multi-agent read/write pulse beams and real bot avatars directly onto the native Graph View.",
   "author": "BigBBoy",

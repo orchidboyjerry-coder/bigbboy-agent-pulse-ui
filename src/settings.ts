@@ -41,6 +41,27 @@ export class ConstellationSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("轻量化淡细原生连线")
+      .setDesc("把 Obsidian 原生节点连线柔化成极淡细丝，平时不显杂乱，鼠标悬停或 Bot 光束脉冲时更醒目。")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.softGraphLinks).onChange(async (value) => {
+          this.plugin.settings.softGraphLinks = value;
+          await this.plugin.saveSettings();
+          this.plugin.syncOverlaySettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("打开图谱时自动舒展铺满左侧画面")
+      .setDesc("自动扣除右侧 Agent 面板宽度，将节点群居中缩放到约 82% 可用画面（也可随时点面板顶部「适配」一键回正）。")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.autoFitGraphViewport).onChange(async (value) => {
+          this.plugin.settings.autoFitGraphViewport = value;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("监听库内真实笔记变动")
       .setDesc("Vault 内有真实 .md 笔记新建或修改时，自动在原生关系图谱上打出写入光流。")
       .addToggle((toggle) =>
