@@ -281,190 +281,86 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
 
   public sendManualSelfTestPulse(): void {
     const str = getStrings(this.settings.language);
+    const ext = getExtStrings(this.settings.language);
     const files = this.app.vault.getMarkdownFiles();
     if (files.length === 0) return;
     const agents = this.settings.agents;
     const startIdx = Math.floor(Math.random() * files.length);
     const pickNotes: TFile[] = [];
-    for (let i = 0; i < Math.min(6, files.length); i++) {
-      pickNotes.push(files[(startIdx + i * 7) % files.length]);
+    const maxNotes = Math.min(10, files.length);
+    const step = Math.max(1, Math.floor(files.length / Math.max(maxNotes, 1)));
+    for (let i = 0; i < maxNotes; i++) {
+      pickNotes.push(files[(startIdx + i * step) % files.length]);
     }
-    const n0 = pickNotes[0];
-    const n1 = pickNotes[1] || n0;
-    const n2 = pickNotes[2] || n0;
-    const n3 = pickNotes[3] || n1;
+    const noteAt = (i: number) => pickNotes[i % pickNotes.length];
 
-    const shift = this.testScenarioIdx % Math.max(1, agents.length);
+    const totalBots = agents.length > 0 ? agents.length : 8;
+    const shift = this.testScenarioIdx % totalBots;
     const pickBot = (offset: number) =>
-      agents.length > 0 ? agents[(shift + offset) % agents.length].id : `A0${offset + 1}`;
-    const b0 = pickBot(0);
-    const b1 = pickBot(1);
-    const b2 = pickBot(2);
-    const b3 = pickBot(3);
+      agents.length > 0 ? agents[(shift + offset) % agents.length].id : `A0${(offset % 8) + 1}`;
 
     const scenario = this.testScenarioIdx % 5;
     this.testScenarioIdx += 1;
-    const emit = (ev: Parameters<NativeGraphOverlayManager["handleEvent"]>[0]) =>
+
+    const usedBots = new Set<string>();
+    const emit = (ev: Parameters<NativeGraphOverlayManager["handleEvent"]>[0]) => {
+      const bid = String(ev.bot_id || "");
+      if (!bid || usedBots.has(bid)) return;
+      usedBots.add(bid);
       this.overlayManager.handleEvent({ ...ev, is_test: true });
+    };
+
+    const [n0, n1, n2, n3, n4, n5, n6, n7] = [
+      noteAt(0), noteAt(1), noteAt(2), noteAt(3),
+      noteAt(4), noteAt(5), noteAt(6), noteAt(7),
+    ];
+    const [b0, b1, b2, b3, b4, b5, b6, b7] = [
+      pickBot(0), pickBot(1), pickBot(2), pickBot(3),
+      pickBot(4), pickBot(5), pickBot(6), pickBot(7),
+    ];
 
     if (scenario === 0) {
-      emit({
-        bot_id: b0,
-        state: "thinking",
-        direction: "read",
-        tool_name: "planner",
-        task_id: "DEMO-01",
-        input_path: n0.path,
-        process_label: str.procThinking,
-        status_text: n0.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b1,
-        state: "coding",
-        direction: "read",
-        tool_name: "esbuild",
-        task_id: "DEMO-01",
-        input_path: n2.path,
-        process_label: str.procCoding,
-        status_text: n2.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b2,
-        state: "writing",
-        direction: "write",
-        tool_name: "vault-sync",
-        task_id: "DEMO-01",
-        input_path: n0.path,
-        output_path: n1.path,
-        process_label: str.procWriting,
-        status_text: n1.basename,
-        ttl_ms: 9000,
-      });
+      emit({ bot_id: b0, state: "thinking", direction: "read", tool_name: "planner", task_id: "DEMO-01", input_path: n0.path, handoff_to: totalBots > 1 ? b1 : undefined, process_label: str.procThinking, status_text: n0.basename, ttl_ms: 9500 });
+      emit({ bot_id: b1, state: "coding", direction: "write", tool_name: "esbuild", task_id: "DEMO-01", parent_bot_id: b0, input_path: n0.path, output_path: n1.path, process_label: str.procCoding, status_text: n1.basename, ttl_ms: 9500 });
+      emit({ bot_id: b2, state: "writing", direction: "write", tool_name: "vault-sync", task_id: "DEMO-01", input_path: n1.path, output_path: n2.path, handoff_to: totalBots > 4 ? b4 : undefined, process_label: str.procWriting, status_text: n2.basename, ttl_ms: 9500 });
+      emit({ bot_id: b3, state: "reading", direction: "read", tool_name: "read-note", task_id: "DEMO-01", input_path: n3.path, process_label: str.procReading, status_text: n3.basename, ttl_ms: 9000 });
+      emit({ bot_id: b4, state: "reviewing", direction: "read", tool_name: "rubric-audit", task_id: "DEMO-01", parent_bot_id: b2, input_path: n4.path, process_label: str.procReviewing, status_text: n4.basename, ttl_ms: 9000 });
+      emit({ bot_id: b5, state: "searching", direction: "read", tool_name: "graph-query", task_id: "DEMO-01", input_path: n5.path, process_label: str.stateSearching, status_text: n5.basename, ttl_ms: 9000 });
+      emit({ bot_id: b6, state: "testing", direction: "read", tool_name: "e2e-verify", task_id: "DEMO-01", input_path: n6.path, process_label: str.stateTesting, status_text: n6.basename, ttl_ms: 9000 });
     } else if (scenario === 1) {
-      // Showcases Read A -> Write B co-occurrence for implicit Missing-Link discovery + Handoff Arc
-      emit({
-        bot_id: b0,
-        state: "writing",
-        direction: "write",
-        tool_name: "handoff",
-        task_id: "DEMO-02",
-        input_path: n0.path,
-        output_path: n1.path,
-        handoff_to: agents.length > 1 ? b1 : undefined,
-        process_label: str.procWriting,
-        status_text: n1.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b1,
-        state: "reading",
-        direction: "read",
-        tool_name: "read-note",
-        task_id: "DEMO-02",
-        parent_bot_id: b0,
-        input_path: n2.path,
-        process_label: str.procReading,
-        status_text: n2.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b3,
-        state: "reviewing",
-        direction: "read",
-        tool_name: "rubric-audit",
-        task_id: "DEMO-02",
-        input_path: n3.path,
-        process_label: str.procReviewing,
-        status_text: n3.basename,
-        ttl_ms: 9000,
-      });
+      emit({ bot_id: b0, state: "writing", direction: "write", tool_name: "handoff", task_id: "DEMO-02", input_path: n0.path, output_path: n1.path, handoff_to: totalBots > 1 ? b1 : undefined, process_label: str.procWriting, status_text: n1.basename, ttl_ms: 9500 });
+      emit({ bot_id: b1, state: "reading", direction: "read", tool_name: "read-note", task_id: "DEMO-02", parent_bot_id: b0, input_path: n2.path, process_label: str.procReading, status_text: n2.basename, ttl_ms: 9500 });
+      emit({ bot_id: b2, state: "coding", direction: "write", tool_name: "patch-apply", task_id: "DEMO-02", output_path: n3.path, handoff_to: totalBots > 5 ? b5 : undefined, process_label: str.procCoding, status_text: n3.basename, ttl_ms: 9500 });
+      emit({ bot_id: b3, state: "reviewing", direction: "read", tool_name: "rubric-audit", task_id: "DEMO-02", input_path: n4.path, process_label: str.procReviewing, status_text: n4.basename, ttl_ms: 9000 });
+      emit({ bot_id: b4, state: "thinking", direction: "read", tool_name: "architect", task_id: "DEMO-02", input_path: n5.path, process_label: str.procThinking, status_text: n5.basename, ttl_ms: 9000 });
+      emit({ bot_id: b5, state: "testing", direction: "read", tool_name: "smoke-test", task_id: "DEMO-02", parent_bot_id: b2, input_path: n6.path, process_label: str.stateTesting, status_text: n6.basename, ttl_ms: 9000 });
+      emit({ bot_id: b6, state: "searching", direction: "read", tool_name: "index-scan", task_id: "DEMO-02", input_path: n7.path, process_label: str.stateSearching, status_text: n7.basename, ttl_ms: 9000 });
     } else if (scenario === 2) {
-      emit({
-        bot_id: b0,
-        state: "waiting",
-        direction: "read",
-        tool_name: "decision-card",
-        task_id: "DEMO-03",
-        input_path: n2.path,
-        process_label: str.procWaiting,
-        status_text: n2.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b2,
-        state: "error",
-        stage: "error",
-        direction: "write",
-        tool_name: "guard-check",
-        task_id: "DEMO-03",
-        output_path: n0.path,
-        process_label: str.procProtected,
-        status_text: n0.basename,
-        ttl_ms: 9000,
-      });
+      emit({ bot_id: b0, state: "waiting", direction: "read", tool_name: "decision-card", task_id: "DEMO-03", input_path: n2.path, process_label: str.procWaiting, status_text: n2.basename, ttl_ms: 9500 });
+      emit({ bot_id: b1, state: "writing", direction: "write", tool_name: "note-draft", task_id: "DEMO-03", output_path: n1.path, handoff_to: totalBots > 3 ? b3 : undefined, process_label: str.procWriting, status_text: n1.basename, ttl_ms: 9500 });
+      emit({ bot_id: b2, state: "error", stage: "error", direction: "write", tool_name: "guard-check", task_id: "DEMO-03", output_path: n0.path, process_label: str.procProtected, status_text: n0.basename, ttl_ms: 9500 });
+      emit({ bot_id: b3, state: "reviewing", direction: "read", tool_name: "diff-review", task_id: "DEMO-03", parent_bot_id: b1, input_path: n3.path, process_label: str.procReviewing, status_text: n3.basename, ttl_ms: 9000 });
+      emit({ bot_id: b4, state: "coding", direction: "write", tool_name: "hotfix", task_id: "DEMO-03", output_path: n4.path, process_label: str.procCoding, status_text: n4.basename, ttl_ms: 9000 });
+      emit({ bot_id: b5, state: "reading", direction: "read", tool_name: "context-load", task_id: "DEMO-03", input_path: n5.path, process_label: str.procReading, status_text: n5.basename, ttl_ms: 9000 });
     } else if (scenario === 3) {
-      emit({
-        bot_id: b1,
-        state: "testing",
-        direction: "read",
-        tool_name: "e2e-verify",
-        task_id: "DEMO-04",
-        input_path: n1.path,
-        process_label: str.stateTesting,
-        status_text: n1.basename,
-        ttl_ms: 9000,
-      });
-      emit({
-        bot_id: b3,
-        state: "searching",
-        direction: "read",
-        tool_name: "graph-query",
-        task_id: "DEMO-04",
-        input_path: n3.path,
-        process_label: str.stateSearching,
-        status_text: n3.basename,
-        ttl_ms: 9000,
-      });
+      emit({ bot_id: b0, state: "writing", direction: "write", tool_name: "kb-update", task_id: "DEMO-04", output_path: n0.path, handoff_to: totalBots > 2 ? b2 : undefined, process_label: str.procWriting, status_text: n0.basename, ttl_ms: 9500 });
+      emit({ bot_id: b1, state: "testing", direction: "read", tool_name: "e2e-verify", task_id: "DEMO-04", input_path: n1.path, process_label: str.stateTesting, status_text: n1.basename, ttl_ms: 9500 });
+      emit({ bot_id: b2, state: "reviewing", direction: "read", tool_name: "qa-gate", task_id: "DEMO-04", parent_bot_id: b0, input_path: n2.path, process_label: str.procReviewing, status_text: n2.basename, ttl_ms: 9500 });
+      emit({ bot_id: b3, state: "searching", direction: "read", tool_name: "graph-query", task_id: "DEMO-04", input_path: n3.path, process_label: str.stateSearching, status_text: n3.basename, ttl_ms: 9500 });
+      emit({ bot_id: b4, state: "coding", direction: "write", tool_name: "build-bundle", task_id: "DEMO-04", output_path: n4.path, handoff_to: totalBots > 6 ? b6 : undefined, process_label: str.procCoding, status_text: n4.basename, ttl_ms: 9500 });
+      emit({ bot_id: b5, state: "thinking", direction: "read", tool_name: "plan-route", task_id: "DEMO-04", input_path: n5.path, process_label: str.procThinking, status_text: n5.basename, ttl_ms: 9000 });
+      emit({ bot_id: b6, state: "reading", direction: "read", tool_name: "verify-hash", task_id: "DEMO-04", parent_bot_id: b4, input_path: n6.path, process_label: str.procReading, status_text: n6.basename, ttl_ms: 9000 });
+      emit({ bot_id: b7, state: "writing", direction: "write", tool_name: "link-weld", task_id: "DEMO-04", input_path: n6.path, output_path: n7.path, process_label: str.procWriting, status_text: n7.basename, ttl_ms: 9000 });
     } else {
-      emit({
-        bot_id: b0,
-        state: "writing",
-        direction: "write",
-        tool_name: "diff-sync",
-        task_id: "DEMO-05",
-        output_path: n0.path,
-        process_label: `+18/-4 · ${getExtStrings(this.settings.language).hcTasks} 3/4`,
-        status_text: n0.basename,
-        ttl_ms: 7500,
-      });
-      emit({
-        bot_id: b2,
-        state: "writing",
-        direction: "write",
-        tool_name: "conflict-demo",
-        task_id: "DEMO-05",
-        output_path: n0.path,
-        process_label: `${getExtStrings(this.settings.language).hcConflict} · ${getExtStrings(this.settings.language).hcBroken}`,
-        status_text: n0.basename,
-        ttl_ms: 7500,
-      });
-      emit({
-        bot_id: b1,
-        state: "writing",
-        direction: "write",
-        tool_name: "merge-note",
-        task_id: "DEMO-05",
-        output_path: n0.path,
-        handoff_to: agents.length > 2 ? b2 : undefined,
-        process_label: str.procWriting,
-        status_text: n0.basename,
-        ttl_ms: 6500,
-      });
+      emit({ bot_id: b0, state: "writing", direction: "write", tool_name: "diff-sync", task_id: "DEMO-05", output_path: n0.path, process_label: `+18/-4 · ${ext.hcTasks} 3/4`, status_text: n0.basename, ttl_ms: 9000 });
+      emit({ bot_id: b1, state: "writing", direction: "write", tool_name: "merge-note", task_id: "DEMO-05", output_path: n0.path, handoff_to: totalBots > 2 ? b2 : undefined, process_label: str.procWriting, status_text: n0.basename, ttl_ms: 9000 });
+      emit({ bot_id: b2, state: "writing", direction: "write", tool_name: "conflict-demo", task_id: "DEMO-05", output_path: n0.path, process_label: `${ext.hcConflict} · ${ext.hcBroken}`, status_text: n0.basename, ttl_ms: 9000 });
+      emit({ bot_id: b3, state: "reading", direction: "read", tool_name: "read-note", task_id: "DEMO-05", input_path: n1.path, process_label: str.procReading, status_text: n1.basename, ttl_ms: 9000 });
+      emit({ bot_id: b4, state: "coding", direction: "write", tool_name: "refactor", task_id: "DEMO-05", output_path: n2.path, process_label: str.procCoding, status_text: n2.basename, ttl_ms: 9000 });
+      emit({ bot_id: b5, state: "testing", direction: "read", tool_name: "unit-test", task_id: "DEMO-05", input_path: n3.path, process_label: str.stateTesting, status_text: n3.basename, ttl_ms: 9000 });
+      emit({ bot_id: b6, state: "searching", direction: "read", tool_name: "tag-scan", task_id: "DEMO-05", input_path: n4.path, process_label: str.stateSearching, status_text: n4.basename, ttl_ms: 9000 });
     }
   }
-
   public async applyGraphPreset(preset: GraphLayoutPreset): Promise<void> {
     const adapter = this.app.vault.adapter;
     const graphPath = `${this.app.vault.configDir}/graph.json`;

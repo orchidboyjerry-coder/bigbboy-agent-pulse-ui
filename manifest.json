@@ -1,9 +1,9 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "minAppVersion": "1.7.2",
-  "description": "Overlay live multi-agent read/write pulse beams, tribal galaxy layout, and real bot avatars directly onto the native Graph View.",
+  "description": "Real-time multi-agent pulse beams, live dynamic bot ranking, 6-dimension node telemetry, and real bot avatars overlaid directly on Obsidian's native Graph View.",
   "author": "orchidboy92jerry",
   "authorUrl": "https://github.com/orchidboyjerry-coder",
   "isDesktopOnly": true

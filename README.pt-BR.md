@@ -1,16 +1,52 @@
-# BigBBoy Agent Pulse UI (v0.9.0)
+# BigBBoy Agent Pulse UI (`v0.11.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
-> **Sobreponha feixes de leitura/gravação multi-agente em tempo real, avatares reais, layout Tribal Galaxy e descoberta de links ausentes diretamente no Gráfico nativo do Obsidian.**
+> **Transforme o Graph View nativo do Obsidian em uma central multi-agente de IA em tempo real: avatares reais, feixes simultâneos de leitura/escrita, ranking dinâmico, telemetria em 6 dimensões e replay 5x.**
 
-- **Autor**: `orchidboy92jerry` (**BigBBoy**)
-- **Versão**: `0.9.0` (Obsidian `1.7.2+` Desktop)
-- **Licença**: MIT License
+- **Autor**: `orchidboy92jerry` (Marca **BigBBoy**)
+- **Versão**: `0.11.0` (Obsidian `1.7.2+` Desktop)
+- **Loja oficial**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
+- **Licença**: **All Rights Reserved** — Gratuito para uso pessoal no Obsidian; uso comercial, redistribuição e obras derivadas proibidos.
 
-## Novidades na v0.9.0
-- **Layout Tribal Galaxy**: Agrupamento por tribos conectadas com sincronização física ao vivo.
-- **Isolamento Real / Demo**: Eventos reais encerram o modo demo automaticamente sem perder sessões ativas.
-- **Spotlight, Modo Solo e Voo para Nota**: Destaque ao passar o mouse e navegação direta em cards de erro/espera.
-- **Timer 1Hz, Alerta 90s e Popover de Saúde**: Porta, último pacote, JSONL e reconexão em um clique.
-- **Replay 5x, Mapa de Calor 7 dias, Órfãos e Links Implícitos**: Alternadores `🔥 Calor`, `🧭 Órfãos` e `🔗 Links`.
+![Light Mode](./assets/hero-light.png)
+![Dark Mode](./assets/hero-dark.png)
+
+---
+
+## Guia completo de recursos
+
+- **Sobreposição nativa no Graph View**: preserva toda a física e arraste nativos do Obsidian; os feixes travam no centro exato das notas reais sem desvios, com véu de contraste (`0.46` claro / `0.52` escuro).
+- **Dock dinâmico de Bots e avatares reais**: alterne com 1 clique entre coluna sem moldura e cápsulas concêntricas de `44px`. Agentes ativos sobem automaticamente ao topo; inativos ficam apagados sem feixes.
+- **Feixes simultâneos e separação esquerda/direita**: à esquerda feixes para notas reais do Vault (**6–8+ agentes em paralelo**), à direita arcos de colaboração entre bots. Linhas contínuas/tracejadas sincronizadas e camadas Z rigorosamente na ordem do ranking.
+- **Telemetria em 6 dimensões e holofote**: status, bots ativos, frequência de leitura/escrita, duração, resumo de alterações e dependências. Holofote ao passar o mouse (18 % no restante), clique solo e salto direto para notas com alerta.
+- **Relógio 1 Hz, alerta de travamento 90 s, replay 5x e auditoria do Vault**: replay `▶ 5x`, `🔥 Mapa de calor 7d`, `🧭 Notas órfãs` e `🔗 Links ausentes` com inserção `[[wikilink]]` em 1 clique.
+- **Demo contínua com 6–8 agentes e isolamento rigoroso**: roda sem pausar até clicar novamente; `realSessions` e `testSessions` ficam completamente isolados.
+- **Integração em 30 s (API HTTP local + JSONL sem porta)**: `http://127.0.0.1:18923` e `live-events.jsonl`, com modelos prontos para Grok Bot, Claude Code, Codex, Python, PowerShell e cURL.
+
+![Telemetry](./assets/telemetry-card.png)
+![Audit & Replay](./assets/audit-replay.png)
+
+---
+
+## Instalação
+
+### Método 1: Plugins da Comunidade Obsidian (Recomendado)
+1. Abra o Obsidian → **Configurações → Plugins da comunidade** → desative o modo restrito.
+2. Clique em **Explorar**, pesquise por **`BigBBoy Agent Pulse UI`** e clique em **Instalar** → **Ativar**.
+3. Para atualizações futuras, clique em **Verificar atualizações**.
+
+### Método 2: Instalação manual via GitHub Releases
+1. Baixe `main.js`, `manifest.json` e `styles.css` na [última Release](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/latest).
+2. Copie-os para `<Seu Vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/`, atualize a lista e ative o plugin.
+
+### Início rápido em 3 passos
+1. Pressione `Ctrl + G` (`Cmd + G` no macOS) para abrir o Graph View.
+2. Clique em **Demo** na barra superior para ver 6–8 agentes em paralelo nas suas notas reais (clique novamente para parar).
+3. Abra **Configurações → BigBBoy Agent Pulse UI** e copie o modelo de integração para o seu agente de IA.
+
+---
+
+## Direitos autorais e licença (All Rights Reserved)
+
+Copyright © 2026 **`orchidboy92jerry`** (Brand: **BigBBoy**). All Rights Reserved. Instalação e uso gratuitos para fins pessoais e não comerciais no Obsidian. A visibilidade do código-fonte existe apenas para transparência e auditoria oficial de segurança do Obsidian; uso comercial, redistribuição ou obras derivadas sem permissão por escrito são proibidos.
