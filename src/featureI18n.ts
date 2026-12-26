@@ -172,6 +172,41 @@ export interface FeatureStrings {
   issDupRecordIdSummary: (id: string, count: number) => string;
   issDupRecordIdWhy: string;
   issDupRecordIdNext: string;
+  // Wave 1: Eyeball & Node context menus, hover action bar, drag & summon feedback
+  menuEyeballInspect: string;
+  menuEyeballReplay: string;
+  menuEyeballBestFit: string;
+  menuEyeballFollowOn: string;
+  menuEyeballFollowOff: string;
+  menuNodeDispatch: string;
+  menuNodeSummonEyeball: string;
+  menuNodeTrace: string;
+  menuNodeOpen: string;
+  hcBtnDispatch: string;
+  hcBtnSummon: string;
+  hcBtnTrace: string;
+  hcBtnOpen: string;
+  summonEyeballNotice: (label: string, hops: number) => string;
+  summonEyeballDetail: (label: string) => string;
+  pulseSummonEyeball: (label: string) => string;
+  dragHintBot: (name: string) => string;
+  dragHintEyeball: string;
+  dragHintShiftGuide: string;
+  // Wave 2: Tri-party relay, conflict shield banner, physical feedback, unified replay
+  relayBadge: string;
+  relayBotToCodex: (botName: string) => string;
+  relayCodexToBot: (botName: string) => string;
+  conflictShieldTitle: string;
+  conflictActionInspect: string;
+  conflictActionTrace: string;
+  feedbackRead: string;
+  feedbackWrite: string;
+  feedbackError: string;
+  unifiedReplayNotice: (total: number, botCount: number, codexCount: number) => string;
+  timelineTagBot: string;
+  timelineTagCodex: string;
+  timelineTagRelay: string;
+  timelineTagConflict: string;
 }
 
 const ZH: FeatureStrings = {
@@ -316,6 +351,39 @@ const ZH: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `frontmatter 中的 record_id "${id}" 与另外 ${c - 1} 篇笔记重复`,
   issDupRecordIdWhy: "record_id 是机器唯一主键，重复会导致图谱或外部工具索引错位，需人工确认保留哪一篇。",
   issDupRecordIdNext: "打开笔记为其中一篇重新分配唯一 record_id。",
+  menuEyeballInspect: "打开 Codex 现场检查与对账",
+  menuEyeballReplay: "打开 5 秒施工回放",
+  menuEyeballBestFit: "最佳同框（眼球 + 活跃节点）",
+  menuEyeballFollowOn: "锁定镜头跟随眼球",
+  menuEyeballFollowOff: "解锁镜头跟随",
+  menuNodeDispatch: "派给 Grok Bot",
+  menuNodeSummonEyeball: "叫 Codex 眼球来看",
+  menuNodeTrace: "查看历史溯源",
+  menuNodeOpen: "打开笔记",
+  hcBtnDispatch: "派给Bot",
+  hcBtnSummon: "叫眼球看",
+  hcBtnTrace: "溯源",
+  hcBtnOpen: "打开",
+  summonEyeballNotice: (l, h) => `👁 Codex 眼球已锁定「${l}」（联动 ${h} 个 1 跳邻节点）`,
+  summonEyeballDetail: (l) => `召唤聚焦：${l}`,
+  pulseSummonEyeball: (l) => `👁 召唤检查 → ${l}`,
+  dragHintBot: (n) => `派单 → ${n}`,
+  dragHintEyeball: "投喂给 Codex 眼球检查",
+  dragHintShiftGuide: "拖向侧栏 Bot 头像或 Codex 眼球",
+  relayBadge: "三方接力",
+  relayBotToCodex: (b) => `${b} → 节点 → Codex 眼球`,
+  relayCodexToBot: (b) => `Codex 眼球 → 节点 → ${b}`,
+  conflictShieldTitle: "并发写冲突护盾",
+  conflictActionInspect: "对账排查",
+  conflictActionTrace: "冲突溯源",
+  feedbackRead: "只读脉动",
+  feedbackWrite: "写入落点",
+  feedbackError: "删除/报错警示",
+  unifiedReplayNotice: (t, b, c) => `▶ 联合回放启动：共 ${t} 条（Bot ${b} · Codex ${c}）`,
+  timelineTagBot: "Bot 活动",
+  timelineTagCodex: "Codex 眼球",
+  timelineTagRelay: "三方接力",
+  timelineTagConflict: "冲突护盾",
 };
 
 const EN: FeatureStrings = {
@@ -460,6 +528,39 @@ const EN: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `Frontmatter record_id "${id}" collides across ${c} notes`,
   issDupRecordIdWhy: "record_id is a machine-unique key; duplicates break graph/tool indexing and require manual disambiguation.",
   issDupRecordIdNext: "Open the note and assign a unique record_id.",
+  menuEyeballInspect: "Open Codex Inspector & Reconcile",
+  menuEyeballReplay: "Open 5s Construction Replay",
+  menuEyeballBestFit: "Best Fit Frame (Eyeball + Targets)",
+  menuEyeballFollowOn: "Lock Camera Follow",
+  menuEyeballFollowOff: "Unlock Camera Follow",
+  menuNodeDispatch: "Dispatch to Grok Bot",
+  menuNodeSummonEyeball: "Summon Codex Eyeball Here",
+  menuNodeTrace: "Reverse Trace History",
+  menuNodeOpen: "Open Note",
+  hcBtnDispatch: "Dispatch",
+  hcBtnSummon: "Eyeball",
+  hcBtnTrace: "Trace",
+  hcBtnOpen: "Open",
+  summonEyeballNotice: (l, h) => `👁 Codex Eyeball locked on "${l}" (${h} 1-hop neighbors highlighted)`,
+  summonEyeballDetail: (l) => `Summoned focus: ${l}`,
+  pulseSummonEyeball: (l) => `👁 Summon inspect → ${l}`,
+  dragHintBot: (n) => `Dispatch → ${n}`,
+  dragHintEyeball: "Feed to Codex Eyeball",
+  dragHintShiftGuide: "Drop on a Bot avatar or Codex Eyeball",
+  relayBadge: "Tri-party Relay",
+  relayBotToCodex: (b) => `${b} → Node → Codex Eyeball`,
+  relayCodexToBot: (b) => `Codex Eyeball → Node → ${b}`,
+  conflictShieldTitle: "Write Conflict Shield",
+  conflictActionInspect: "Inspect Conflict",
+  conflictActionTrace: "Conflict Trace",
+  feedbackRead: "Read Pulse",
+  feedbackWrite: "Write Landing",
+  feedbackError: "Delete / Error Alert",
+  unifiedReplayNotice: (t, b, c) => `▶ Joint Replay started: ${t} events (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Bot Action",
+  timelineTagCodex: "Codex Eyeball",
+  timelineTagRelay: "Tri-party Relay",
+  timelineTagConflict: "Conflict Shield",
 };
 
 const JA: FeatureStrings = {
@@ -604,6 +705,39 @@ const JA: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `フロントマターの record_id「${id}」が ${c} 件のノートで重複しています`,
   issDupRecordIdWhy: "record_id は一意識別子のため、重複すると外部ツールやグラフ索引が競合します。",
   issDupRecordIdNext: "ノートを開き、重複しない一意の record_id を割り当ててください。",
+  menuEyeballInspect: "Codex 現場検査・照合を開く",
+  menuEyeballReplay: "5 秒施工リプレイを開く",
+  menuEyeballBestFit: "最適フレーミング（眼球＋対象）",
+  menuEyeballFollowOn: "カメラ追従をロック",
+  menuEyeballFollowOff: "カメラ追従を解除",
+  menuNodeDispatch: "Grok Bot に割り当て",
+  menuNodeSummonEyeball: "Codex 眼球をここへ呼ぶ",
+  menuNodeTrace: "履歴トレースを表示",
+  menuNodeOpen: "ノートを開く",
+  hcBtnDispatch: "割当",
+  hcBtnSummon: "眼球を呼ぶ",
+  hcBtnTrace: "履歴",
+  hcBtnOpen: "開く",
+  summonEyeballNotice: (l, h) => `👁 Codex 眼球が「${l}」をロック（1ホップ隣接 ${h} 件を強調）`,
+  summonEyeballDetail: (l) => `召喚フォーカス：${l}`,
+  pulseSummonEyeball: (l) => `👁 召喚検査 → ${l}`,
+  dragHintBot: (n) => `割当 → ${n}`,
+  dragHintEyeball: "Codex 眼球へ投入",
+  dragHintShiftGuide: "Bot アバターまたは Codex 眼球へドロップ",
+  relayBadge: "三者リレー",
+  relayBotToCodex: (b) => `${b} → ノード → Codex 眼球`,
+  relayCodexToBot: (b) => `Codex 眼球 → ノード → ${b}`,
+  conflictShieldTitle: "同時書込競合シールド",
+  conflictActionInspect: "競合を照合",
+  conflictActionTrace: "競合トレース",
+  feedbackRead: "読取パルス",
+  feedbackWrite: "書込着地",
+  feedbackError: "削除・エラー警告",
+  unifiedReplayNotice: (t, b, c) => `▶ 統合リプレイ開始：計 ${t} 件（Bot ${b}・Codex ${c}）`,
+  timelineTagBot: "Bot 動作",
+  timelineTagCodex: "Codex 眼球動作",
+  timelineTagRelay: "三者リレー",
+  timelineTagConflict: "競合シールド",
 };
 
 const KO: FeatureStrings = {
@@ -748,6 +882,39 @@ const KO: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `프론트매터 record_id "${id}"가 ${c}개 노트에서 중복됩니다`,
   issDupRecordIdWhy: "record_id는 고유 키이므로 중복되면 그래프 및 자동화 인덱스가 충돌합니다.",
   issDupRecordIdNext: "노트를 열어 고유한 record_id로 수정하세요.",
+  menuEyeballInspect: "Codex 현장 검사 및 대조 열기",
+  menuEyeballReplay: "5초 시공 리플레이 열기",
+  menuEyeballBestFit: "최적 프레임 맞춤(안구 + 대상)",
+  menuEyeballFollowOn: "카메라 추적 잠금",
+  menuEyeballFollowOff: "카메라 추적 해제",
+  menuNodeDispatch: "Grok Bot에 배정",
+  menuNodeSummonEyeball: "Codex 안구 여기로 부르기",
+  menuNodeTrace: "이력 역추적 보기",
+  menuNodeOpen: "노트 열기",
+  hcBtnDispatch: "배정",
+  hcBtnSummon: "안구 호출",
+  hcBtnTrace: "추적",
+  hcBtnOpen: "열기",
+  summonEyeballNotice: (l, h) => `👁 Codex 안구가 "${l}"에 고정됨 (1-홉 이웃 ${h}개 강조)`,
+  summonEyeballDetail: (l) => `호출 포커스: ${l}`,
+  pulseSummonEyeball: (l) => `👁 호출 검사 → ${l}`,
+  dragHintBot: (n) => `배정 → ${n}`,
+  dragHintEyeball: "Codex 안구로 전달",
+  dragHintShiftGuide: "사이드바 Bot 아바타 또는 Codex 안구에 놓기",
+  relayBadge: "3자 릴레이",
+  relayBotToCodex: (b) => `${b} → 노드 → Codex 안구`,
+  relayCodexToBot: (b) => `Codex 안구 → 노드 → ${b}`,
+  conflictShieldTitle: "동시 쓰기 충돌 실드",
+  conflictActionInspect: "충돌 대조",
+  conflictActionTrace: "충돌 추적",
+  feedbackRead: "읽기 펄스",
+  feedbackWrite: "쓰기 착지",
+  feedbackError: "삭제·오류 경고",
+  unifiedReplayNotice: (t, b, c) => `▶ 통합 리플레이 시작: 총 ${t}건 (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Bot 활동",
+  timelineTagCodex: "Codex 안구",
+  timelineTagRelay: "3자 릴레이",
+  timelineTagConflict: "충돌 실드",
 };
 
 const DE: FeatureStrings = {
@@ -892,6 +1059,39 @@ const DE: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `Frontmatter record_id „${id}“ ist in ${c} Notizen doppelt`,
   issDupRecordIdWhy: "record_id ist ein eindeutiger Schlüssel; Duplikate stören Graph- und Tool-Indizes.",
   issDupRecordIdNext: "Notiz öffnen und eine eindeutige record_id vergeben.",
+  menuEyeballInspect: "Codex-Inspektor & Abgleich öffnen",
+  menuEyeballReplay: "5s-Bau-Wiedergabe öffnen",
+  menuEyeballBestFit: "Optimaler Bildausschnitt (Auge + Ziele)",
+  menuEyeballFollowOn: "Kamera-Verfolgung sperren",
+  menuEyeballFollowOff: "Kamera-Verfolgung entsperren",
+  menuNodeDispatch: "An Grok Bot zuweisen",
+  menuNodeSummonEyeball: "Codex-Auge hierher rufen",
+  menuNodeTrace: "Verlauf zurückverfolgen",
+  menuNodeOpen: "Notiz öffnen",
+  hcBtnDispatch: "Zuweisen",
+  hcBtnSummon: "Auge rufen",
+  hcBtnTrace: "Verlauf",
+  hcBtnOpen: "Öffnen",
+  summonEyeballNotice: (l, h) => `👁 Codex-Auge auf „${l}“ fixiert (${h} direkte Nachbarn markiert)`,
+  summonEyeballDetail: (l) => `Gerufener Fokus: ${l}`,
+  pulseSummonEyeball: (l) => `👁 Inspektionsruf → ${l}`,
+  dragHintBot: (n) => `Zuweisen → ${n}`,
+  dragHintEyeball: "An Codex-Auge übergeben",
+  dragHintShiftGuide: "Auf Bot-Avatar oder Codex-Auge ziehen",
+  relayBadge: "3-Wege-Übergabe",
+  relayBotToCodex: (b) => `${b} → Knoten → Codex-Auge`,
+  relayCodexToBot: (b) => `Codex-Auge → Knoten → ${b}`,
+  conflictShieldTitle: "Schreibkonflikt-Schild",
+  conflictActionInspect: "Konflikt prüfen",
+  conflictActionTrace: "Konflikt-Verlauf",
+  feedbackRead: "Lese-Impuls",
+  feedbackWrite: "Schreib-Landung",
+  feedbackError: "Lösch-/Fehlerwarnung",
+  unifiedReplayNotice: (t, b, c) => `▶ Kombi-Wiedergabe gestartet: ${t} Einträge (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Bot-Aktion",
+  timelineTagCodex: "Codex-Auge",
+  timelineTagRelay: "3-Wege-Übergabe",
+  timelineTagConflict: "Konfliktschild",
 };
 
 const FR: FeatureStrings = {
@@ -1036,6 +1236,39 @@ const FR: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `Le record_id « ${id} » du frontmatter est dupliqué sur ${c} notes`,
   issDupRecordIdWhy: "record_id est un identifiant unique ; les doublons cassent l'indexation du graphe.",
   issDupRecordIdNext: "Ouvrir la note et attribuer un record_id unique.",
+  menuEyeballInspect: "Ouvrir l’inspecteur & rapprochement Codex",
+  menuEyeballReplay: "Ouvrir la relecture 5s",
+  menuEyeballBestFit: "Cadrage optimal (Œil + cibles)",
+  menuEyeballFollowOn: "Verrouiller le suivi caméra",
+  menuEyeballFollowOff: "Déverrouiller le suivi caméra",
+  menuNodeDispatch: "Assigner à un Grok Bot",
+  menuNodeSummonEyeball: "Appeler l’Œil Codex ici",
+  menuNodeTrace: "Historique de traçabilité",
+  menuNodeOpen: "Ouvrir la note",
+  hcBtnDispatch: "Assigner",
+  hcBtnSummon: "Œil Codex",
+  hcBtnTrace: "Tracer",
+  hcBtnOpen: "Ouvrir",
+  summonEyeballNotice: (l, h) => `👁 Œil Codex verrouillé sur « ${l} » (${h} voisins directs éclairés)`,
+  summonEyeballDetail: (l) => `Focus appelé : ${l}`,
+  pulseSummonEyeball: (l) => `👁 Appel inspection → ${l}`,
+  dragHintBot: (n) => `Assigner → ${n}`,
+  dragHintEyeball: "Confier à l’Œil Codex",
+  dragHintShiftGuide: "Déposer sur un avatar Bot ou l’Œil Codex",
+  relayBadge: "Relais tripartite",
+  relayBotToCodex: (b) => `${b} → Nœud → Œil Codex`,
+  relayCodexToBot: (b) => `Œil Codex → Nœud → ${b}`,
+  conflictShieldTitle: "Bouclier de conflit d’écriture",
+  conflictActionInspect: "Inspecter conflit",
+  conflictActionTrace: "Tracer conflit",
+  feedbackRead: "Impulsion lecture",
+  feedbackWrite: "Impact écriture",
+  feedbackError: "Alerte suppression/erreur",
+  unifiedReplayNotice: (t, b, c) => `▶ Relecture conjointe : ${t} événements (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Action Bot",
+  timelineTagCodex: "Œil Codex",
+  timelineTagRelay: "Relais tripartite",
+  timelineTagConflict: "Bouclier conflit",
 };
 
 const ES: FeatureStrings = {
@@ -1180,6 +1413,39 @@ const ES: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `El record_id "${id}" del frontmatter está duplicado en ${c} notas`,
   issDupRecordIdWhy: "record_id es una clave única; los duplicados rompen la indexación del grafo.",
   issDupRecordIdNext: "Abre la nota y asigna un record_id único.",
+  menuEyeballInspect: "Abrir inspector y conciliación Codex",
+  menuEyeballReplay: "Abrir repetición de 5s",
+  menuEyeballBestFit: "Encuadre óptimo (Ojo + objetivos)",
+  menuEyeballFollowOn: "Bloquear seguimiento de cámara",
+  menuEyeballFollowOff: "Desbloquear seguimiento de cámara",
+  menuNodeDispatch: "Asignar a Grok Bot",
+  menuNodeSummonEyeball: "Llamar al Ojo Codex aquí",
+  menuNodeTrace: "Ver historial de trazabilidad",
+  menuNodeOpen: "Abrir nota",
+  hcBtnDispatch: "Asignar",
+  hcBtnSummon: "Ojo Codex",
+  hcBtnTrace: "Trazar",
+  hcBtnOpen: "Abrir",
+  summonEyeballNotice: (l, h) => `👁 Ojo Codex fijado en «${l}» (${h} vecinos de 1 salto resaltados)`,
+  summonEyeballDetail: (l) => `Enfoque llamado: ${l}`,
+  pulseSummonEyeball: (l) => `👁 Llamar inspección → ${l}`,
+  dragHintBot: (n) => `Asignar → ${n}`,
+  dragHintEyeball: "Enviar al Ojo Codex",
+  dragHintShiftGuide: "Suelta sobre un avatar Bot o el Ojo Codex",
+  relayBadge: "Relevo tripartito",
+  relayBotToCodex: (b) => `${b} → Nodo → Ojo Codex`,
+  relayCodexToBot: (b) => `Ojo Codex → Nodo → ${b}`,
+  conflictShieldTitle: "Escudo de conflicto de escritura",
+  conflictActionInspect: "Revisar conflicto",
+  conflictActionTrace: "Trazar conflicto",
+  feedbackRead: "Pulso de lectura",
+  feedbackWrite: "Impacto de escritura",
+  feedbackError: "Alerta de borrado/error",
+  unifiedReplayNotice: (t, b, c) => `▶ Repetición conjunta: ${t} eventos (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Acción Bot",
+  timelineTagCodex: "Ojo Codex",
+  timelineTagRelay: "Relevo tripartito",
+  timelineTagConflict: "Escudo conflicto",
 };
 
 const PT: FeatureStrings = {
@@ -1324,6 +1590,39 @@ const PT: FeatureStrings = {
   issDupRecordIdSummary: (id, c) => `O record_id "${id}" no frontmatter está duplicado em ${c} notas`,
   issDupRecordIdWhy: "record_id é uma chave única; duplicatas quebram a indexação do grafo.",
   issDupRecordIdNext: "Abra a nota e atribua um record_id único.",
+  menuEyeballInspect: "Abrir inspetor e conciliação Codex",
+  menuEyeballReplay: "Abrir replay de 5s",
+  menuEyeballBestFit: "Enquadramento ideal (Olho + alvos)",
+  menuEyeballFollowOn: "Travar câmera no Olho",
+  menuEyeballFollowOff: "Destravar câmera do Olho",
+  menuNodeDispatch: "Despachar para Grok Bot",
+  menuNodeSummonEyeball: "Chamar Olho Codex aqui",
+  menuNodeTrace: "Ver histórico de rastreio",
+  menuNodeOpen: "Abrir nota",
+  hcBtnDispatch: "Despachar",
+  hcBtnSummon: "Olho Codex",
+  hcBtnTrace: "Rastrear",
+  hcBtnOpen: "Abrir",
+  summonEyeballNotice: (l, h) => `👁 Olho Codex fixado em "${l}" (${h} vizinhos diretos destacados)`,
+  summonEyeballDetail: (l) => `Foco chamado: ${l}`,
+  pulseSummonEyeball: (l) => `👁 Chamar inspeção → ${l}`,
+  dragHintBot: (n) => `Despachar → ${n}`,
+  dragHintEyeball: "Enviar ao Olho Codex",
+  dragHintShiftGuide: "Solte em um avatar Bot ou no Olho Codex",
+  relayBadge: "Revezamento tripartido",
+  relayBotToCodex: (b) => `${b} → Nó → Olho Codex`,
+  relayCodexToBot: (b) => `Olho Codex → Nó → ${b}`,
+  conflictShieldTitle: "Escudo de conflito de escrita",
+  conflictActionInspect: "Inspecionar conflito",
+  conflictActionTrace: "Rastrear conflito",
+  feedbackRead: "Pulso de leitura",
+  feedbackWrite: "Impacto de escrita",
+  feedbackError: "Alerta de exclusão/erro",
+  unifiedReplayNotice: (t, b, c) => `▶ Replay conjunto iniciado: ${t} eventos (Bot ${b} · Codex ${c})`,
+  timelineTagBot: "Ação Bot",
+  timelineTagCodex: "Olho Codex",
+  timelineTagRelay: "Revezamento tripartido",
+  timelineTagConflict: "Escudo conflito",
 };
 
 const MAP: Record<LangCode, FeatureStrings> = {

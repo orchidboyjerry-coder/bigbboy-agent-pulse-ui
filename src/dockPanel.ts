@@ -839,6 +839,14 @@ export class DockPanel {
     }
   }
 
+  public setNodeRelatedBots(botIds: Set<string>): void {
+    const cards = this.cardsContainerEl.querySelectorAll<HTMLElement>(".t1p-card[data-bot-id]");
+    cards.forEach((card) => {
+      const id = card.getAttribute("data-bot-id") || "";
+      card.toggleClass("is-node-related", botIds.has(id));
+    });
+  }
+
   public closeAllChrome(): void {
     this.setPanelOpen(false);
     this.setTrailOpen(false);
@@ -1323,9 +1331,7 @@ export class DockPanel {
       subLine.setText(agent.duty || "");
 
       card.addEventListener("mouseenter", () => {
-        if (this.cb.getActiveSessions().has(agent.id)) {
-          this.cb.onHoverBot(agent.id);
-        }
+        this.cb.onHoverBot(agent.id);
       });
       card.addEventListener("mouseleave", () => {
         this.cb.onHoverBot(null);

@@ -1,7 +1,7 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "minAppVersion": "1.7.2",
   "description": "Real-time multi-agent pulse beams, live dynamic bot ranking, 6-dimension node telemetry, and real bot avatars overlaid directly on the native Graph View.",
   "author": "orchidboy92jerry",

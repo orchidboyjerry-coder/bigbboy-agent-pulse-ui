@@ -96,6 +96,140 @@ export class SessionStore {
     return Math.max(hist.length, heatCount);
   }
 
+  public getBotsForNode(nodePath: string): string[] {
+    const clean = normalizePathSlash(this.resolveVaultPath(nodePath));
+    const cleanLower = clean.toLowerCase();
+    const out = new Set<string>();
+    for (const entry of this.getNodeTouchHistory(clean)) {
+      if (entry.botId && entry.botId !== "local-edit") out.add(entry.botId);
+    }
+    for (const sess of this.getActiveSessions().values()) {
+      const targets = [
+        sess.outputPath,
+        sess.inputPath,
+        ...(sess.readTargets || []),
+        ...(sess.writeTargets || []),
+        ...(sess.targetQueries || []),
+      ];
+      for (const t of targets) {
+        if (!t) continue;
+        if (normalizePathSlash(this.resolveVaultPath(t)).toLowerCase() === cleanLower) {
+          if (sess.bot.id && sess.bot.id !== "local-edit") out.add(sess.bot.id);
+          break;
+        }
+      }
+    }
+    return Array.from(out);
+  }
+
+  public getRecentNodesForBot(botId: string, limit = 8): string[] {
+    const seen = new Map<string, number>();
+    for (const [nodePath, entries] of this.nodeTouchHistory.entries()) {
+      for (const e of entries) {
+        if (e.botId === botId) {
+          const prev = seen.get(nodePath) || 0;
+          if (e.ts > prev) seen.set(nodePath, e.ts);
+          break;
+        }
+      }
+    }
+    for (const rec of this.getActivityTrail()) {
+      if (rec.botId === botId && rec.notePath) {
+        const clean = normalizePathSlash(this.resolveVaultPath(rec.notePath));
+        const prev = seen.get(clean) || 0;
+        if (rec.ts > prev) seen.set(clean, rec.ts);
+      }
+    }
+    return Array.from(seen.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([p]) => p);
+  }
+
+  public handleNoteDeleted(rawPath: string): void {
+    const clean = normalizePathSlash(rawPath);
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    this.nodeTouchHistory.delete(clean);
+    for (const key of Array.from(this.nodeTouchHistory.keys())) {
+      if (key.toLowerCase() === lower) this.nodeTouchHistory.delete(key);
+    }
+    this.recentEventPaths.delete(lower);
+    const heatMap = this.cb.getSettings().nodeHeat7d;
+    if (heatMap && heatMap[clean]) {
+      delete heatMap[clean];
+    }
+    for (const [botId, arr] of this.recentReadsByBot.entries()) {
+      const next = arr.filter((item) => normalizePathSlash(item.path).toLowerCase() !== lower);
+      if (next.length !== arr.length) this.recentReadsByBot.set(botId, next);
+    }
+    this.realTrail = this.realTrail.filter(
+      (r) => !r.notePath || normalizePathSlash(r.notePath).toLowerCase() !== lower
+    );
+  }
+
+  public handleNoteRenamed(oldRawPath: string, newRawPath: string): void {
+    const oldClean = normalizePathSlash(oldRawPath);
+    const newClean = normalizePathSlash(newRawPath);
+    if (!oldClean || !newClean || oldClean === newClean) return;
+    const oldLower = oldClean.toLowerCase();
+
+    // Migrate touch history
+    const oldHist = this.nodeTouchHistory.get(oldClean);
+    if (oldHist) {
+      const merged = [...(this.nodeTouchHistory.get(newClean) || []), ...oldHist]
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, MAX_NODE_TOUCH_HISTORY);
+      this.nodeTouchHistory.set(newClean, merged);
+      this.nodeTouchHistory.delete(oldClean);
+    }
+
+    // Migrate 7-day heat
+    const heatMap = this.cb.getSettings().nodeHeat7d;
+    if (heatMap && heatMap[oldClean]) {
+      const oldH = heatMap[oldClean];
+      const curH = heatMap[newClean];
+      heatMap[newClean] = curH
+        ? {
+            r: (curH.r || 0) + (oldH.r || 0),
+            w: (curH.w || 0) + (oldH.w || 0),
+            ts: Math.max(curH.ts || 0, oldH.ts || 0),
+          }
+        : oldH;
+      delete heatMap[oldClean];
+    }
+
+    // Migrate recentEventPaths
+    const evTs = this.recentEventPaths.get(oldLower);
+    if (evTs !== undefined) {
+      this.recentEventPaths.set(newClean.toLowerCase(), evTs);
+      this.recentEventPaths.delete(oldLower);
+    }
+
+    // Migrate recentReadsByBot
+    for (const arr of this.recentReadsByBot.values()) {
+      for (const item of arr) {
+        if (normalizePathSlash(item.path).toLowerCase() === oldLower) {
+          item.path = newClean;
+        }
+      }
+    }
+
+    // Migrate trail & active session references
+    for (const rec of this.realTrail) {
+      if (rec.notePath && normalizePathSlash(rec.notePath).toLowerCase() === oldLower) {
+        rec.notePath = newClean;
+      }
+    }
+    for (const sess of this.realSessions.values()) {
+      if (sess.outputPath && normalizePathSlash(sess.outputPath).toLowerCase() === oldLower) sess.outputPath = newClean;
+      if (sess.inputPath && normalizePathSlash(sess.inputPath).toLowerCase() === oldLower) sess.inputPath = newClean;
+      sess.readTargets = sess.readTargets.map((p) => (normalizePathSlash(p).toLowerCase() === oldLower ? newClean : p));
+      sess.writeTargets = sess.writeTargets.map((p) => (normalizePathSlash(p).toLowerCase() === oldLower ? newClean : p));
+      sess.targetQueries = sess.targetQueries.map((p) => (normalizePathSlash(p).toLowerCase() === oldLower ? newClean : p));
+    }
+  }
+
   private recordNodeTouch(
     rawPath: string,
     bot: AgentProfile,
@@ -676,6 +810,20 @@ export class SessionStore {
     this.testTrail = [];
     this.testMissingLinks.clear();
     this.cb.onStateChanged();
+  }
+
+  public getReplayBufferSnapshot(filterTaskId?: string): ActivityRecord[] {
+    const cutoff = Date.now() - REPLAY_WINDOW_MS;
+    let items = this.replayBuffer.filter(
+      (r) => r.ts >= cutoff && (!filterTaskId || r.taskId === filterTaskId)
+    );
+    if (items.length === 0) {
+      items = [...this.realTrail, ...this.testTrail]
+        .filter((r) => !filterTaskId || r.taskId === filterTaskId)
+        .slice(0, 30)
+        .reverse();
+    }
+    return items.slice(-MAX_REPLAY_BUFFER);
   }
 
   public stopReplay(): void {

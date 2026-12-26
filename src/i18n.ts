@@ -2216,6 +2216,7 @@ export interface RuntimeStrings {
   // Interactive Bridge & Battle Report
   protectedHitReason: string;
   collisionReason: (botName: string) => string;
+  botCollisionReason: (botA: string, botB: string) => string;
   defaultActionHint: string;
   dispatchPrompt: (botName: string, botId: string, actionHint: string) => string;
   dispatchNotice: (count: number, botName: string) => string;
@@ -2317,6 +2318,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   zh: {
     protectedHitReason: "触碰受保护目录",
     collisionReason: (b) => `撞车: ${b} × Codex`,
+    botCollisionReason: (a, b) => `并发写冲突: ${a} × ${b}`,
     defaultActionHint: "处理以下笔记",
     dispatchPrompt: (n, id, h) => `@${n}（${id}）请${h}：`,
     dispatchNotice: (c, n) => `已打包 ${c} 篇笔记派给 ${n}（已复制上下文并写入本地队列）`,
@@ -2404,6 +2406,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   en: {
     protectedHitReason: "Protected path boundary hit",
     collisionReason: (b) => `Collision: ${b} × Codex`,
+    botCollisionReason: (a, b) => `Concurrent write: ${a} × ${b}`,
     defaultActionHint: "handle the following notes",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) please ${h}:`,
     dispatchNotice: (c, n) => `Packed ${c} notes for ${n} (context copied & queued locally)`,
@@ -2491,6 +2494,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   ja: {
     protectedHitReason: "保護ディレクトリに接触",
     collisionReason: (b) => `競合: ${b} × Codex`,
+    botCollisionReason: (a, b) => `同時書込競合: ${a} × ${b}`,
     defaultActionHint: "以下のノートを処理してください",
     dispatchPrompt: (n, id, h) => `@${n}（${id}）${h}：`,
     dispatchNotice: (c, n) => `${c} 件のノートを ${n} に割り当てました（コピー＆ローカル登録済）`,
@@ -2578,6 +2582,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   ko: {
     protectedHitReason: "보호 디렉터리 접근 차단",
     collisionReason: (b) => `충돌: ${b} × Codex`,
+    botCollisionReason: (a, b) => `동시 쓰기 충돌: ${a} × ${b}`,
     defaultActionHint: "다음 노트를 처리해 주세요",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) ${h}:`,
     dispatchNotice: (c, n) => `노트 ${c}건을 ${n}에 배정했습니다 (복사 및 로컬 대기열 저장)`,
@@ -2665,6 +2670,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   de: {
     protectedHitReason: "Geschützter Pfad berührt",
     collisionReason: (b) => `Konflikt: ${b} × Codex`,
+    botCollisionReason: (a, b) => `Schreibkonflikt: ${a} × ${b}`,
     defaultActionHint: "bearbeite folgende Notizen",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) bitte ${h}:`,
     dispatchNotice: (c, n) => `${c} Notizen für ${n} gebündelt (kopiert & lokal eingereiht)`,
@@ -2752,6 +2758,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   fr: {
     protectedHitReason: "Chemin protégé atteint",
     collisionReason: (b) => `Collision : ${b} × Codex`,
+    botCollisionReason: (a, b) => `Écriture concurrente : ${a} × ${b}`,
     defaultActionHint: "traiter les notes suivantes",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) veuillez ${h} :`,
     dispatchNotice: (c, n) => `${c} notes assignées à ${n} (contexte copié et mis en file)`,
@@ -2839,6 +2846,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   es: {
     protectedHitReason: "Ruta protegida alcanzada",
     collisionReason: (b) => `Colisión: ${b} × Codex`,
+    botCollisionReason: (a, b) => `Escritura concurrente: ${a} × ${b}`,
     defaultActionHint: "procesar las siguientes notas",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) por favor ${h}:`,
     dispatchNotice: (c, n) => `${c} notas asignadas a ${n} (contexto copiado y encolado)`,
@@ -2926,6 +2934,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
   pt: {
     protectedHitReason: "Caminho protegido atingido",
     collisionReason: (b) => `Colisão: ${b} × Codex`,
+    botCollisionReason: (a, b) => `Escrita simultânea: ${a} × ${b}`,
     defaultActionHint: "tratar as notas abaixo",
     dispatchPrompt: (n, id, h) => `@${n} (${id}) por favor ${h}:`,
     dispatchNotice: (c, n) => `${c} notas enviadas para ${n} (contexto copiado e na fila)`,

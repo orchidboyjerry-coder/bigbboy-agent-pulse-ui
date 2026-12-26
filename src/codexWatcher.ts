@@ -47,7 +47,7 @@ function folderLabel(cwd: string): string {
   return parts[parts.length - 1] || "";
 }
 
-function extractVaultNotes(
+export function extractVaultNotes(
   rawText: string,
   vaultBasePath: string,
   vaultNotePaths: string[]
@@ -75,7 +75,7 @@ function extractVaultNotes(
       const idx = lowerText.indexOf(lowerBase, pos);
       if (idx < 0) break;
       const rest = normalized.slice(idx + lowerBase.length);
-      const mdMatch = rest.match(/^([^"'`\r\n|;&<>]+?\.md)\b/i);
+      const mdMatch = rest.match(/^([^"'`\r\n|;&<>]+?\.md)(?=$|[\s"'`|;&<>),\]])/i);
       if (mdMatch?.[1]) {
         const cand = mdMatch[1].replace(/^\/+/, "");
         const exact = vaultNotePaths.find((p) => p.toLowerCase() === cand.toLowerCase());
@@ -86,23 +86,55 @@ function extractVaultNotes(
   }
 
   if (vaultNotePaths.length > 0 && found.length < 4) {
-    const mdTokens = normalized.match(/[A-Za-z0-9_\-\u4e00-\u9fff./ ]+?\.md/gi);
+    const lowerNorm = normalized.toLowerCase();
+    const matchCandidate = (rawCand: string): boolean => {
+      const cleanTok = rawCand.trim().replace(/^\.?\//, "").toLowerCase();
+      if (!cleanTok || !cleanTok.endsWith(".md")) return false;
+      const exact = vaultNotePaths.find((p) => p.toLowerCase() === cleanTok);
+      if (exact) {
+        pushUnique(exact);
+        return true;
+      }
+      const baseName = cleanTok.split("/").pop() || "";
+      if (baseName.length >= 4) {
+        const byName = vaultNotePaths.find(
+          (p) => (p.split("/").pop() || "").toLowerCase() === baseName
+        );
+        if (byName) {
+          pushUnique(byName);
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // Support Emoji, CJK, Chinese punctuation, parentheses, brackets, and spaces in relative .md paths
+    const mdTokens = normalized.match(/[^\r\n"'`|;&<>?*=]+?\.md(?=$|[\s"'`|;&<>),\]])/gi);
     if (mdTokens) {
       for (const token of mdTokens) {
-        const cleanTok = token.trim().replace(/^\.?\//, "").toLowerCase();
-        const exact = vaultNotePaths.find((p) => p.toLowerCase() === cleanTok);
-        if (exact) {
-          pushUnique(exact);
-        } else {
-          const baseName = cleanTok.split("/").pop() || "";
-          if (baseName.length >= 4) {
-            const byName = vaultNotePaths.find(
-              (p) => (p.split("/").pop() || "").toLowerCase() === baseName
-            );
-            if (byName) pushUnique(byName);
-          }
-        }
         if (found.length >= 4) break;
+        const trimmed = token.trim();
+        if (matchCandidate(trimmed)) continue;
+        // If command prefixes precede a spaced filename (e.g. "rg foo brain/🧠 公司大脑索引.md"),
+        // progressively trim leading space-delimited command words.
+        let rest = trimmed;
+        while (rest.includes(" ")) {
+          const sp = rest.indexOf(" ");
+          rest = rest.slice(sp + 1).trimStart();
+          if (matchCandidate(rest)) break;
+        }
+      }
+    }
+
+    // Fallback direct substring match for vault notes with Emoji/spaces when embedded in unquoted CLI text
+    if (found.length < 4 && lowerNorm.includes(".md")) {
+      for (const p of vaultNotePaths) {
+        if (found.length >= 4) break;
+        const lp = p.toLowerCase();
+        const lb = (lp.split("/").pop() || "");
+        if (lowerNorm.includes(lp) || (lb.length >= 5 && lowerNorm.includes(lb))) {
+          pushUnique(p);
+        }
       }
     }
   }
@@ -137,17 +169,23 @@ function isProtectedHit(rawText: string, protectedPaths: string[]): boolean {
   return isPathProtected((rawText || "").slice(0, 4096), protectedPaths);
 }
 
-function inferCommandMode(command: string): { mode: CodexTargetMode; state: CodexJellyfishSignal["state"] } {
+export function inferCommandMode(command: string): { mode: CodexTargetMode; state: CodexJellyfishSignal["state"] } {
   const c = (command || "").slice(0, 1024).toLowerCase();
+  // Check write / redirect / patch FIRST so mixed read+write commands classify accurately as write
+  const hasWriteCmd =
+    /\b(apply_patch|set-content|out-file|add-content|new-item|remove-item|copy-item|move-item|sed\s+-i|tee|mv|cp|mkdir|rm)\b/.test(
+      c
+    );
+  const hasRedirect = /(?:^|[\s"'\w)\]])>{1,2}(?![=&])\s*[^\s&|;]/.test(c);
+  if (hasWriteCmd || hasRedirect) {
+    return { mode: "write", state: "writing" };
+  }
   if (
     /\b(rg|grep|find|ls|dir|cat|head|tail|type|get-content|get-childitem|git\s+(status|log|diff|show))\b/.test(
       c
     )
   ) {
     return { mode: "read", state: "reading" };
-  }
-  if (/\b(apply_patch|set-content|out-file|sed\s+-i|mv|cp|mkdir|rm)\b/.test(c)) {
-    return { mode: "write", state: "writing" };
   }
   return { mode: "amber", state: "command" };
 }

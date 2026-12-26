@@ -878,3 +878,350 @@ test("38. camera shift estimation recovers pan/zoom rigidly and vessel retractio
   assert.ok(!/reach -= dt \* 3\.8/.test(src), "linear retraction removed");
   assert.ok(/this\.compensateCamera\(coords, gs\)/.test(src), "pan/zoom compensation hooked into step");
 });
+
+// 39. Wave 1: extractVaultNotes supports Emoji, CJK, and Chinese punctuation/parentheses
+test("39. Wave 1: extractVaultNotes matches Emoji and Chinese-punctuation relative .md notes", async () => {
+  const { extractVaultNotes } = await loadTsModule("src/codexWatcher.ts");
+  const vaultPaths = [
+    "brain/🧠 公司大脑索引.md",
+    "brain/🧠 核心工程铁律（最新版）.md",
+    "notes/normal-note.md",
+  ];
+  const r1 = extractVaultNotes('cat "brain/🧠 公司大脑索引.md"', "", vaultPaths);
+  assert.deepEqual(r1, ["brain/🧠 公司大脑索引.md"]);
+
+  const r2 = extractVaultNotes("rg -n foo brain/🧠 核心工程铁律（最新版）.md", "", vaultPaths);
+  assert.deepEqual(r2, ["brain/🧠 核心工程铁律（最新版）.md"]);
+
+  const r3 = extractVaultNotes("inspect 🧠 公司大脑索引.md and normal-note.md", "", vaultPaths);
+  assert.ok(r3.includes("brain/🧠 公司大脑索引.md"));
+  assert.ok(r3.includes("notes/normal-note.md"));
+});
+
+// 40. Wave 1: inferCommandMode prioritizes write/redirect/patch before read patterns
+test("40. Wave 1: inferCommandMode classifies mixed read+write commands as write", async () => {
+  const { inferCommandMode } = await loadTsModule("src/codexWatcher.ts");
+  assert.equal(inferCommandMode("Get-Content a.md | Set-Content b.md").mode, "write");
+  assert.equal(inferCommandMode("cat a.md > b.md").mode, "write");
+  assert.equal(inferCommandMode("echo hi >> notes.md").mode, "write");
+  assert.equal(inferCommandMode("rg foo src/ && apply_patch patch.diff").mode, "write");
+  assert.equal(inferCommandMode("rg -n pattern a.md 2>&1").mode, "read");
+  assert.equal(inferCommandMode("git status").mode, "read");
+});
+
+// 41. Wave 1: computePlanVsActual excludes stale history and detects Bot<->Bot write collisions
+test("41. Wave 1: computePlanVsActual uses current-round targets only and catches Bot<->Bot write collisions", async () => {
+  const { computePlanVsActual } = await loadTsModule("src/interactiveBridge.ts");
+  const sessions = new Map([
+    [
+      "e01",
+      {
+        bot: { id: "e01", name: "E01", duty: "", color: "#0284c7" },
+        state: "writing",
+        direction: "write",
+        writeTargets: ["brain/a.md"],
+        readTargets: [],
+        targetQueries: ["brain/a.md"],
+        outputPath: "brain/a.md",
+      },
+    ],
+    [
+      "e03",
+      {
+        bot: { id: "e03", name: "E03", duty: "", color: "#10b981" },
+        state: "writing",
+        direction: "write",
+        writeTargets: ["brain/a.md"],
+        readTargets: [],
+        targetQueries: ["brain/a.md"],
+        outputPath: "brain/a.md",
+      },
+    ],
+  ]);
+  const codexSnap = {
+    visible: true,
+    brainPt: null,
+    state: "reading",
+    stateLabel: "reading",
+    detail: "",
+    alertReason: "",
+    hasAlert: false,
+    cwd: "",
+    contextLoadPct: 10,
+    isTest: false,
+    targets: [],
+    history: [
+      {
+        ts: Date.now() - 60000,
+        state: "writing",
+        label: "old",
+        alertReason: "",
+        protectedHit: false,
+        cwd: "",
+        contextLoad: 0.2,
+        isTest: false,
+        targets: [{ query: "brain/a.md", nodeId: "brain/a.md", mode: "write", dashed: false, label: "a", protectedHit: false }],
+      },
+    ],
+    replaying: false,
+    replayPaused: false,
+    replayProgress: 0,
+  };
+  const diff = computePlanVsActual(sessions, codexSnap, (p) => p, "en");
+  // Stale history MUST NOT leak into actual/matched
+  assert.deepEqual(diff.actual, []);
+  assert.deepEqual(diff.matched, []);
+  assert.deepEqual(diff.missed, ["brain/a.md"]);
+  // Bot <-> Bot concurrent write collision MUST be detected
+  assert.equal(diff.collisions.length, 1);
+  assert.equal(diff.collisions[0].nodeId, "brain/a.md");
+  assert.ok(diff.collisions[0].reason.includes("E01") && diff.collisions[0].reason.includes("E03"));
+});
+
+// 42. Wave 1: appendCappedJsonl enforces 200-entry rolling cap
+test("42. Wave 1: appendCappedJsonl caps dispatch-queue.jsonl at newest 200 entries", async () => {
+  const { appendCappedJsonl } = await loadTsModule("src/interactiveBridge.ts");
+  const prev = Array.from({ length: 205 }, (_, i) => JSON.stringify({ seq: i })).join("\n") + "\n";
+  const out = appendCappedJsonl(prev, JSON.stringify({ seq: 205 }), 200);
+  const lines = out.trim().split("\n");
+  assert.equal(lines.length, 200);
+  assert.equal(JSON.parse(lines[0]).seq, 6);
+  assert.equal(JSON.parse(lines[199]).seq, 205);
+});
+
+// 43. Wave 1: hitTestTentacleCurve hits curved vessel points and clamps t <= 0.90
+test("43. Wave 1: hitTestTentacleCurve matches curved vessel samples and never steals clicks at t > 0.90", async () => {
+  const { hitTestTentacleCurve } = await loadTsModule("src/codexJellyfish.ts");
+  const pts = [];
+  for (let k = 0; k <= 10; k++) {
+    const u = k / 10;
+    const bend = Math.sin(u * Math.PI) * 30;
+    pts.push({ x: u * 200, y: bend });
+  }
+  // Midpoint on the curve (x=100, y=30) must hit cleanly
+  const midHit = hitTestTentacleCurve(100, 30, pts, 10, 0.12, 0.90);
+  assert.ok(midHit !== null && midHit < 1);
+  // Straight chord midpoint (x=100, y=0) is 30px away from curve -> must miss
+  assert.equal(hitTestTentacleCurve(100, 0, pts, 10, 0.12, 0.90), null);
+  // Target node endpoint (x=200, y=0, t=1.0) is > 10px past t=0.90 (x=180, y=9.27) -> must NOT steal node click
+  assert.equal(hitTestTentacleCurve(200, 0, pts, 10, 0.12, 0.90), null);
+});
+
+// 44. Wave 1: 8-language 1:1 parity for all new Wave 1 interactive menu & collision strings
+test("44. Wave 1: new 8-language interactive strings are localized across all 8 languages", async () => {
+  const { getFeatureStrings, getRuntimeStrings } = await loadTsModule("src/i18n.ts");
+  const langs = ["zh", "en", "ja", "ko", "de", "fr", "es", "pt"];
+  const inspectTitles = new Set();
+  const botCollisions = new Set();
+  for (const lang of langs) {
+    const f = getFeatureStrings(lang);
+    const rt = getRuntimeStrings(lang);
+    assert.ok(f.menuEyeballInspect.length > 0);
+    assert.ok(f.menuNodeSummonEyeball.length > 0);
+    assert.ok(f.hcBtnDispatch.length > 0);
+    assert.ok(f.summonEyeballNotice("Test", 3).includes("Test"));
+    inspectTitles.add(f.menuEyeballInspect);
+    botCollisions.add(rt.botCollisionReason("A", "B"));
+  }
+  assert.equal(inspectTitles.size, 8);
+  assert.equal(botCollisions.size, 8);
+});
+
+// 45. Wave 2: TriPartyRelayTracker detects Bot->Node->Codex and Codex->Node->Bot within window
+test("45. Wave 2: TriPartyRelayTracker detects bidirectional Bot <-> Codex node relays", async () => {
+  const { TriPartyRelayTracker } = await loadTsModule("src/interactiveBridge.ts");
+  const tracker = new TriPartyRelayTracker(60_000);
+  const t0 = 1_700_000_000_000;
+
+  // Bot writes node A, then Codex reads node A 10s later -> bot-to-codex relay
+  assert.equal(tracker.recordBotTouch("brain/a.md", "e01", "E01", "write", t0), null);
+  const r1 = tracker.recordCodexTouch("brain/a.md", "read", t0 + 10_000);
+  assert.ok(r1 !== null);
+  assert.equal(r1.direction, "bot-to-codex");
+  assert.equal(r1.botId, "e01");
+  assert.equal(r1.nodeId, "brain/a.md");
+
+  // Codex writes node B, then Bot A03 reads node B 5s later -> codex-to-bot relay
+  assert.equal(tracker.recordCodexTouch("brain/b.md", "write", t0 + 20_000), null);
+  const r2 = tracker.recordBotTouch("brain/b.md", "a03", "A03", "read", t0 + 25_000);
+  assert.ok(r2 !== null);
+  assert.equal(r2.direction, "codex-to-bot");
+  assert.equal(r2.botId, "a03");
+
+  // Outside window (> 60s later) on node C -> no relay
+  tracker.recordBotTouch("brain/c.md", "e01", "E01", "write", t0);
+  assert.equal(tracker.recordCodexTouch("brain/c.md", "write", t0 + 120_000), null);
+});
+
+// 46. Wave 2: Conflict shield metadata for both Bot<->Codex and Bot<->Bot collisions
+test("46. Wave 2: getNodeConflicts extracts both Bot<->Codex and Bot<->Bot conflict shield metadata", async () => {
+  const { computePlanVsActual, getNodeConflicts } = await loadTsModule("src/interactiveBridge.ts");
+  const sessions = new Map([
+    [
+      "e01",
+      {
+        bot: { id: "e01", name: "E01", duty: "", color: "#0284c7" },
+        state: "writing",
+        direction: "write",
+        writeTargets: ["brain/shared.md"],
+        readTargets: [],
+        targetQueries: ["brain/shared.md"],
+        outputPath: "brain/shared.md",
+      },
+    ],
+    [
+      "e03",
+      {
+        bot: { id: "e03", name: "E03", duty: "", color: "#10b981" },
+        state: "writing",
+        direction: "write",
+        writeTargets: ["brain/shared.md"],
+        readTargets: [],
+        targetQueries: ["brain/shared.md"],
+        outputPath: "brain/shared.md",
+      },
+    ],
+  ]);
+  const codexSnap = {
+    visible: true,
+    brainPt: null,
+    state: "writing",
+    stateLabel: "writing",
+    detail: "",
+    alertReason: "",
+    hasAlert: false,
+    cwd: "",
+    contextLoadPct: 30,
+    isTest: false,
+    targets: [
+      { query: "brain/shared.md", nodeId: "brain/shared.md", mode: "write", dashed: false, label: "shared", protectedHit: false },
+    ],
+    history: [],
+    replaying: false,
+    replayPaused: false,
+    replayProgress: 0,
+  };
+  const diff = computePlanVsActual(sessions, codexSnap, (p) => p, "en");
+  const cols = getNodeConflicts(diff, "brain/shared.md");
+  // Expect 1 Bot<->Bot + 2 Bot<->Codex collisions (E01 x Codex, E03 x Codex)
+  assert.equal(cols.length, 3);
+  assert.ok(cols.some((c) => c.reason.includes("E01") && c.reason.includes("E03")));
+  assert.ok(cols.some((c) => c.reason.includes("E01") && c.reason.includes("Codex")));
+  assert.ok(cols.some((c) => c.reason.includes("E03") && c.reason.includes("Codex")));
+  assert.deepEqual(getNodeConflicts(diff, "brain/uncontested.md"), []);
+});
+
+// 47. Wave 2: Differentiated physical feedback classification (read / write / delete-or-error)
+test("47. Wave 2: classifyPhysicalFeedback cleanly separates read, write, and delete/error", async () => {
+  const { classifyPhysicalFeedback } = await loadTsModule("src/interactiveBridge.ts");
+  assert.equal(classifyPhysicalFeedback("read"), "read");
+  assert.equal(classifyPhysicalFeedback("thinking"), "read");
+  assert.equal(classifyPhysicalFeedback("write"), "write");
+  assert.equal(classifyPhysicalFeedback("writing"), "write");
+  assert.equal(classifyPhysicalFeedback("create"), "write");
+  assert.equal(classifyPhysicalFeedback("modify"), "write");
+  assert.equal(classifyPhysicalFeedback("delete"), "error");
+  assert.equal(classifyPhysicalFeedback("error"), "error");
+  assert.equal(classifyPhysicalFeedback("conflict"), "error");
+});
+
+// 48. Wave 2: Unified Bot + Codex chronological timeline merge & ordering
+test("48. Wave 2: mergeUnifiedTimeline orders Bot, Codex, Relay, and Conflict events chronologically", async () => {
+  const { mergeUnifiedTimeline } = await loadTsModule("src/interactiveBridge.ts");
+  const botRecords = [
+    {
+      id: "r1",
+      ts: 1000,
+      botId: "e01",
+      botName: "E01",
+      color: "#0284c7",
+      state: "writing",
+      notePath: "brain/a.md",
+      processLabel: "Bot write",
+      taskId: "t1",
+      event: { bot_id: "e01" },
+    },
+    {
+      id: "r2",
+      ts: 3000,
+      botId: "a03",
+      botName: "A03",
+      color: "#10b981",
+      state: "reading",
+      notePath: "brain/a.md",
+      processLabel: "Bot review",
+      taskId: "t1",
+      event: { bot_id: "a03" },
+    },
+  ];
+  const codexHistory = [
+    {
+      ts: 2000,
+      state: "writing",
+      label: "Codex patch",
+      alertReason: "",
+      protectedHit: false,
+      cwd: "",
+      contextLoad: 0.4,
+      isTest: false,
+      targets: [{ query: "brain/a.md", nodeId: "brain/a.md", mode: "write", dashed: false, label: "a", protectedHit: false }],
+    },
+    {
+      ts: 4000,
+      state: "error",
+      label: "Protected hit",
+      alertReason: "redline",
+      protectedHit: true,
+      cwd: "",
+      contextLoad: 0.5,
+      isTest: false,
+      targets: [{ query: "brain/p.md", nodeId: "brain/p.md", mode: "error", dashed: false, label: "p", protectedHit: true }],
+    },
+  ];
+  const relays = [
+    {
+      id: "relay-1",
+      nodeId: "brain/a.md",
+      direction: "bot-to-codex",
+      botId: "e01",
+      botName: "E01",
+      botAction: "write",
+      codexMode: "write",
+      createdAt: 2500,
+      sparkUntilMs: 5700,
+    },
+  ];
+  const merged = mergeUnifiedTimeline({ botRecords, codexHistory, relays, filterTaskId: "t1" });
+  assert.deepEqual(
+    merged.map((m) => [m.ts, m.source]),
+    [
+      [1000, "bot"],
+      [2000, "codex"],
+      [2500, "relay"],
+      [3000, "bot"],
+      [4000, "conflict"],
+    ]
+  );
+});
+
+// 49. Wave 2: 8-language 1:1 i18n completeness (zero Traditional Chinese, distinct across all 8 languages)
+test("49. Wave 2: all new Wave 2 i18n keys are localized across all 8 languages with zero Traditional Chinese", async () => {
+  const { getFeatureStrings } = await loadTsModule("src/i18n.ts");
+  const langs = ["zh", "en", "ja", "ko", "de", "fr", "es", "pt"];
+  const shields = new Set();
+  const relays = new Set();
+  for (const lang of langs) {
+    const f = getFeatureStrings(lang);
+    assert.ok(f.relayBadge.length > 0);
+    assert.ok(f.conflictShieldTitle.length > 0);
+    assert.ok(f.relayBotToCodex("E01").includes("E01"));
+    assert.ok(f.relayCodexToBot("A03").includes("A03"));
+    assert.ok(f.unifiedReplayNotice(5, 3, 2).includes("5"));
+    shields.add(f.conflictShieldTitle);
+    relays.add(f.relayBadge);
+  }
+  assert.equal(shields.size, 8);
+  assert.equal(relays.size, 8);
+  const zhJson = JSON.stringify(getFeatureStrings("zh"));
+  assert.ok(!/[體繁點設報圖線連結監護]/.test(zhJson), "zh Wave 2 strings must not contain Traditional Chinese");
+});

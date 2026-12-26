@@ -200,9 +200,25 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       })
     );
 
+    const syncActiveEditorNote = () => {
+      const activeFile = this.app.workspace.getActiveFile();
+      this.overlayManager.setActiveEditorNote(
+        activeFile && activeFile.extension === "md" ? activeFile.path : null
+      );
+    };
+
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
         this.overlayManager.syncLeaves();
+        syncActiveEditorNote();
+      })
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => {
+        this.overlayManager.setActiveEditorNote(
+          file instanceof TFile && file.extension === "md" ? file.path : null
+        );
       })
     );
 
@@ -231,6 +247,20 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
 
     this.registerEvent(this.app.vault.on("create", (file) => handleVaultChange(file, "create")));
     this.registerEvent(this.app.vault.on("modify", (file) => handleVaultChange(file, "modify")));
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        if (file instanceof TFile && file.extension === "md") {
+          this.overlayManager.handleVaultDelete(file.path);
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        if (file instanceof TFile && file.extension === "md") {
+          this.overlayManager.handleVaultRename(oldPath, file.path);
+        }
+      })
+    );
 
     this.app.workspace.onLayoutReady(() => {
       this.overlayManager.syncLeaves();

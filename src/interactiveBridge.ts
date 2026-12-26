@@ -18,6 +18,7 @@ export interface CrossEnginePulse {
   color: string;
   rgb: string;
   /** Map-fixed graph node IDs or world coordinates (pinned to Obsidian map, NEVER avatar dock screen coords) */
+  nodeId?: string;
   fromNodeId?: string;
   toNodeId?: string;
   fromWorld?: ScreenPoint;
@@ -42,6 +43,7 @@ export class CrossEnginePulseLayer {
   public getActiveEndpointNodeIds(): string[] {
     const out = new Set<string>();
     for (const p of this.pulses) {
+      if (p.nodeId) out.add(p.nodeId);
       if (p.fromNodeId) out.add(p.fromNodeId);
       if (p.toNodeId) out.add(p.toNodeId);
     }
@@ -54,7 +56,8 @@ export class CrossEnginePulseLayer {
     kind: CrossPulseKind,
     label: string,
     durationMs = 2600,
-    behavior?: BubbleBehavior
+    behavior?: BubbleBehavior,
+    nodeId?: string
   ): void {
     const palette =
       kind === "dispatch"
@@ -65,11 +68,12 @@ export class CrossEnginePulseLayer {
     // Avoid spamming identical pulse within 700ms
     const now = Date.now();
     const dup = this.pulses.find(
-      (p) => p.botId === botId && p.kind === kind && now - p.createdAt < 700
+      (p) => p.botId === botId && p.kind === kind && (p.nodeId || "") === (nodeId || "") && now - p.createdAt < 700
     );
     if (dup) {
       dup.createdAt = now;
       dup.label = label;
+      if (nodeId) dup.nodeId = nodeId;
       return;
     }
     this.pulses.push({
@@ -82,6 +86,7 @@ export class CrossEnginePulseLayer {
       durationMs,
       color: palette.color,
       rgb: palette.rgb,
+      nodeId,
     });
     if (this.pulses.length > 16) {
       this.pulses.splice(0, this.pulses.length - 16);
@@ -145,54 +150,25 @@ export class CrossEnginePulseLayer {
 
     // 1. Render Map-Fixed Blood Droplet Paths (pinned to Obsidian graph nodes/world coords — NEVER pupil <-> avatar dock lines!)
     if (this.pulses.length > 0 && coords.size > 0) {
-      const allNodeIds = Array.from(coords.keys());
       ctx.save();
       for (const p of this.pulses) {
-        // Lock map endpoints ONCE when the pulse first renders so it stays fixed on the map under pan/zoom/eyeball movement
+        // Lock real map endpoints ONCE when the pulse first renders; NEVER fabricate bystander nodes
         if (!p.pathLocked) {
-          const codexNode = (codexNodeIds || []).find((id) => coords.has(id)) || null;
-          const botNode = getBotTargetNodeId?.(p.botId) || null;
-          let nodeA: string | null = codexNode;
-          let nodeB: string | null = botNode && botNode !== nodeA && coords.has(botNode) ? botNode : null;
+          const explicitNode = p.nodeId && coords.has(p.nodeId) ? p.nodeId : null;
+          const codexNode =
+            (codexNodeIds || []).find((id) => coords.has(id) && id !== explicitNode) ||
+            (codexNodeIds || []).find((id) => coords.has(id)) ||
+            null;
+          const rawBotNode = getBotTargetNodeId?.(p.botId) || null;
+          const botNode = rawBotNode && coords.has(rawBotNode) ? rawBotNode : null;
 
-          // If Codex has no active node ID, pick nearest map node to brainPt (or first visible node)
-          if (!nodeA && brainPt) {
-            let bestId: string | null = null;
-            let bestD = Infinity;
-            for (const id of allNodeIds) {
-              const pt = coords.get(id)!;
-              const d = Math.hypot(pt.x - brainPt.x, pt.y - brainPt.y);
-              if (d < bestD) {
-                bestD = d;
-                bestId = id;
-              }
-            }
-            nodeA = bestId;
-          }
-          if (!nodeA && allNodeIds.length > 0) nodeA = allNodeIds[0];
-
-          // Pick a distinct second map node at comfortable map distance, cycling top candidates so rapid pulses don't stack
-          if (!nodeB && nodeA && allNodeIds.length > 1) {
-            const ptA = coords.get(nodeA)!;
-            const activePairs = new Set<string>();
-            for (const op of this.pulses) {
-              if (op.pathLocked && op.fromNodeId && op.toNodeId) {
-                activePairs.add(`${op.fromNodeId}::${op.toNodeId}`);
-                activePairs.add(`${op.toNodeId}::${op.fromNodeId}`);
-              }
-            }
-            const ranked: Array<{ id: string; score: number }> = [];
-            for (const id of allNodeIds) {
-              if (id === nodeA) continue;
-              const pt = coords.get(id)!;
-              const d = Math.hypot(pt.x - ptA.x, pt.y - ptA.y);
-              const usedPenalty = activePairs.has(`${nodeA}::${id}`) ? 900 : 0;
-              ranked.push({ id, score: Math.abs(d - 220 * mapScale) + usedPenalty });
-            }
-            ranked.sort((a, b) => a.score - b.score);
-            const topCount = Math.min(5, ranked.length);
-            nodeB = ranked[this.fallbackPairIdx % topCount]?.id || ranked[0]?.id || null;
-            this.fallbackPairIdx = (this.fallbackPairIdx + 1) % 1024;
+          let nodeA: string | null = explicitNode || codexNode;
+          let nodeB: string | null = null;
+          if (explicitNode) {
+            nodeB = (botNode && botNode !== explicitNode ? botNode : null) ||
+              (codexNode && codexNode !== explicitNode ? codexNode : null);
+          } else {
+            nodeB = botNode && botNode !== nodeA ? botNode : null;
           }
 
           if (nodeA && nodeB) {
@@ -204,15 +180,22 @@ export class CrossEnginePulseLayer {
             if (sFrom && screenToWorld) p.fromWorld = screenToWorld(sFrom) || undefined;
             if (sTo && screenToWorld) p.toWorld = screenToWorld(sTo) || undefined;
             p.pathLocked = true;
+          } else if (explicitNode) {
+            // Single real node (e.g. direct drag-drop dispatch or summon confirmation): anchor on explicitNode
+            p.toNodeId = explicitNode;
+            const sTo = coords.get(explicitNode);
+            if (sTo && screenToWorld) p.toWorld = screenToWorld(sTo) || undefined;
+            p.pathLocked = true;
           }
         }
 
-        const from =
-          (p.fromNodeId ? coords.get(p.fromNodeId) : undefined) ||
-          (p.fromWorld && worldToScreen ? worldToScreen(p.fromWorld) : null);
         const to =
           (p.toNodeId ? coords.get(p.toNodeId) : undefined) ||
           (p.toWorld && worldToScreen ? worldToScreen(p.toWorld) : null);
+        const from =
+          (p.fromNodeId ? coords.get(p.fromNodeId) : undefined) ||
+          (p.fromWorld && worldToScreen ? worldToScreen(p.fromWorld) : null) ||
+          (p.nodeId && to ? (p.botId === "codex" ? brainPt : opts.getBotAnchorPoint(p.botId)) : null);
         if (!from || !to) continue;
 
         const t = Math.max(0, Math.min(1, (nowMs - p.createdAt) / p.durationMs));
@@ -489,20 +472,32 @@ export class CrossEnginePulseLayer {
       for (const col of collisions) {
         const pt = coords.get(col.nodeId);
         if (!pt) continue;
-        const r1 = 15 + pulse * 6;
+        // Compact zero-wide-halo conflict shield: tight pulsing crimson ring + inner amber guard + opposing brackets
+        const r1 = 12.5 + pulse * 3.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(220, 38, 38, ${(0.55 + pulse * 0.4).toFixed(2)})`;
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([5, 4]);
-        ctx.lineDashOffset = -(perfNow * 0.04);
+        ctx.strokeStyle = `rgba(220, 38, 38, ${(0.62 + pulse * 0.34).toFixed(2)})`;
+        ctx.lineWidth = 2.1;
+        ctx.setLineDash([4, 3]);
+        ctx.lineDashOffset = -(perfNow * 0.045);
         ctx.stroke();
         ctx.setLineDash([]);
 
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(245, 158, 11, 0.92)";
+        ctx.arc(pt.x, pt.y, 9.2, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.94)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Crisp left/right shield brackets
+        const br = r1 + 2.5;
+        ctx.strokeStyle = "rgba(220, 38, 38, 0.95)";
         ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, br, -Math.PI * 0.28, Math.PI * 0.28);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, br, Math.PI * 0.72, Math.PI * 1.28);
         ctx.stroke();
 
         // Compact collision badge above node
@@ -538,7 +533,8 @@ export function computePlanVsActual(
 ): PlanActualDiff {
   const rt = getRuntimeStrings(language);
   const plannedSet = new Set<string>();
-  const botWriteOwners = new Map<string, { botId: string; botName: string }>();
+  // Track ALL bots concurrently writing each node (Map<nodePath, Map<botId, { botId, botName }>>)
+  const botWriteOwners = new Map<string, Map<string, { botId: string; botName: string }>>();
 
   for (const s of sessions.values()) {
     const targets = [
@@ -551,7 +547,12 @@ export function computePlanVsActual(
       if (!p) continue;
       plannedSet.add(p);
       if (s.direction === "write" || s.state === "writing" || s.state === "coding") {
-        botWriteOwners.set(p, { botId: s.bot.id, botName: s.bot.name || s.bot.id });
+        let owners = botWriteOwners.get(p);
+        if (!owners) {
+          owners = new Map();
+          botWriteOwners.set(p, owners);
+        }
+        owners.set(s.bot.id, { botId: s.bot.id, botName: s.bot.name || s.bot.id });
       }
     }
   }
@@ -560,12 +561,24 @@ export function computePlanVsActual(
   const protectedHits: string[] = [];
   const collisions: PlanActualDiff["collisions"] = [];
 
+  // Bot <-> Bot concurrent write collisions (2+ Grok Bots writing the same node simultaneously)
+  for (const [p, owners] of botWriteOwners.entries()) {
+    if (owners.size >= 2) {
+      const list = Array.from(owners.values());
+      const first = list[0];
+      const others = list.slice(1).map((o) => o.botName).join(", ");
+      collisions.push({
+        nodeId: p,
+        botId: list.map((o) => o.botId).join("+"),
+        botName: list.map((o) => o.botName).join(" × "),
+        reason: rt.botCollisionReason(first.botName, others),
+      });
+    }
+  }
+
   if (codexSnap) {
-    const allCodexTargets = [
-      ...codexSnap.targets,
-      ...codexSnap.history.flatMap((h) => h.targets),
-    ];
-    for (const t of allCodexTargets) {
+    // Current-round targets ONLY (do NOT mix stale codexSnap.history into actualSet)
+    for (const t of codexSnap.targets) {
       const p = resolveVaultPath(t.nodeId || t.query);
       if (!p) continue;
       if (t.mode === "write" || t.mode === "error") {
@@ -582,18 +595,21 @@ export function computePlanVsActual(
       }
     }
 
-    // Live write collision: Bot currently writing AND Codex currently writing same node
+    // Live write collision: Bot(s) currently writing AND Codex currently writing same node
     for (const t of codexSnap.targets) {
       if (t.mode !== "write") continue;
       const p = resolveVaultPath(t.nodeId || t.query);
-      const botOwner = botWriteOwners.get(p);
-      if (botOwner && !collisions.some((c) => c.nodeId === p && c.botId === botOwner.botId)) {
-        collisions.push({
-          nodeId: p,
-          botId: botOwner.botId,
-          botName: botOwner.botName,
-          reason: rt.collisionReason(botOwner.botName),
-        });
+      const owners = botWriteOwners.get(p);
+      if (!owners) continue;
+      for (const botOwner of owners.values()) {
+        if (!collisions.some((c) => c.nodeId === p && c.botId === botOwner.botId)) {
+          collisions.push({
+            nodeId: p,
+            botId: botOwner.botId,
+            botName: botOwner.botName,
+            reason: rt.collisionReason(botOwner.botName),
+          });
+        }
       }
     }
   }
@@ -632,6 +648,14 @@ export function formatReportLink(filePath: string, dupBasenames: Set<string>): s
   return `[[${base}]]`;
 }
 
+export function appendCappedJsonl(prev: string, line: string, maxLines = 200): string {
+  const existing = prev ? prev.split(/\r?\n/).filter((l) => l.trim().length > 0) : [];
+  const next = line.trim();
+  if (next) existing.push(next);
+  const capped = existing.length > maxLines ? existing.slice(existing.length - maxLines) : existing;
+  return capped.join("\n") + (capped.length > 0 ? "\n" : "");
+}
+
 export async function dispatchNodesToBot(
   app: App,
   bot: AgentProfile,
@@ -667,12 +691,8 @@ export async function dispatchNodesToBot(
       }) + "\n";
     const adapter = app.vault.adapter;
     const exists = await adapter.exists(queuePath);
-    if (exists) {
-      const prev = await adapter.read(queuePath);
-      await adapter.write(queuePath, prev + line);
-    } else {
-      await adapter.write(queuePath, line);
-    }
+    const prev = exists ? await adapter.read(queuePath) : "";
+    await adapter.write(queuePath, appendCappedJsonl(prev, line, 200));
   } catch {
     // best-effort local queue
   }
@@ -858,4 +878,384 @@ export async function saveRoundBattleReportToVault(
     new Notice(rt.reportFailedNotice(String(err)), 4500);
     return null;
   }
+}
+
+// ============================================================
+// Wave 2: Tri-party Relay Collaboration, Physical Feedback & Unified Timeline
+// ============================================================
+
+export type RelayDirection = "bot-to-codex" | "codex-to-bot";
+
+export interface TriPartyRelayEvent {
+  id: string;
+  nodeId: string;
+  direction: RelayDirection;
+  botId: string;
+  botName: string;
+  botAction: string;
+  codexMode: string;
+  createdAt: number;
+  sparkUntilMs: number;
+}
+
+export class TriPartyRelayTracker {
+  private lastBotTouch = new Map<string, { botId: string; botName: string; action: string; ts: number }>();
+  private lastCodexTouch = new Map<string, { mode: string; ts: number }>();
+  private relays: TriPartyRelayEvent[] = [];
+  private seq = 0;
+  private readonly windowMs: number;
+
+  constructor(windowMs = 120_000) {
+    this.windowMs = windowMs;
+  }
+
+  public recordBotTouch(
+    nodeId: string,
+    botId: string,
+    botName: string,
+    action: string,
+    nowMs = Date.now()
+  ): TriPartyRelayEvent | null {
+    const clean = normalizePathSlash(nodeId);
+    if (!clean || !botId || botId === "local-edit") return null;
+    this.lastBotTouch.set(clean, { botId, botName: botName || botId, action, ts: nowMs });
+    const prevCodex = this.lastCodexTouch.get(clean);
+    if (prevCodex && nowMs - prevCodex.ts <= this.windowMs) {
+      return this.emitRelay(clean, "codex-to-bot", botId, botName || botId, action, prevCodex.mode, nowMs);
+    }
+    return null;
+  }
+
+  public recordCodexTouch(
+    nodeId: string,
+    mode: string,
+    nowMs = Date.now()
+  ): TriPartyRelayEvent | null {
+    const clean = normalizePathSlash(nodeId);
+    if (!clean) return null;
+    this.lastCodexTouch.set(clean, { mode, ts: nowMs });
+    const prevBot = this.lastBotTouch.get(clean);
+    if (prevBot && nowMs - prevBot.ts <= this.windowMs) {
+      return this.emitRelay(clean, "bot-to-codex", prevBot.botId, prevBot.botName, prevBot.action, mode, nowMs);
+    }
+    return null;
+  }
+
+  private emitRelay(
+    nodeId: string,
+    direction: RelayDirection,
+    botId: string,
+    botName: string,
+    botAction: string,
+    codexMode: string,
+    nowMs: number
+  ): TriPartyRelayEvent | null {
+    const dup = this.relays.find(
+      (r) => r.nodeId === nodeId && r.direction === direction && r.botId === botId && nowMs - r.createdAt < 2500
+    );
+    if (dup) {
+      dup.createdAt = nowMs;
+      dup.sparkUntilMs = nowMs + 3200;
+      return dup;
+    }
+    const ev: TriPartyRelayEvent = {
+      id: `relay-${++this.seq}`,
+      nodeId,
+      direction,
+      botId,
+      botName,
+      botAction,
+      codexMode,
+      createdAt: nowMs,
+      sparkUntilMs: nowMs + 3200,
+    };
+    this.relays.unshift(ev);
+    if (this.relays.length > 60) this.relays.length = 60;
+    return ev;
+  }
+
+  public getRecentRelaysForNode(nodeId: string, nowMs = Date.now(), maxAgeMs = 300_000): TriPartyRelayEvent[] {
+    const clean = normalizePathSlash(nodeId).toLowerCase();
+    return this.relays.filter(
+      (r) => r.nodeId.toLowerCase() === clean && nowMs - r.createdAt <= maxAgeMs
+    );
+  }
+
+  public getAllRelays(): TriPartyRelayEvent[] {
+    return this.relays.slice();
+  }
+
+  public handleNoteDeleted(rawPath: string): void {
+    const clean = normalizePathSlash(rawPath);
+    const lower = clean.toLowerCase();
+    this.lastBotTouch.delete(clean);
+    this.lastCodexTouch.delete(clean);
+    this.relays = this.relays.filter((r) => r.nodeId.toLowerCase() !== lower);
+  }
+
+  public handleNoteRenamed(oldPath: string, newPath: string): void {
+    const oldClean = normalizePathSlash(oldPath);
+    const newClean = normalizePathSlash(newPath);
+    if (!oldClean || !newClean || oldClean === newClean) return;
+    const b = this.lastBotTouch.get(oldClean);
+    if (b) {
+      this.lastBotTouch.set(newClean, b);
+      this.lastBotTouch.delete(oldClean);
+    }
+    const c = this.lastCodexTouch.get(oldClean);
+    if (c) {
+      this.lastCodexTouch.set(newClean, c);
+      this.lastCodexTouch.delete(oldClean);
+    }
+    const oldLower = oldClean.toLowerCase();
+    for (const r of this.relays) {
+      if (r.nodeId.toLowerCase() === oldLower) r.nodeId = newClean;
+    }
+  }
+
+  public renderSparks(
+    ctx: CanvasRenderingContext2D,
+    coords: Map<string, ScreenPoint>,
+    perfNow: number,
+    nowMs: number,
+    isDarkTheme: boolean
+  ): boolean {
+    let drew = false;
+    ctx.save();
+    for (const r of this.relays) {
+      if (nowMs >= r.sparkUntilMs) continue;
+      const pt = coords.get(r.nodeId);
+      if (!pt) continue;
+      const duration = Math.max(1, r.sparkUntilMs - r.createdAt);
+      const t = Math.max(0, Math.min(1, (nowMs - r.createdAt) / duration));
+      const fade = 1 - t * t;
+      const spin = perfNow * 0.0065;
+      const rOuter = 11 + t * 6.5;
+      const rInner = 8.5 + Math.sin(t * Math.PI) * 2.5;
+
+      // Dual-tone compact relay ring (emerald Bot + cyan Codex, zero blurry halo)
+      ctx.globalAlpha = 0.88 * fade;
+      ctx.strokeStyle = isDarkTheme ? "#34d399" : "#059669";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, rOuter, spin, spin + Math.PI * 0.85);
+      ctx.stroke();
+
+      ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, rOuter, spin + Math.PI, spin + Math.PI * 1.85);
+      ctx.stroke();
+
+      // 4 crisp relay spark ticks
+      ctx.lineWidth = 1.6;
+      for (let k = 0; k < 4; k++) {
+        const ang = spin * 1.4 + (k * Math.PI) / 2;
+        const x1 = pt.x + Math.cos(ang) * rInner;
+        const y1 = pt.y + Math.sin(ang) * rInner;
+        const x2 = pt.x + Math.cos(ang) * (rOuter + 3.2);
+        const y2 = pt.y + Math.sin(ang) * (rOuter + 3.2);
+        ctx.strokeStyle = k % 2 === 0 ? (isDarkTheme ? "#6ee7b7" : "#059669") : (isDarkTheme ? "#7dd3fc" : "#0284c7");
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      drew = true;
+    }
+    ctx.restore();
+    return drew;
+  }
+}
+
+export type PhysicalFeedbackKind = "read" | "write" | "error";
+
+export function classifyPhysicalFeedback(action: string): PhysicalFeedbackKind {
+  const a = (action || "").toLowerCase().trim();
+  if (a === "delete" || a === "deleted" || a === "error" || a === "alert" || a === "conflict") {
+    return "error";
+  }
+  if (
+    a === "write" ||
+    a === "writing" ||
+    a === "create" ||
+    a === "created" ||
+    a === "modify" ||
+    a === "coding" ||
+    a === "patch"
+  ) {
+    return "write";
+  }
+  return "read";
+}
+
+interface NodeFeedbackImpulse {
+  nodeId: string;
+  kind: PhysicalFeedbackKind;
+  createdAt: number;
+  durationMs: number;
+}
+
+export class NodePhysicalFeedbackLayer {
+  private impulses: NodeFeedbackImpulse[] = [];
+
+  public trigger(nodeId: string, actionOrKind: string, nowMs = Date.now()): PhysicalFeedbackKind {
+    const clean = normalizePathSlash(nodeId);
+    const kind = classifyPhysicalFeedback(actionOrKind);
+    if (!clean) return kind;
+    const durationMs = kind === "error" ? 1350 : kind === "write" ? 1150 : 900;
+    // Deduplicate rapid same-node same-kind triggers within 180ms
+    const dup = this.impulses.find(
+      (i) => i.nodeId === clean && i.kind === kind && nowMs - i.createdAt < 180
+    );
+    if (dup) {
+      dup.createdAt = nowMs;
+      return kind;
+    }
+    this.impulses.push({ nodeId: clean, kind, createdAt: nowMs, durationMs });
+    if (this.impulses.length > 48) {
+      this.impulses.splice(0, this.impulses.length - 48);
+    }
+    return kind;
+  }
+
+  public clear(): void {
+    this.impulses = [];
+  }
+
+  public render(
+    ctx: CanvasRenderingContext2D,
+    coords: Map<string, ScreenPoint>,
+    perfNow: number,
+    nowMs: number,
+    isDarkTheme: boolean
+  ): boolean {
+    if (this.impulses.length === 0) return false;
+    this.impulses = this.impulses.filter((i) => nowMs - i.createdAt < i.durationMs);
+    if (this.impulses.length === 0) return false;
+
+    let drew = false;
+    ctx.save();
+    for (const imp of this.impulses) {
+      const pt = coords.get(imp.nodeId);
+      if (!pt) continue;
+      const t = Math.max(0, Math.min(1, (nowMs - imp.createdAt) / imp.durationMs));
+      const fade = 1 - t;
+
+      if (imp.kind === "read") {
+        // Gentle subtle read pulse: thin rotating dashed cyan current ring
+        const r = 9.0 + Math.sin(t * Math.PI) * 3.0;
+        ctx.globalAlpha = 0.58 * fade;
+        ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        ctx.lineDashOffset = -(perfNow * 0.035);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drew = true;
+      } else if (imp.kind === "write") {
+        // Crisp damped micro-bounce + snappy emerald landing ring
+        const bounce = Math.sin(t * Math.PI * 2.5) * Math.exp(-t * 3.2);
+        const r = 9.5 + Math.abs(bounce) * 5.5 + t * 3.5;
+        ctx.globalAlpha = 0.85 * fade;
+        ctx.strokeStyle = isDarkTheme ? "#34d399" : "#059669";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Snappy inner landing dot ring
+        ctx.globalAlpha = 0.65 * Math.max(0, 1 - t * 1.6);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 6.5 + t * 2.0, 0, Math.PI * 2);
+        ctx.stroke();
+        drew = true;
+      } else {
+        // Delete / Error: brief high-contrast crimson flash + 4 compact alert ticks
+        const flash = 0.5 + 0.5 * Math.cos(t * Math.PI * 4);
+        const r = 10.5 + t * 4.5;
+        ctx.globalAlpha = (0.45 + 0.5 * flash) * fade;
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let k = 0; k < 4; k++) {
+          const ang = (k * Math.PI) / 2 + Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(pt.x + Math.cos(ang) * (r - 2), pt.y + Math.sin(ang) * (r - 2));
+          ctx.lineTo(pt.x + Math.cos(ang) * (r + 3.5), pt.y + Math.sin(ang) * (r + 3.5));
+          ctx.stroke();
+        }
+        drew = true;
+      }
+    }
+    ctx.restore();
+    return drew;
+  }
+}
+
+export function getNodeConflicts(
+  diff: PlanActualDiff | null,
+  nodeId: string
+): PlanActualDiff["collisions"] {
+  if (!diff || !nodeId) return [];
+  const clean = normalizePathSlash(nodeId).toLowerCase();
+  return diff.collisions.filter((c) => normalizePathSlash(c.nodeId).toLowerCase() === clean);
+}
+
+export interface UnifiedTimelineEntry {
+  ts: number;
+  source: "bot" | "codex" | "relay" | "conflict";
+  label: string;
+  nodeIds: string[];
+  botId?: string;
+  botRecord?: ActivityRecord;
+  codexEntry?: CodexHistoryEntry;
+  relayEvent?: TriPartyRelayEvent;
+}
+
+export function mergeUnifiedTimeline(opts: {
+  botRecords: ReadonlyArray<ActivityRecord>;
+  codexHistory: ReadonlyArray<CodexHistoryEntry>;
+  relays?: ReadonlyArray<TriPartyRelayEvent>;
+  filterTaskId?: string;
+  maxItems?: number;
+}): UnifiedTimelineEntry[] {
+  const out: UnifiedTimelineEntry[] = [];
+  for (const r of opts.botRecords) {
+    if (opts.filterTaskId && r.taskId !== opts.filterTaskId) continue;
+    out.push({
+      ts: r.ts,
+      source: "bot",
+      label: r.notePath || r.botName,
+      nodeIds: r.notePath ? [normalizePathSlash(r.notePath)] : [],
+      botId: r.botId,
+      botRecord: r,
+    });
+  }
+  for (const c of opts.codexHistory) {
+    const ids = (c.targets || []).map((t) => normalizePathSlash(t.nodeId || t.query)).filter(Boolean);
+    out.push({
+      ts: c.ts,
+      source: c.protectedHit || c.state === "error" ? "conflict" : "codex",
+      label: c.label || c.state,
+      nodeIds: ids,
+      codexEntry: c,
+    });
+  }
+  for (const rel of opts.relays || []) {
+    out.push({
+      ts: rel.createdAt,
+      source: "relay",
+      label: `${rel.botName} ↔ Codex`,
+      nodeIds: [normalizePathSlash(rel.nodeId)],
+      botId: rel.botId,
+      relayEvent: rel,
+    });
+  }
+  out.sort((a, b) => a.ts - b.ts);
+  const limit = opts.maxItems ?? 120;
+  return out.length > limit ? out.slice(out.length - limit) : out;
 }

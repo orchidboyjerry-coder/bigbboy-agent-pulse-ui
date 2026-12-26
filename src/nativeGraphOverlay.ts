@@ -1,5 +1,5 @@
 import { stepElasticCameraFollow } from "./jellyfishPhysics";
-import { App, Notice, TFile, WorkspaceLeaf } from "obsidian";
+import { App, Menu, Notice, TFile, WorkspaceLeaf } from "obsidian";
 import { getExtStrings, getFeatureStrings, getRuntimeStrings, getStrings, SUPPORTED_LANGS, type LangCode } from "./i18n";
 import { computeAdaptiveDriftStride } from "./jellyfishPhysics";
 import { BeamRenderer } from "./beamRenderer";
@@ -20,9 +20,15 @@ import {
 import {
   CrossEnginePulseLayer,
   CrossPulseKind,
+  NodePhysicalFeedbackLayer,
+  PlanActualDiff,
+  TriPartyRelayEvent,
+  TriPartyRelayTracker,
   buildRoundBattleReportMarkdown,
   computePlanVsActual,
   dispatchNodesToBot,
+  getNodeConflicts,
+  mergeUnifiedTimeline,
   saveRoundBattleReportToVault,
 } from "./interactiveBridge";
 import { DockPanel, HealthInfo } from "./dockPanel";
@@ -105,9 +111,13 @@ class GraphLeafOverlay {
   private hostClickHandler: (e: MouseEvent) => void;
   private hostMoveHandler: (e: MouseEvent) => void;
   private hostLeaveHandler: () => void;
+  private hostDblClickHandler: (e: MouseEvent) => void;
+  private hostContextMenuHandler: (e: MouseEvent) => void;
   private hoverCardEl: HTMLDivElement;
   private hoverTimer: number | null = null;
+  private hoverLeaveTimer: number | null = null;
   private hoverNodeId: string | null = null;
+  private summonHighlight: { nodeId: string; neighbors: string[]; untilMs: number } | null = null;
   private lastCoords: Map<string, ScreenPoint> = new Map();
   private harvestLabelFade: Map<string, { lastActiveMs: number; color: string; isPrimary?: boolean }> = new Map();
   private frameCanvasMetrics: { offsetX: number; offsetY: number; bufferRatio: number; invRatio: number } | null = null;
@@ -145,6 +155,7 @@ class GraphLeafOverlay {
 
   // Interactive 5-feature bridge state (zero permanent heavy panels!)
   private crossPulse = new CrossEnginePulseLayer();
+  private lastPlanDiff: PlanActualDiff | null = null;
   private jellyPopEl: HTMLDivElement;
   private jellyPopTab: "live" | "reconcile" = "live";
   private botLedgerEl: HTMLDivElement;
@@ -165,6 +176,7 @@ class GraphLeafOverlay {
   private codexReplayLabelEl: HTMLSpanElement;
   private dragNodeId: string | null = null;
   private dragDropBotId: string | null = null;
+  private dragDropEyeball = false;
   private dragCursorPt: ScreenPoint | null = null;
   private eyeballFollowLocked = false;
   private eyeballFollowVelX = 0;
@@ -277,13 +289,24 @@ class GraphLeafOverlay {
       this.wakeLoop();
     });
 
+    this.hoverCardEl.addEventListener("mouseenter", () => {
+      this.cancelHoverLeaveTimer();
+    });
+    this.hoverCardEl.addEventListener("mouseleave", () => {
+      this.scheduleHideHoverCard(140);
+    });
+
     this.hostClickHandler = (e: MouseEvent) => this.handleHostClick(e);
+    this.hostDblClickHandler = (e: MouseEvent) => this.handleHostDblClick(e);
+    this.hostContextMenuHandler = (e: MouseEvent) => this.handleHostContextMenu(e);
     this.hostMoveHandler = (e: MouseEvent) => this.handleHostMouseMove(e);
-    this.hostLeaveHandler = () => this.hideHoverCard();
+    this.hostLeaveHandler = () => this.scheduleHideHoverCard(140);
     this.hostPointerDownHandler = (e: PointerEvent) => this.handleHostPointerDown(e);
     this.hostPointerMoveHandler = (e: PointerEvent) => this.handleHostPointerMove(e);
     this.hostPointerUpHandler = (e: PointerEvent) => this.handleHostPointerUp(e);
     this.hostEl.addEventListener("click", this.hostClickHandler);
+    this.hostEl.addEventListener("dblclick", this.hostDblClickHandler);
+    this.hostEl.addEventListener("contextmenu", this.hostContextMenuHandler);
     this.hostEl.addEventListener("mousemove", this.hostMoveHandler);
     this.hostEl.addEventListener("mouseleave", this.hostLeaveHandler);
     this.hostEl.addEventListener("pointerdown", this.hostPointerDownHandler, true);
@@ -333,9 +356,227 @@ class GraphLeafOverlay {
     this.hideInteractivePopovers();
   }
 
+  public setActiveEditorNode(nodePath: string | null): void {
+    this.codexJellyfish.setActiveEditorNode(nodePath);
+    this.wakeLoop();
+  }
+
+  private getScaledNodeHitRadius(): number {
+    const graphScale = this.readGraphScale();
+    return Math.max(10, Math.min(26, 18 * Math.sqrt(Math.max(0.25, graphScale))));
+  }
+
+  private findNearestNodeAt(x: number, y: number, maxRadius?: number): string | null {
+    const coords = this.lastCoords.size > 0 ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
+    let bestId: string | null = null;
+    let bestDist = maxRadius ?? this.getScaledNodeHitRadius();
+    for (const [nodeId, pt] of coords.entries()) {
+      const d = Math.hypot(pt.x - x, pt.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = nodeId;
+      }
+    }
+    return bestId;
+  }
+
+  private summonEyeballToNode(nodeId: string): void {
+    const resolved = this.manager.resolveVaultPath(nodeId);
+    const label = resolved.split("/").pop()?.replace(/\.md$/i, "") || resolved;
+    const F = getFeatureStrings(this.getLang());
+    const neighbors = this.manager.getOneHopNeighbors(resolved);
+    this.codexJellyfish.summonToNode(resolved, label, F.summonEyeballDetail(label));
+    this.summonHighlight = {
+      nodeId: resolved,
+      neighbors,
+      untilMs: Date.now() + 5500,
+    };
+    this.crossPulse.push("codex", "dispatch", F.pulseSummonEyeball(label), 3000, "send", resolved);
+    new Notice(F.summonEyeballNotice(label, neighbors.length), 3600);
+    this.wakeLoop();
+  }
+
+  private fitEyeballAndTargets(): void {
+    try {
+      const view = this.leaf.view as { renderer?: NativeGraphRendererLike } | null;
+      const renderer = view?.renderer;
+      if (!renderer || typeof renderer.panX !== "number" || typeof renderer.panY !== "number") return;
+      const nativeCanvas = this.hostEl.querySelector<HTMLCanvasElement>("canvas:not(.t1p-overlay-canvas)");
+      if (!nativeCanvas || nativeCanvas.clientWidth <= 0) return;
+      const pts: ScreenPoint[] = [];
+      const brainPt = this.codexJellyfish.getBrainScreenPoint();
+      if (brainPt) pts.push(brainPt);
+      for (const id of this.codexJellyfish.getActiveNodeIds()) {
+        const pt = this.lastCoords.get(id);
+        if (pt) pts.push(pt);
+      }
+      if (pts.length === 0) {
+        this.fitGraphToViewport(true);
+        return;
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const hostW = this.hostEl.clientWidth || 900;
+      const hostH = this.hostEl.clientHeight || 600;
+      const dockSide = this.manager.getSettings().dockSide || "right";
+      const dockMode = this.dock.getDockMode();
+      const reserve = dockMode === "collapsed" ? 0 : dockMode === "mini" ? 64 : 264;
+      const targetCx = dockSide === "left" ? (hostW + reserve) * 0.5 : (hostW - reserve) * 0.5;
+      const targetCy = hostH * 0.5;
+      const curCx = (minX + maxX) * 0.5;
+      const curCy = (minY + maxY) * 0.5;
+      const bufferRatio = nativeCanvas.width / nativeCanvas.clientWidth;
+      const dx = targetCx - curCx;
+      const dy = targetCy - curCy;
+      renderer.panX += dx * bufferRatio;
+      renderer.panY += dy * bufferRatio;
+      renderer.changed?.();
+      this.codexJellyfish.nudgeScreenOffset(dx, dy);
+      this.wakeLoop();
+    } catch {
+      // safe no-op
+    }
+  }
+
+  private openDispatchBotPickerMenu(nodeId: string, evt: MouseEvent): void {
+    const agents = this.manager.getAgents();
+    if (agents.length === 0) return;
+    if (agents.length === 1) {
+      const bot = agents[0];
+      void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
+      this.crossPulse.push(bot.id, "dispatch", getFeatureStrings(this.getLang()).pulseDispatch(bot.name), 3000, "send", nodeId);
+      this.wakeLoop();
+      return;
+    }
+    const menu = new Menu();
+    for (const bot of agents) {
+      menu.addItem((item) => {
+        item.setTitle(bot.name || bot.id).setIcon("send").onClick(() => {
+          void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
+          this.crossPulse.push(bot.id, "dispatch", getFeatureStrings(this.getLang()).pulseDispatch(bot.name), 3000, "send", nodeId);
+          this.wakeLoop();
+        });
+      });
+    }
+    menu.showAtMouseEvent(evt);
+  }
+
+  private handleHostDblClick(e: MouseEvent): void {
+    if (this.destroyed) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest(".t1p-dock, .t1p-popover, .t1p-orb-wrap, .t1p-hover-card, .t1p-codex-replay-bar")) {
+      return;
+    }
+    const rect = this.hostEl.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (this.codexJellyfish.hitTest(x, y)) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideHoverCard();
+      this.showJellyfishInspectPopover(x, y);
+    }
+  }
+
+  private handleHostContextMenu(e: MouseEvent): void {
+    if (this.destroyed) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest(".t1p-dock, .t1p-popover, .t1p-orb-wrap, .t1p-hover-card, .t1p-codex-replay-bar")) {
+      return;
+    }
+    const rect = this.hostEl.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const F = getFeatureStrings(this.getLang());
+
+    if (this.codexJellyfish.hitTest(x, y)) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideHoverCard();
+      const menu = new Menu();
+      menu.addItem((item) => {
+        item.setTitle(F.menuEyeballInspect).setIcon("eye").onClick(() => {
+          this.showJellyfishInspectPopover(x, y);
+        });
+      });
+      menu.addItem((item) => {
+        item.setTitle(F.menuEyeballReplay).setIcon("history").onClick(() => {
+          this.codexJellyfish.startReplay();
+          this.syncCodexReplayBar();
+          this.wakeLoop();
+        });
+      });
+      menu.addItem((item) => {
+        item.setTitle(F.menuEyeballBestFit).setIcon("maximize").onClick(() => {
+          this.fitEyeballAndTargets();
+        });
+      });
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle(this.eyeballFollowLocked ? F.menuEyeballFollowOff : F.menuEyeballFollowOn)
+          .setIcon(this.eyeballFollowLocked ? "unlock" : "lock")
+          .onClick(() => {
+            this.eyeballFollowLocked = !this.eyeballFollowLocked;
+            this.eyeballFollowVelX = 0;
+            this.eyeballFollowVelY = 0;
+            this.eyeballFollowLastPerf = performance.now();
+            this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked);
+            this.wakeLoop();
+          });
+      });
+      menu.showAtMouseEvent(e);
+      return;
+    }
+
+    const hitNodeId = this.findNearestNodeAt(x, y);
+    if (hitNodeId) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hideHoverCard();
+      const menu = new Menu();
+      const agents = this.manager.getAgents();
+      if (agents.length > 0) {
+        for (const bot of agents.slice(0, 6)) {
+          menu.addItem((item) => {
+            item.setTitle(`${F.menuNodeDispatch}: ${bot.name || bot.id}`).setIcon("send").onClick(() => {
+              void dispatchNodesToBot(this.manager.getApp(), bot, [hitNodeId], undefined, this.getLang());
+              this.crossPulse.push(bot.id, "dispatch", F.pulseDispatch(bot.name), 3000, "send", hitNodeId);
+              this.wakeLoop();
+            });
+          });
+        }
+        menu.addSeparator();
+      }
+      menu.addItem((item) => {
+        item.setTitle(F.menuNodeSummonEyeball).setIcon("eye").onClick(() => {
+          this.summonEyeballToNode(hitNodeId);
+        });
+      });
+      menu.addItem((item) => {
+        item.setTitle(F.menuNodeTrace).setIcon("clock").onClick(() => {
+          const entries = this.manager.getNodeTouchHistory(hitNodeId);
+          const total = this.manager.getNodeTotalTouchCount(hitNodeId);
+          this.dock.showNodeTracePopover(hitNodeId, total, entries, x, y);
+        });
+      });
+      menu.addItem((item) => {
+        item.setTitle(F.menuNodeOpen).setIcon("file-text").onClick(() => {
+          this.manager.openNoteByPath(hitNodeId);
+        });
+      });
+      menu.showAtMouseEvent(e);
+    }
+  }
+
   private handleHostClick(e: MouseEvent): void {
     const target = e.target as HTMLElement | null;
-    if (target && (target.closest(".t1p-dock") || target.closest(".t1p-popover") || target.closest(".t1p-bottom"))) {
+    if (target && (target.closest(".t1p-dock") || target.closest(".t1p-popover") || target.closest(".t1p-bottom") || target.closest(".t1p-hover-card"))) {
       return;
     }
 
@@ -1031,14 +1272,13 @@ class GraphLeafOverlay {
     const codexSnap = this.codexJellyfish.isVisible()
       ? this.codexJellyfish.getInspectSnapshot()
       : null;
-    const planDiff = codexSnap
-      ? computePlanVsActual(
-          this.manager.getActiveSessions(),
-          codexSnap,
-          (raw) => this.manager.resolveVaultPath(raw),
-          settings.language
-        )
-      : null;
+    const planDiff = computePlanVsActual(
+      this.manager.getActiveSessions(),
+      codexSnap,
+      (raw) => this.manager.resolveVaultPath(raw),
+      settings.language
+    );
+    this.lastPlanDiff = planDiff;
     const hasCross = this.crossPulse.render(this.ctx, {
       nowMs,
       perfNow: effPerf,
@@ -1062,25 +1302,126 @@ class GraphLeafOverlay {
       repairModeOpen: this.repairModeOpen,
     });
 
+    const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
+    const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
+
     // Phase 2: Paint eyeball STRICTLY TOPMOST above all map elements & blood-droplet paths
     const hasJellyfish = hasJellyStep ? this.codexJellyfish.draw(this.ctx) : false;
     const followMoving = this.stepEyeballCameraFollow(effPerf);
 
-    // Live drag-node-to-avatar dispatch guide beam
+    // Idle avatar hover -> faint dashed recent footprint lines
+    let hasIdleFootprint = false;
+    const hoveredBotId = this.manager.getHoveredBotId();
+    if (hoveredBotId && !this.manager.getActiveSessions().has(hoveredBotId)) {
+      const bPt = this.dock.getBotAnchorPoint(hoveredBotId);
+      const recentNodes = this.manager.getRecentNodesForBot(hoveredBotId, 6);
+      const agent = this.manager.getAgents().find((a) => a.id === hoveredBotId);
+      const fpColor = agent?.color || "#38bdf8";
+      if (bPt && recentNodes.length > 0) {
+        this.ctx.save();
+        this.ctx.strokeStyle = fpColor;
+        this.ctx.fillStyle = fpColor;
+        this.ctx.lineWidth = 1.25;
+        this.ctx.setLineDash([4, 5]);
+        this.ctx.lineDashOffset = -(effPerf * 0.018);
+        for (const nid of recentNodes) {
+          const nPt = coords.get(nid);
+          if (!nPt) continue;
+          this.ctx.globalAlpha = isDarkTheme ? 0.36 : 0.32;
+          this.ctx.beginPath();
+          this.ctx.moveTo(bPt.x, bPt.y);
+          this.ctx.lineTo(nPt.x, nPt.y);
+          this.ctx.stroke();
+          this.ctx.globalAlpha = isDarkTheme ? 0.58 : 0.50;
+          this.ctx.beginPath();
+          this.ctx.arc(nPt.x, nPt.y, 7.5, 0, Math.PI * 2);
+          this.ctx.stroke();
+          hasIdleFootprint = true;
+        }
+        this.ctx.restore();
+      }
+    }
+
+    // Summoned eyeball 1-hop neighbor highlight ring & arcs
+    let hasSummonHighlight = false;
+    if (this.summonHighlight) {
+      if (nowMs >= this.summonHighlight.untilMs) {
+        this.summonHighlight = null;
+      } else {
+        const srcPt = coords.get(this.summonHighlight.nodeId);
+        if (srcPt) {
+          const remain = Math.min(1, (this.summonHighlight.untilMs - nowMs) / 900);
+          this.ctx.save();
+          this.ctx.strokeStyle = "#10b981";
+          this.ctx.lineWidth = 1.6;
+          this.ctx.setLineDash([4, 4]);
+          this.ctx.lineDashOffset = -(effPerf * 0.03);
+          for (const nb of this.summonHighlight.neighbors) {
+            const nbPt = coords.get(nb);
+            if (!nbPt) continue;
+            this.ctx.globalAlpha = 0.52 * remain;
+            this.ctx.beginPath();
+            this.ctx.moveTo(srcPt.x, srcPt.y);
+            this.ctx.lineTo(nbPt.x, nbPt.y);
+            this.ctx.stroke();
+            this.ctx.globalAlpha = 0.78 * remain;
+            this.ctx.beginPath();
+            this.ctx.arc(nbPt.x, nbPt.y, 8.5, 0, Math.PI * 2);
+            this.ctx.stroke();
+          }
+          this.ctx.restore();
+          hasSummonHighlight = true;
+        }
+      }
+    }
+
+    // Live Shift+drag magnetic dispatch guide beam (starts immediately on drag; snaps to Bot avatar or Codex eyeball)
     let hasDragGuide = false;
-    if (this.dragNodeId && this.dragCursorPt && this.dragDropBotId) {
+    if (this.dragNodeId && this.dragCursorPt) {
       const nPt = coords.get(this.dragNodeId);
-      const bPt = this.dock.getBotAnchorPoint(this.dragDropBotId);
-      if (nPt && bPt) {
+      const brainSnap = this.dragDropEyeball ? this.codexJellyfish.getBrainScreenPoint() : null;
+      const botSnap = this.dragDropBotId ? this.dock.getBotAnchorPoint(this.dragDropBotId) : null;
+      const endPt = brainSnap || botSnap || this.dragCursorPt;
+      if (nPt && endPt) {
+        const F = getFeatureStrings(this.getLang());
+        const lockedColor = this.dragDropEyeball ? "#059669" : this.dragDropBotId ? "#0284c7" : "#64748b";
+        const targetBot = this.dragDropBotId ? this.manager.getAgents().find((a) => a.id === this.dragDropBotId) : null;
+        const hintText = this.dragDropEyeball
+          ? F.dragHintEyeball
+          : targetBot
+            ? F.dragHintBot(targetBot.name)
+            : F.dragHintShiftGuide;
         this.ctx.save();
         this.ctx.beginPath();
         this.ctx.moveTo(nPt.x, nPt.y);
-        this.ctx.lineTo(bPt.x, bPt.y);
-        this.ctx.strokeStyle = "#0284c7";
-        this.ctx.lineWidth = 2.4;
+        this.ctx.lineTo(endPt.x, endPt.y);
+        this.ctx.strokeStyle = lockedColor;
+        this.ctx.lineWidth = this.dragDropBotId || this.dragDropEyeball ? 2.6 : 1.8;
         this.ctx.setLineDash([6, 4]);
-        this.ctx.lineDashOffset = -(effPerf * 0.05);
+        this.ctx.lineDashOffset = -(effPerf * 0.055);
         this.ctx.stroke();
+        this.ctx.setLineDash([]);
+        this.ctx.globalAlpha = 0.85;
+        this.ctx.beginPath();
+        this.ctx.arc(endPt.x, endPt.y, this.dragDropBotId || this.dragDropEyeball ? 9 : 5, 0, Math.PI * 2);
+        this.ctx.stroke();
+        const mxPill = (nPt.x + endPt.x) * 0.5;
+        const myPill = (nPt.y + endPt.y) * 0.5 - 14;
+        this.ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+        const tw = this.ctx.measureText(hintText).width;
+        const pw = tw + 14;
+        const ph = 20;
+        this.ctx.fillStyle = isDarkTheme ? "rgba(15, 23, 42, 0.90)" : "rgba(255, 255, 255, 0.94)";
+        this.ctx.strokeStyle = lockedColor;
+        this.ctx.lineWidth = 1;
+        this.ctx.beginPath();
+        this.ctx.roundRect(mxPill - pw / 2, myPill - ph / 2, pw, ph, 10);
+        this.ctx.fill();
+        this.ctx.stroke();
+        this.ctx.fillStyle = isDarkTheme ? "#f1f5f9" : "#0f172a";
+        this.ctx.textAlign = "center";
+        this.ctx.textBaseline = "middle";
+        this.ctx.fillText(hintText, mxPill, myPill + 0.5);
         this.ctx.restore();
         hasDragGuide = true;
       }
@@ -1101,7 +1442,7 @@ class GraphLeafOverlay {
       Boolean(settings.showMissingLinks) ||
       Boolean(settings.showHealthAudit) ||
       Boolean(this.manager.getHumanFocusPath());
-    return hasMotion || hasJellyfish || hasCross || hasRepairOverlay || hasDragGuide || hasStaticOverlay || hasHarvestLabels || followMoving || this.eyeballFollowLocked;
+    return hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasDragGuide || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasHarvestLabels || followMoving || this.eyeballFollowLocked;
   }
 
   public ingestCodexSignal(signal: CodexJellyfishSignal): void {
@@ -1257,6 +1598,8 @@ class GraphLeafOverlay {
     this.resizeObserver = null;
     this.hideHoverCard();
     this.hostEl.removeEventListener("click", this.hostClickHandler);
+    this.hostEl.removeEventListener("dblclick", this.hostDblClickHandler);
+    this.hostEl.removeEventListener("contextmenu", this.hostContextMenuHandler);
     this.hostEl.removeEventListener("mousemove", this.hostMoveHandler);
     this.hostEl.removeEventListener("mouseleave", this.hostLeaveHandler);
     this.hostEl.removeEventListener("pointerdown", this.hostPointerDownHandler, true);
@@ -1280,10 +1623,35 @@ class GraphLeafOverlay {
     this.canvasEl.remove();
   }
 
+  private cancelHoverLeaveTimer(): void {
+    if (this.hoverLeaveTimer !== null) {
+      window.clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
+  }
+
+  private scheduleHideHoverCard(delayMs = 140): void {
+    if (!this.hoverCardEl || !this.hoverCardEl.hasClass("is-visible")) {
+      this.hideHoverCard();
+      return;
+    }
+    if (this.hoverLeaveTimer !== null) return;
+    this.hoverLeaveTimer = window.setTimeout(() => {
+      this.hoverLeaveTimer = null;
+      if (!this.destroyed) {
+        this.hideHoverCard();
+      }
+    }, delayMs);
+  }
+
   private handleHostMouseMove(e: MouseEvent): void {
     if (this.destroyed || this.lastCoords.size === 0) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest(".t1p-dock, .t1p-orb-wrap, .t1p-hover-card, .t1p-popover, .t1p-codex-replay-bar")) {
+    if (target && target.closest(".t1p-hover-card")) {
+      this.cancelHoverLeaveTimer();
+      return;
+    }
+    if (target && target.closest(".t1p-dock, .t1p-orb-wrap, .t1p-popover, .t1p-codex-replay-bar")) {
       this.hideHoverCard();
       return;
     }
@@ -1293,30 +1661,39 @@ class GraphLeafOverlay {
 
     const jellyHit = this.codexJellyfish.hitTest(mx, my);
     if (jellyHit) {
+      this.cancelHoverLeaveTimer();
+      this.dock.setNodeRelatedBots(new Set());
+      if (this.hoverNodeId === "__codex_eyeball__" && this.hoverCardEl.hasClass("is-visible")) {
+        return;
+      }
       this.showCodexHoverCard(jellyHit, mx, my);
       return;
     }
 
     const tentHit = this.codexJellyfish.hitTestTentacle(mx, my);
     if (tentHit) {
+      this.cancelHoverLeaveTimer();
+      const tentKey = `__codex_tentacle__:${tentHit.nodeId}`;
+      this.dock.setNodeRelatedBots(new Set(this.manager.getBotsForNode(tentHit.nodeId)));
+      if (this.hoverNodeId === tentKey && this.hoverCardEl.hasClass("is-visible")) {
+        return;
+      }
       this.showTentacleHoverCard(tentHit, mx, my);
       return;
     }
 
-    let hitId: string | null = null;
-    let bestDist = 17;
-    for (const [nodeId, pt] of this.lastCoords.entries()) {
-      const d = Math.hypot(pt.x - mx, pt.y - my);
-      if (d < bestDist) {
-        bestDist = d;
-        hitId = nodeId;
-      }
-    }
+    const hitId = this.findNearestNodeAt(mx, my, Math.max(14, this.getScaledNodeHitRadius()));
 
     if (!hitId) {
-      this.hideHoverCard();
+      if (this.hoverTimer !== null) {
+        window.clearTimeout(this.hoverTimer);
+        this.hoverTimer = null;
+      }
+      this.scheduleHideHoverCard(140);
       return;
     }
+    this.cancelHoverLeaveTimer();
+    this.dock.setNodeRelatedBots(new Set(this.manager.getBotsForNode(hitId)));
     if (hitId === this.hoverNodeId && this.hoverCardEl.hasClass("is-visible")) {
       return;
     }
@@ -1333,18 +1710,20 @@ class GraphLeafOverlay {
   }
 
   private hideHoverCard(): void {
+    this.cancelHoverLeaveTimer();
     if (this.hoverTimer !== null) {
       window.clearTimeout(this.hoverTimer);
       this.hoverTimer = null;
     }
     this.hoverNodeId = null;
+    this.dock.setNodeRelatedBots(new Set());
     if (this.hoverCardEl) {
       this.hoverCardEl.removeClass("is-visible");
     }
   }
 
   private showCodexHoverCard(info: CodexJellyfishHoverInfo, mx: number, my: number): void {
-    this.hoverNodeId = "__codex_jellyfish__";
+    this.hoverNodeId = "__codex_eyeball__";
     this.hoverCardEl.empty();
     const head = this.hoverCardEl.createDiv({ cls: "t1p-hc-head" });
     head.createSpan({ cls: "t1p-hc-title", text: info.title });
@@ -1378,6 +1757,45 @@ class GraphLeafOverlay {
     if (!snap) return;
 
     this.hoverCardEl.empty();
+    const Fw2 = getFeatureStrings(this.getLang());
+
+    // Wave 2: Top Conflict Shield alert banner for active Bot<->Codex or Bot<->Bot write collisions
+    const nodeConflicts = getNodeConflicts(this.lastPlanDiff, snap.path);
+    if (nodeConflicts.length > 0) {
+      const banner = this.hoverCardEl.createDiv({ cls: "t1p-hc-conflict-banner" });
+      banner.createDiv({
+        cls: "t1p-hc-conflict-title",
+        text: `⚠ ${Fw2.conflictShieldTitle}`,
+      });
+      for (const col of nodeConflicts.slice(0, 2)) {
+        banner.createDiv({ cls: "t1p-hc-conflict-item", text: col.reason });
+      }
+      const cActs = banner.createDiv({ cls: "t1p-hc-conflict-actions" });
+      const inspBtn = cActs.createEl("button", {
+        cls: "t1p-hover-action-btn is-danger",
+        text: Fw2.conflictActionInspect,
+        attr: { type: "button" },
+      });
+      inspBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.jellyPopTab = "reconcile";
+        this.showJellyfishInspectPopover(mx, my);
+        this.hideHoverCard();
+      });
+      const cTraceBtn = cActs.createEl("button", {
+        cls: "t1p-hover-action-btn is-secondary",
+        text: Fw2.conflictActionTrace,
+        attr: { type: "button" },
+      });
+      cTraceBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const entries = this.manager.getNodeTouchHistory(snap.path);
+        const total = this.manager.getNodeTotalTouchCount(snap.path);
+        this.dock.showNodeTracePopover(snap.path, total, entries, mx, my);
+        this.hideHoverCard();
+      });
+    }
+
     const title = basenameOf(nodeId);
     const head = this.hoverCardEl.createDiv({ cls: "t1p-hc-head" });
     head.createSpan({ cls: "t1p-hc-title", text: title });
@@ -1419,6 +1837,17 @@ class GraphLeafOverlay {
     else if (snap.isEmptyStub) parts.push(ext.hcEmpty);
     this.hoverCardEl.createDiv({ cls: "t1p-hc-row", text: parts.join(" · ") });
 
+    const recentRelays = this.manager.getRecentRelaysForNode(snap.path);
+    if (recentRelays.length > 0) {
+      const rel = recentRelays[0];
+      const relRow = this.hoverCardEl.createDiv({ cls: "t1p-hc-relay-row" });
+      relRow.createSpan({ cls: "t1p-hc-relay-badge", text: Fw2.relayBadge });
+      relRow.createSpan({
+        cls: "t1p-hc-relay-text",
+        text: rel.direction === "bot-to-codex" ? Fw2.relayBotToCodex(rel.botName) : Fw2.relayCodexToBot(rel.botName),
+      });
+    }
+
     const r3 = this.hoverCardEl.createDiv({ cls: "t1p-hc-foot" });
     r3.createSpan({
       cls: "t1p-hc-meta",
@@ -1428,32 +1857,72 @@ class GraphLeafOverlay {
     const missingForNode = this.manager
       .getMissingLinkCandidates()
       .find((c) => c.fromPath === snap.path);
-    if (snap.firstIssueLine > 0 || missingForNode) {
-      const actBar = this.hoverCardEl.createDiv({ cls: "t1p-hover-actions" });
-      if (snap.firstIssueLine > 0) {
-        const jumpBtn = actBar.createEl("button", {
-          cls: "t1p-hover-action-btn",
-          text: `${ext.hcJumpIssue} L${snap.firstIssueLine}`,
-          attr: { type: "button" },
-        });
-        jumpBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.manager.openNoteByPath(snap.path, snap.firstIssueLine);
-        });
-      }
-      if (missingForNode && !snap.isProtected) {
-        const fixBtn = actBar.createEl("button", {
-          cls: "t1p-hover-action-btn",
-          text: `${ext.hcQuickLink} [[${missingForNode.toPath.split("/").pop()?.replace(/\.md$/i, "") || ""}]]`,
-          attr: { type: "button" },
-        });
-        fixBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          void this.manager.appendMissingLink(missingForNode.fromPath, missingForNode.toPath);
-          this.hideHoverCard();
-        });
-      }
+    const F = getFeatureStrings(this.getLang());
+    const actBar = this.hoverCardEl.createDiv({ cls: "t1p-hover-actions" });
+    if (snap.firstIssueLine > 0) {
+      const jumpBtn = actBar.createEl("button", {
+        cls: "t1p-hover-action-btn",
+        text: `${ext.hcJumpIssue} L${snap.firstIssueLine}`,
+        attr: { type: "button" },
+      });
+      jumpBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.manager.openNoteByPath(snap.path, snap.firstIssueLine);
+      });
     }
+    if (missingForNode && !snap.isProtected) {
+      const fixBtn = actBar.createEl("button", {
+        cls: "t1p-hover-action-btn",
+        text: `${ext.hcQuickLink} [[${missingForNode.toPath.split("/").pop()?.replace(/\.md$/i, "") || ""}]]`,
+        attr: { type: "button" },
+      });
+      fixBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void this.manager.appendMissingLink(missingForNode.fromPath, missingForNode.toPath);
+        this.hideHoverCard();
+      });
+    }
+    const dispatchBtn = actBar.createEl("button", {
+      cls: "t1p-hover-action-btn is-primary",
+      text: F.hcBtnDispatch,
+      attr: { type: "button" },
+    });
+    dispatchBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.openDispatchBotPickerMenu(snap.path, e);
+    });
+    const summonBtn = actBar.createEl("button", {
+      cls: "t1p-hover-action-btn is-primary",
+      text: F.hcBtnSummon,
+      attr: { type: "button" },
+    });
+    summonBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.summonEyeballToNode(snap.path);
+      this.hideHoverCard();
+    });
+    const traceBtn = actBar.createEl("button", {
+      cls: "t1p-hover-action-btn is-secondary",
+      text: F.hcBtnTrace,
+      attr: { type: "button" },
+    });
+    traceBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const entries = this.manager.getNodeTouchHistory(snap.path);
+      const total = this.manager.getNodeTotalTouchCount(snap.path);
+      this.dock.showNodeTracePopover(snap.path, total, entries, mx, my);
+      this.hideHoverCard();
+    });
+    const openBtn = actBar.createEl("button", {
+      cls: "t1p-hover-action-btn is-secondary",
+      text: F.hcBtnOpen,
+      attr: { type: "button" },
+    });
+    openBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.manager.openNoteByPath(snap.path);
+      this.hideHoverCard();
+    });
     if (snap.recentActors.length > 0) {
       const dots = r3.createDiv({ cls: "t1p-hc-actors" });
       for (const a of snap.recentActors.slice(0, 4)) {
@@ -1479,7 +1948,7 @@ class GraphLeafOverlay {
     mx: number,
     my: number
   ): void {
-    this.hoverNodeId = `__tentacle_${tent.nodeId}`;
+    this.hoverNodeId = `__codex_tentacle__:${tent.nodeId}`;
     this.hoverCardEl.empty();
     const head = this.hoverCardEl.createDiv({ cls: "t1p-hc-head" });
     head.createSpan({ cls: "t1p-hc-title", text: tent.label });
@@ -1621,7 +2090,7 @@ class GraphLeafOverlay {
         ...(sess?.readTargets || []),
         ...trail.map((r) => r.notePath).filter(Boolean),
       ];
-      void dispatchNodesToBot(this.manager.getApp(), agent, paths, getFeatureStrings(this.getLang()).dispatchCheckPrompt);
+      void dispatchNodesToBot(this.manager.getApp(), agent, paths, getFeatureStrings(this.getLang()).dispatchCheckPrompt, this.getLang());
     });
 
     const unfocusBtn = actions.createEl("button", {
@@ -1646,7 +2115,8 @@ class GraphLeafOverlay {
     const diff = computePlanVsActual(
       this.manager.getActiveSessions(),
       snap,
-      (raw) => this.manager.resolveVaultPath(raw)
+      (raw) => this.manager.resolveVaultPath(raw),
+      this.getLang()
     );
     this.botLedgerEl.addClass("is-hidden");
     this.jellyPopEl.empty();
@@ -1840,25 +2310,40 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
   private handleHostPointerDown(e: PointerEvent): void {
     if (this.destroyed || e.button !== 0 || this.lastCoords.size === 0) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest(".t1p-dock, .t1p-popover, .t1p-orb-wrap, .t1p-codex-replay-bar")) {
+    if (target && target.closest(".t1p-dock, .t1p-popover, .t1p-orb-wrap, .t1p-hover-card, .t1p-codex-replay-bar")) {
       return;
     }
     const rect = this.hostEl.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    let bestId: string | null = null;
-    let bestDist = 18;
-    for (const [nodeId, pt] of this.lastCoords.entries()) {
-      const d = Math.hypot(pt.x - x, pt.y - y);
-      if (d < bestDist) {
-        bestDist = d;
-        bestId = nodeId;
+
+    if (e.shiftKey) {
+      const bestId = this.findNearestNodeAt(x, y);
+      if (bestId) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.eyeballFollowLocked) {
+          this.eyeballFollowLocked = false;
+          this.eyeballFollowVelX = 0;
+          this.eyeballFollowVelY = 0;
+          this.codexJellyfish.setFollowLocked(false);
+        }
+        this.dragNodeId = bestId;
+        this.dragDropBotId = null;
+        this.dragDropEyeball = false;
+        this.dragCursorPt = { x, y };
+        this.manualPanStartPt = null;
+        this.hideHoverCard();
+        this.wakeLoop();
+        return;
       }
     }
-    this.dragNodeId = bestId;
+
+    this.dragNodeId = null;
     this.dragDropBotId = null;
-    this.dragCursorPt = bestId ? { x, y } : null;
-    this.manualPanStartPt = !bestId && !this.codexJellyfish.hitTest(x, y) ? { x, y } : null;
+    this.dragDropEyeball = false;
+    this.dragCursorPt = null;
+    this.manualPanStartPt = !this.codexJellyfish.hitTest(x, y) ? { x, y } : null;
   }
 
   private handleHostPointerMove(e: PointerEvent): void {
@@ -1877,19 +2362,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     }
     if (!this.dragNodeId) return;
     const rect = this.hostEl.getBoundingClientRect();
-    this.dragCursorPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    this.dragCursorPt = { x: cx, y: cy };
 
-    // Detect if cursor is hovering over any avatar card in the dock
     const elUnder = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
     const cardEl = elUnder?.closest<HTMLElement>(".t1p-card[data-bot-id]") || null;
     const hitBotId = cardEl?.getAttribute("data-bot-id") || null;
+    const hitEyeball = !hitBotId && Boolean(this.codexJellyfish.hitTest(cx, cy));
 
     if (hitBotId !== this.dragDropBotId) {
       this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach((el) => el.removeClass("is-drop-target"));
       this.dragDropBotId = hitBotId;
       if (cardEl) cardEl.addClass("is-drop-target");
     }
-    if (this.dragDropBotId) this.wakeLoop();
+    this.dragDropEyeball = hitEyeball;
+    this.wakeLoop();
   }
 
   private handleHostPointerUp(_e: PointerEvent): void {
@@ -1897,18 +2385,29 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     if (!this.dragNodeId) return;
     const nodeId = this.dragNodeId;
     const botId = this.dragDropBotId;
+    const droppedOnEyeball = this.dragDropEyeball;
     this.dragNodeId = null;
     this.dragDropBotId = null;
+    this.dragDropEyeball = false;
     this.dragCursorPt = null;
     this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach((el) => el.removeClass("is-drop-target"));
 
     if (botId) {
       const bot = this.manager.getAgents().find((a) => a.id === botId);
       if (bot) {
-        void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId]);
-        this.crossPulse.push(bot.id, "dispatch", getFeatureStrings(this.getLang()).pulseDispatch(bot.name));
+        void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
+        this.crossPulse.push(
+          bot.id,
+          "dispatch",
+          getFeatureStrings(this.getLang()).pulseDispatch(bot.name),
+          3000,
+          "send",
+          nodeId
+        );
         this.wakeLoop();
       }
+    } else if (droppedOnEyeball) {
+      this.summonEyeballToNode(nodeId);
     }
   }
   private getLang(): LangCode {
@@ -2369,6 +2868,10 @@ export class NativeGraphOverlayManager {
 
   private focusedBotId: string | null = null;
   private hoveredBotId: string | null = null;
+  private relayTracker = new TriPartyRelayTracker(120_000);
+  private physicalFeedback = new NodePhysicalFeedbackLayer();
+  private unifiedReplayTimers: number[] = [];
+  private unifiedReplaying = false;
   private frozen = false;
   private presentationMode = false;
   private mutedBotIds = new Set<string>();
@@ -2483,6 +2986,63 @@ export class NativeGraphOverlayManager {
 
   public getSpotlightBotId(): string | null {
     return this.hoveredBotId || this.focusedBotId;
+  }
+
+  public getHoveredBotId(): string | null {
+    return this.hoveredBotId;
+  }
+
+  public getBotsForNode(nodeId: string): string[] {
+    return this.store.getBotsForNode(nodeId);
+  }
+
+  public getRecentNodesForBot(botId: string, limit = 8): string[] {
+    return this.store.getRecentNodesForBot(botId, limit);
+  }
+
+  public setActiveEditorNote(nodePath: string | null): void {
+    const resolved = nodePath ? this.store.resolveVaultPath(nodePath) : null;
+    for (const ov of this.overlays.values()) {
+      ov.setActiveEditorNode(resolved);
+    }
+  }
+
+  public getRecentRelaysForNode(nodeId: string): TriPartyRelayEvent[] {
+    return this.relayTracker.getRecentRelaysForNode(nodeId);
+  }
+
+  public renderRelaySparks(
+    ctx: CanvasRenderingContext2D,
+    coords: Map<string, ScreenPoint>,
+    perfNow: number,
+    nowMs: number,
+    isDarkTheme: boolean
+  ): boolean {
+    return this.relayTracker.renderSparks(ctx, coords, perfNow, nowMs, isDarkTheme);
+  }
+
+  public renderPhysicalFeedback(
+    ctx: CanvasRenderingContext2D,
+    coords: Map<string, ScreenPoint>,
+    perfNow: number,
+    nowMs: number,
+    isDarkTheme: boolean
+  ): boolean {
+    return this.physicalFeedback.render(ctx, coords, perfNow, nowMs, isDarkTheme);
+  }
+
+  public handleVaultDelete(rawPath: string): void {
+    this.store.handleNoteDeleted(rawPath);
+    this.relayTracker.handleNoteDeleted(rawPath);
+    this.physicalFeedback.trigger(rawPath, "delete");
+    for (const ov of this.overlays.values()) ov.wakeLoop();
+  }
+
+  public handleVaultRename(oldPath: string, newPath: string): void {
+    this.store.handleNoteRenamed(oldPath, newPath);
+    this.relayTracker.handleNoteRenamed(oldPath, newPath);
+    this.physicalFeedback.trigger(newPath, "write");
+    for (const ov of this.overlays.values()) ov.wakeLoop();
   }
 
   public setHoveredBotId(botId: string | null): void {
@@ -2774,10 +3334,20 @@ export class NativeGraphOverlayManager {
     }
   }
 
+  private clearUnifiedReplayTimers(): void {
+    for (const id of this.unifiedReplayTimers) window.clearTimeout(id);
+    this.unifiedReplayTimers = [];
+    this.unifiedReplaying = false;
+  }
+
   public stopReplay(): void {
     this.replayPaused = false;
     this.frozen = false;
+    this.clearUnifiedReplayTimers();
     this.store.stopReplay();
+    for (const ov of this.overlays.values()) {
+      ov.clearCodexTestSignals();
+    }
     this.broadcastDomSync();
   }
 
@@ -2880,8 +3450,17 @@ export class NativeGraphOverlayManager {
             ? "think"
             : "read";
     const uniquePaths = Array.from(new Set(rawPaths.map((p) => this.store.resolveVaultPath(p))));
+    const nowMs = Date.now();
     for (const resolved of uniquePaths) {
       this.telemetry.recordBotEvent(resolved, botId, botName, color, action, uniquePaths.length);
+      this.physicalFeedback.trigger(resolved, action, nowMs);
+      const rel = this.relayTracker.recordBotTouch(resolved, botId, botName, action, nowMs);
+      if (rel) {
+        const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
+        for (const ov of this.overlays.values()) {
+          ov.triggerCrossPulse(botId, "handoff", F.relayCodexToBot(botName));
+        }
+      }
     }
   }
 
@@ -2944,6 +3523,20 @@ export class NativeGraphOverlayManager {
   }
 
   public handleCodexSignal(signal: CodexJellyfishSignal): void {
+    const nowMs = Date.now();
+    for (const t of signal.targets || []) {
+      const resolved = this.store.resolveVaultPath(t.query);
+      if (!resolved) continue;
+      const fbKind = signal.state === "error" || signal.protectedHit || t.mode === "error" ? "error" : t.mode;
+      this.physicalFeedback.trigger(resolved, fbKind, nowMs);
+      const rel = this.relayTracker.recordCodexTouch(resolved, t.mode, nowMs);
+      if (rel) {
+        const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
+        for (const ov of this.overlays.values()) {
+          ov.triggerCrossPulse(rel.botId, "handoff", F.relayBotToCodex(rel.botName));
+        }
+      }
+    }
     for (const ov of this.overlays.values()) {
       ov.ingestCodexSignal(signal);
     }
@@ -2993,7 +3586,92 @@ export class NativeGraphOverlayManager {
   }
 
   public replayRecentActivity(taskId?: string): void {
-    this.store.replayRecentActivity(taskId);
+    if (this.unifiedReplaying || this.store.isReplaying()) {
+      this.stopReplay();
+      return;
+    }
+    const botRecords = this.store.getReplayBufferSnapshot(taskId);
+    let codexHistory: CodexJellyfishInspectSnapshot["history"] = [];
+    for (const ov of this.overlays.values()) {
+      codexHistory = ov.getCodexInspectSnapshot().history || [];
+      break;
+    }
+    const relays = this.relayTracker.getAllRelays();
+    const unified = mergeUnifiedTimeline({
+      botRecords,
+      codexHistory,
+      relays,
+      filterTaskId: taskId,
+      maxItems: 120,
+    });
+    if (unified.length === 0) {
+      this.store.replayRecentActivity(taskId);
+      this.broadcastDomSync();
+      return;
+    }
+    // If there are Codex or Relay entries, run chronological Joint Bot + Codex Unified Replay
+    const codexCount = unified.filter((u) => u.source === "codex" || u.source === "conflict").length;
+    const botCount = unified.filter((u) => u.source === "bot").length;
+    if (codexCount === 0 && relays.length === 0) {
+      this.store.replayRecentActivity(taskId);
+      this.broadcastDomSync();
+      return;
+    }
+
+    this.unifiedReplaying = true;
+    const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
+    new Notice(F.unifiedReplayNotice(unified.length, botCount, codexCount), 3800);
+
+    const totalMs = Math.min(10000, Math.max(2600, unified.length * 380));
+    const firstTs = unified[0].ts;
+    const spanTs = Math.max(1, unified[unified.length - 1].ts - firstTs);
+
+    unified.forEach((entry, idx) => {
+      const delayMs =
+        unified.length === 1
+          ? 0
+          : spanTs > 500
+            ? Math.round(((entry.ts - firstTs) / spanTs) * totalMs)
+            : Math.round((idx / (unified.length - 1)) * totalMs);
+      const tid = window.setTimeout(() => {
+        if (this.frozen || !this.unifiedReplaying) return;
+        if (entry.source === "bot" && entry.botRecord) {
+          this.store.handleEvent({ ...entry.botRecord.event, is_test: false, ttl_ms: 3600 }, true);
+          for (const nid of entry.nodeIds) {
+            this.physicalFeedback.trigger(nid, entry.botRecord.state || "read");
+          }
+        } else if ((entry.source === "codex" || entry.source === "conflict") && entry.codexEntry) {
+          const ce = entry.codexEntry;
+          this.handleCodexSignal({
+            state: ce.state,
+            label: ce.label,
+            alertReason: ce.alertReason,
+            protectedHit: ce.protectedHit,
+            cwd: ce.cwd,
+            contextLoad: ce.contextLoad,
+            targets: ce.targets.map((t) => ({
+              query: t.nodeId || t.query,
+              mode: t.mode,
+              dashed: t.dashed,
+              label: t.label,
+              protectedHit: t.protectedHit,
+            })),
+            ttlMs: 3600,
+          });
+        } else if (entry.source === "relay" && entry.relayEvent) {
+          this.physicalFeedback.trigger(entry.relayEvent.nodeId, "write");
+        }
+        for (const ov of this.overlays.values()) ov.wakeLoop();
+        if (idx === unified.length - 1) {
+          const endTid = window.setTimeout(() => {
+            this.clearUnifiedReplayTimers();
+            this.broadcastDomSync();
+          }, 900);
+          this.unifiedReplayTimers.push(endTid);
+        }
+      }, delayMs);
+      this.unifiedReplayTimers.push(tid);
+    });
     this.broadcastDomSync();
   }
 
@@ -3084,6 +3762,8 @@ export class NativeGraphOverlayManager {
   }
 
   public destroy(): void {
+    this.clearUnifiedReplayTimers();
+    this.physicalFeedback.clear();
     window.removeEventListener("keydown", this.keydownHandler);
     if (this.sweepTimer !== null) {
       window.clearInterval(this.sweepTimer);

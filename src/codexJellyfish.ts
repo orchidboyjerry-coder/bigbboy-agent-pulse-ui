@@ -497,6 +497,51 @@ function samplePolyline(pts: Array<[number, number]>, u: number): { x: number; y
   return { x: last[0], y: last[1] };
 }
 
+/**
+ * Sample-accurate distance hit-test along a rendered tentacle polyline.
+ * Clamps normalized curve parameter t to [minT, maxT] (default maxT = 0.90)
+ * so clicks near the target Obsidian node are never stolen by the tentacle.
+ */
+export function hitTestTentacleCurve(
+  mx: number,
+  my: number,
+  pts: ReadonlyArray<ScreenPoint>,
+  maxDist: number,
+  minT = 0.12,
+  maxT = 0.90
+): number | null {
+  if (pts.length < 2) return null;
+  const segCount = pts.length - 1;
+  let best = maxDist;
+  let hit = false;
+  for (let i = 0; i < segCount; i++) {
+    const t0 = i / segCount;
+    const t1 = (i + 1) / segCount;
+    if (t1 < minT || t0 > maxT) continue;
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenSq = dx * dx + dy * dy;
+    let localU = lenSq < 1e-6 ? 0 : ((mx - a.x) * dx + (my - a.y) * dy) / lenSq;
+    localU = Math.max(0, Math.min(1, localU));
+    const globalT = t0 + localU * (t1 - t0);
+    if (globalT < minT) {
+      localU = Math.max(0, Math.min(1, (minT - t0) / Math.max(1e-6, t1 - t0)));
+    } else if (globalT > maxT) {
+      localU = Math.max(0, Math.min(1, (maxT - t0) / Math.max(1e-6, t1 - t0)));
+    }
+    const px = a.x + dx * localU;
+    const py = a.y + dy * localU;
+    const d = Math.hypot(mx - px, my - py);
+    if (d < best) {
+      best = d;
+      hit = true;
+    }
+  }
+  return hit ? best : null;
+}
+
 export class CodexJellyfishRenderer {
   private targets = new Map<string, ActiveTarget>();
   private state: CodexJellyfishSignal["state"] = "reading";
@@ -561,6 +606,8 @@ export class CodexJellyfishRenderer {
   private appearAlpha = 0;
   private currentScale = 2.0;
   private lastResolved: ResolvedTarget[] = [];
+  private lastTentacleCurves = new Map<string, ScreenPoint[]>();
+  private activeEditorNodeId: string | null = null;
 
   // 6-stage biological locomotion state machine
   private movePhase: MovePhase = "hover";
@@ -1058,6 +1105,20 @@ export class CodexJellyfishRenderer {
     return this.followLocked;
   }
 
+  public setActiveEditorNode(nodeId: string | null): void {
+    this.activeEditorNodeId = nodeId ? nodeId.replace(/\\/g, "/") : null;
+  }
+
+  public summonToNode(nodeId: string, label: string, detailLabel: string): void {
+    this.ingestSignal({
+      state: "reading",
+      label: detailLabel,
+      targets: [{ query: nodeId, mode: "read", label }],
+      ttlMs: 9500,
+    });
+    this.focusNodeId = nodeId;
+  }
+
   /** Shift eyeball screen coordinates in lockstep when camera pan shifts the Graph View canvas. */
   public nudgeScreenOffset(dx: number, dy: number): void {
     if (!this.initializedPos) return;
@@ -1340,20 +1401,12 @@ export class CodexJellyfishRenderer {
     let best: { nodeId: string; label: string; mode: CodexTargetMode; dashed: boolean } | null = null;
     let bestDist = Math.max(10, 8 * this.currentScale);
     for (const r of this.lastResolved) {
-      // Point-to-segment distance from brain center to harvested node
-      const ax = this.x;
-      const ay = this.y;
-      const bx = r.pt.x;
-      const by = r.pt.y;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const lenSq = dx * dx + dy * dy;
-      if (lenSq < 1) continue;
-      const t = Math.max(0.12, Math.min(0.98, ((mx - ax) * dx + (my - ay) * dy) / lenSq));
-      const px = ax + dx * t;
-      const py = ay + dy * t;
-      const d = Math.hypot(mx - px, my - py);
-      if (d < bestDist) {
+      const curvePts = this.lastTentacleCurves.get(r.nodeId) || [
+        { x: this.x, y: this.y },
+        { x: r.pt.x, y: r.pt.y },
+      ];
+      const d = hitTestTentacleCurve(mx, my, curvePts, bestDist, 0.12, 0.90);
+      if (d !== null && d < bestDist) {
         bestDist = d;
         best = { nodeId: r.nodeId, label: r.label, mode: r.mode, dashed: r.dashed };
       }
@@ -2612,6 +2665,12 @@ export class CodexJellyfishRenderer {
       goalX = ln.x;
       goalY = ln.y;
       goalKey = "c:" + this.curiosity.spotId;
+    } else if (this.activeEditorNodeId && coords.has(this.activeEditorNodeId)) {
+      const edPt = coords.get(this.activeEditorNodeId)!;
+      const ln = this.lookNorm(edPt.x - drawX, edPt.y - drawY, s);
+      goalX = ln.x;
+      goalY = ln.y;
+      goalKey = "ed:" + this.activeEditorNodeId;
     } else {
       // idle wander gaze: occasional saccade to a new direction
       this.idleGazeElapsed += dt;
@@ -2865,6 +2924,7 @@ export class CodexJellyfishRenderer {
 
     // 2. Active node-grabbing blood vessels (strictly split: Artery Red = SEND/WRITE outward, Vein Blue = RECEIVE/READ inward)
     //    + Crisp emerald double-ring target halos around active gazed target nodes!
+    this.lastTentacleCurves.clear();
     for (let idx = 0; idx < cluster.length; idx++) {
       const target = cluster[idx];
       const reachRaw = this.tentacleReach.get(target.nodeId) ?? 0;
@@ -2925,6 +2985,7 @@ export class CodexJellyfishRenderer {
             ]
           : [];
 
+      this.lastTentacleCurves.set(target.nodeId, pts);
       this.drawLivingBloodVessel(ctx, {
         pts,
         kind,
