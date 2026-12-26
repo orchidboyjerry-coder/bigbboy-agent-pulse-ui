@@ -65,7 +65,6 @@ export interface ConstellationSettings {
   afterglowMinutes: number;
   liveTtlMs?: number;
   stalledAfterSec?: number;
-  enableOneHopRipple: boolean;
   enableHandoffArcs: boolean;
   enableOffscreenRadar: boolean;
   showHeatmap?: boolean;
@@ -79,15 +78,16 @@ export interface ConstellationSettings {
   auditShowBloated?: boolean;
   hideColorLegend?: boolean;
   followBotId?: string;
-  folderFilter?: string;
   massDeletionPct?: number;
   oscillationThreshold?: number;
   staleDays?: number;
   emptyStubWords?: number;
   bloatedWords?: number;
   exemptFolders?: string[];
-  enableJsonlTailer?: boolean;
+  enableCodexWatcher?: boolean;
+  codexSessionsDir?: string;
   protectedPaths: string[];
+  reportFolder?: string;
   graphBackup?: GraphBackupSnapshot;
   nodeHeat7d?: Record<string, NodeHeatEntry>;
   agents: AgentProfile[];
@@ -263,7 +263,6 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   afterglowMinutes: 4,
   liveTtlMs: 60000,
   stalledAfterSec: 90,
-  enableOneHopRipple: true,
   enableHandoffArcs: true,
   enableOffscreenRadar: true,
   showHeatmap: false,
@@ -277,15 +276,16 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   auditShowBloated: true,
   hideColorLegend: false,
   followBotId: "",
-  folderFilter: "",
   massDeletionPct: 50,
   oscillationThreshold: 5,
   staleDays: 30,
   emptyStubWords: 15,
   bloatedWords: 3000,
   exemptFolders: ["templates", "drafts", "模板", "草稿"],
-  enableJsonlTailer: true,
+  enableCodexWatcher: true,
+  codexSessionsDir: "",
   protectedPaths: [],
+  reportFolder: "Agent-Pulse-Reports",
   nodeHeat7d: {},
   agents: [],
 };
@@ -530,4 +530,21 @@ export function getUnifiedVisualStyle(
     return { color: "#059669", dashed: false, particleDir: "out", particleSpeed: 1.5 };
   }
   return { color: "#0284c7", dashed: false, particleDir: "in", particleSpeed: 2.1 };
+}
+
+/**
+ * Single source of truth for protected-path checking across jellyfish,
+ * collision bridge, node telemetry, watcher, and vault repair engine.
+ */
+export function isPathProtected(filePath: string, protectedPaths: string[]): boolean {
+  if (!filePath || !protectedPaths || protectedPaths.length === 0) return false;
+  const norm = normalizePathSlash(filePath).toLowerCase();
+  for (const raw of protectedPaths) {
+    const rule = normalizePathSlash(raw).toLowerCase();
+    if (!rule) continue;
+    if (norm === rule || norm.startsWith(rule + "/") || norm.includes(rule)) {
+      return true;
+    }
+  }
+  return false;
 }

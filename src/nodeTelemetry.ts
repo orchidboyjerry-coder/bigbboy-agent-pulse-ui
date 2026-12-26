@@ -1,5 +1,5 @@
 import { App, EventRef, TAbstractFile, TFile } from "obsidian";
-import { ConstellationSettings } from "./types";
+import { ConstellationSettings, isPathProtected as sharedIsPathProtected } from "./types";
 import { getExtStrings } from "./i18n";
 
 export interface TelemetryActorEntry {
@@ -454,9 +454,7 @@ export class NodeTelemetryStore {
   }
 
   private isPathProtected(path: string): boolean {
-    const protectedPaths = this.getSettings().protectedPaths || [];
-    const low = path.toLowerCase();
-    return protectedPaths.some((p) => p && low.includes(p.toLowerCase()));
+    return sharedIsPathProtected(path, this.getSettings().protectedPaths || []);
   }
 
   private refreshHumanFocus(): void {

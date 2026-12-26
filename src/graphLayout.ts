@@ -38,6 +38,7 @@ export interface NativeGraphRendererLike {
   nodes?: NativeGraphNodeLike[];
   links?: NativeGraphLinkLike[];
   highlightNode?: unknown;
+  dragNode?: unknown;
   panX?: number;
   panY?: number;
   scale?: number;
@@ -600,4 +601,152 @@ export function applyNativeNodeDimming(
   }
 
   return shouldDim;
+}
+
+interface NodeFloatState {
+  dx: number;
+  dy: number;
+  damp: number; // 0 = parked (hovered/dragged), 1 = gently floating
+  phaseX: number;
+  phaseY: number;
+  freqX: number;
+  freqY: number;
+  ampScale: number;
+}
+
+function hashNodeSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
+/**
+ * Subtle underwater weightless drift for native Obsidian Graph View nodes.
+ * Uses delta-offset tracking so D3 physics / user dragging / panning never accumulate drift,
+ * hovering or dragging smoothly parks that node in place, and zero ghost duplicates are ever drawn.
+ */
+export class NativeNodeAmbientFloat {
+  private states = new Map<string, NodeFloatState>();
+  private lastStepPerf = 0;
+
+  public step(
+    leaf: WorkspaceLeaf,
+    perfNow: number,
+    frozen: boolean
+  ): boolean {
+    if (frozen) return false;
+    // Gentle ~30fps cadence keeps CPU whisper-quiet while looking silky smooth
+    if (this.lastStepPerf > 0 && perfNow - this.lastStepPerf < 32) {
+      return this.states.size > 0;
+    }
+    this.lastStepPerf = perfNow;
+
+    try {
+      const view = leaf.view as unknown as { renderer?: NativeGraphRendererLike };
+      const renderer = view?.renderer;
+      const nodes = renderer?.nodes;
+      if (!renderer || !Array.isArray(nodes) || nodes.length === 0) return false;
+
+      // Keep visual amplitude ~2.3–3.1 screen px regardless of zoom level
+      const scale =
+        typeof renderer.scale === "number" && Number.isFinite(renderer.scale)
+          ? Math.max(0.35, Math.min(2.6, renderer.scale))
+          : 1;
+      const baseWorldAmp = 2.65 / scale;
+
+      // Shared deep-sea slow current (9.5s period) blended with per-node 7–11s elliptical drift
+      const seaAngle = perfNow * 0.00066;
+      const seaX = Math.sin(seaAngle) * 0.28;
+      const seaY = Math.cos(seaAngle * 0.85) * 0.28;
+
+      const highlightNode = renderer.highlightNode;
+      const dragNode = renderer.dragNode;
+      let anyMoved = false;
+
+      for (const node of nodes) {
+        if (
+          !node ||
+          typeof node.id !== "string" ||
+          typeof node.x !== "number" ||
+          typeof node.y !== "number" ||
+          !Number.isFinite(node.x) ||
+          !Number.isFinite(node.y)
+        ) {
+          continue;
+        }
+
+        let st = this.states.get(node.id);
+        if (!st) {
+          const s1 = hashNodeSeed(node.id);
+          const s2 = hashNodeSeed(node.id + ":y");
+          st = {
+            dx: 0,
+            dy: 0,
+            damp: 0,
+            phaseX: s1 * Math.PI * 2,
+            phaseY: s2 * Math.PI * 2,
+            // 7.2s ~ 11.2s slow organic period
+            freqX: 0.00056 + s1 * 0.00031,
+            freqY: 0.00052 + s2 * 0.00030,
+            ampScale: 0.78 + ((s1 + s2) % 1) * 0.40,
+          };
+          this.states.set(node.id, st);
+        }
+
+        // Recover natural base coordinate before applying new delta (zero cumulative drift!)
+        const baseX = node.x - st.dx;
+        const baseY = node.y - st.dy;
+
+        // Smoothly park the node whenever user hovers or drags it
+        const isHeld = node === highlightNode || node === dragNode;
+        const targetDamp = isHeld ? 0 : 1;
+        st.damp += (targetDamp - st.damp) * (isHeld ? 0.28 : 0.07);
+        if (st.damp < 0.005) st.damp = 0;
+
+        const amp = baseWorldAmp * st.ampScale * st.damp;
+        const nextDx = (Math.sin(perfNow * st.freqX + st.phaseX) * 0.78 + seaX) * amp;
+        const nextDy = (Math.cos(perfNow * st.freqY + st.phaseY) * 0.78 + seaY) * amp;
+
+        if (Math.abs(nextDx - st.dx) > 0.001 || Math.abs(nextDy - st.dy) > 0.001) {
+          node.x = baseX + nextDx;
+          node.y = baseY + nextDy;
+          st.dx = nextDx;
+          st.dy = nextDy;
+          anyMoved = true;
+        }
+      }
+
+      if (anyMoved) {
+        renderer.changed?.();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public reset(leaf: WorkspaceLeaf): void {
+    try {
+      const view = leaf.view as unknown as { renderer?: NativeGraphRendererLike };
+      const renderer = view?.renderer;
+      const nodes = renderer?.nodes;
+      if (renderer && Array.isArray(nodes)) {
+        for (const node of nodes) {
+          if (!node || typeof node.id !== "string") continue;
+          const st = this.states.get(node.id);
+          if (st && typeof node.x === "number" && typeof node.y === "number") {
+            node.x -= st.dx;
+            node.y -= st.dy;
+          }
+        }
+        renderer.changed?.();
+      }
+    } catch {
+      // ignore
+    }
+    this.states.clear();
+  }
 }

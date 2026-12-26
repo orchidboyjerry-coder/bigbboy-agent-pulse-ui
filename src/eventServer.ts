@@ -63,8 +63,8 @@ const JSONL_MAX_SKIP_BYTES = 4 * 1024 * 1024;
 export class ConstellationEventServer {
   private server: http.Server | null = null;
   private sseClients = new Set<http.ServerResponse>();
-  private jsonlTimer: ReturnType<typeof setInterval> | null = null;
   private jsonlOffset = 0;
+  private jsonlTimer: ReturnType<typeof setInterval> | null = null;
   private boundPort = 0;
   private lastError = "";
   private lastPacketAt = 0;
@@ -439,9 +439,18 @@ export class ConstellationEventServer {
   }
 
   private stopServerOnly(): void {
+    for (const client of this.sseClients) {
+      try {
+        client.end();
+      } catch {
+        // ignore client close errors
+      }
+    }
+    this.sseClients.clear();
     if (this.server) {
       try {
         this.server.close();
+        (this.server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
       } catch {
         // ignore close errors
       }
@@ -491,51 +500,4 @@ export class ConstellationEventServer {
     }
   }
 
-  public startJsonlTailer(): void {
-    this.stopJsonlTailer();
-    const filePath = this.callbacks.getJsonlPath?.();
-    if (!filePath) return;
-    this.pollJsonlFile(filePath, true);
-    this.jsonlTimer = setInterval(() => this.pollJsonlFile(filePath, false), 1200);
-  }
-
-  public stopJsonlTailer(): void {
-    if (this.jsonlTimer) {
-      clearInterval(this.jsonlTimer);
-      this.jsonlTimer = null;
-    }
-    for (const client of this.sseClients) {
-      try { client.end(); } catch { /* ignore */ }
-    }
-    this.sseClients.clear();
-  }
-
-  private pollJsonlFile(filePath: string, initialCatchup: boolean): void {
-    try {
-      if (!fs.existsSync(filePath)) return;
-      const st = fs.statSync(filePath);
-      if (st.size < this.jsonlOffset) this.jsonlOffset = 0;
-      if (st.size === this.jsonlOffset) return;
-      const startPos = initialCatchup ? Math.max(0, st.size - 16384) : this.jsonlOffset;
-      const fd = fs.openSync(filePath, "r");
-      const buf = Buffer.alloc(st.size - startPos);
-      fs.readSync(fd, buf, 0, buf.length, startPos);
-      fs.closeSync(fd);
-      this.jsonlOffset = st.size;
-      const lines = buf.toString("utf8").split(/\r?\n/).filter((l) => l.trim().startsWith("{"));
-      const slice = initialCatchup ? lines.slice(-12) : lines;
-      for (const line of slice) {
-        try {
-          const parsed = JSON.parse(line);
-          if (parsed && typeof parsed === "object" && (parsed.bot_id || parsed.bot_name || parsed.target_path)) {
-            this.callbacks.onEvent(parsed);
-          }
-        } catch {
-          // Ignore malformed JSONL line
-        }
-      }
-    } catch {
-      // Ignore transient file read error
-    }
-  }
 }

@@ -31,6 +31,9 @@ if (manifest.version !== pkg.version) {
 if (!versions[manifest.version]) {
   fail(`versions.json missing entry for ${manifest.version}`);
 }
+if (/obsidian/i.test(manifest.description || "")) {
+  fail("manifest.json description must not contain 'Obsidian'");
+}
 
 // 3. Scan src/*.ts and styles.css for marketplace red lines
 const srcDir = path.join(root, "src");
@@ -45,7 +48,7 @@ const css = fs.readFileSync(path.join(root, "styles.css"), "utf8");
 if (/!important/i.test(css)) fail("styles.css contains !important");
 
 // 4. Verify zero stray debug artifacts
-const forbidden = ["preview.html", "verify-chrome.mjs", "verify-preview.html", "shots", "dist-plugin"];
+const forbidden = ["preview.html", "verify-chrome.mjs", "verify-preview.html", "shots", "dist-plugin", "assets/eyeball-concept.jpg"];
 for (const item of forbidden) {
   if (fs.existsSync(path.join(root, item))) {
     fail(`Stray debug artifact still exists: ${item}`);

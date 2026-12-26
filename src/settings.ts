@@ -1,5 +1,5 @@
-import { App, Notice, PluginSettingTab, Setting } from "obsidian";
-import { getExtStrings, getStrings } from "./i18n";
+import { App, Notice, PluginSettingTab, Setting, requestUrl } from "obsidian";
+import { getExtStrings, getRuntimeStrings, getStrings } from "./i18n";
 import type BigBBoyAgentPulsePlugin from "./main";
 import { DockSide, hexToRgbString, pickPaletteColor } from "./types";
 
@@ -61,29 +61,34 @@ export class ConstellationSettingTab extends PluginSettingTab {
     statusBox.addClass(initOk ? "is-ok" : "is-err");
     statusBox.setText(
       initOk
-        ? `● 127.0.0.1:${this.plugin.eventServer.getBoundPort()} · Active Agents: ${diagInit.activeAgents.length} · Graph Nodes: ${diagInit.nativeNodesCount} (${diagInit.vaultNotesCount} notes)`
-        : `● Server offline (${this.plugin.eventServer.getLastError() || "not listening"})`
+        ? str.wizardStatusListening(
+            this.plugin.eventServer.getBoundPort(),
+            diagInit.activeAgents.length,
+            diagInit.nativeNodesCount,
+            diagInit.vaultNotesCount
+          )
+        : str.wizardStatusOffline(this.plugin.eventServer.getLastError() || str.healthOff)
     );
 
     const runHealthCheck = async () => {
       statusBox.removeClass("is-ok", "is-err");
-      statusBox.setText("Checking http://127.0.0.1:" + wPort + "/health ...");
+      statusBox.setText(str.wizardStatusChecking(wPort));
       try {
-        const res = await fetch(`http://127.0.0.1:${wPort}/health`, { method: "GET" });
-        const data = (await res.json()) as { ok?: boolean; port?: number };
+        const res = await requestUrl({ url: `http://127.0.0.1:${wPort}/health`, method: "GET", throw: false });
+        const data = (res.json || {}) as { ok?: boolean; port?: number };
         const d = this.plugin.overlayManager.getDiagnostics();
-        if (res.ok && data?.ok !== false) {
+        if (res.status >= 200 && res.status < 300 && data?.ok !== false) {
           statusBox.addClass("is-ok");
           statusBox.setText(
-            `✓ 127.0.0.1:${wPort}/health OK · Active Agents: ${d.activeAgents.length} · Graph Nodes: ${d.nativeNodesCount} (${d.vaultNotesCount} notes)`
+            str.wizardHealthOk(wPort, d.activeAgents.length, d.nativeNodesCount, d.vaultNotesCount)
           );
         } else {
           statusBox.addClass("is-err");
-          statusBox.setText(`✕ HTTP ${res.status} on 127.0.0.1:${wPort}/health`);
+          statusBox.setText(str.wizardHealthErr(res.status, wPort));
         }
       } catch (err) {
         statusBox.addClass("is-err");
-        statusBox.setText(`✕ Cannot reach 127.0.0.1:${wPort}/health (${err instanceof Error ? err.message : String(err)})`);
+        statusBox.setText(str.wizardHealthUnreachable(wPort, err instanceof Error ? err.message : String(err)));
       }
     };
 
@@ -103,12 +108,14 @@ export class ConstellationSettingTab extends PluginSettingTab {
       try {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (wTok) headers["Authorization"] = `Bearer ${wTok}`;
-        const res = await fetch(`http://127.0.0.1:${wPort}/event`, {
+        const res = await requestUrl({
+          url: `http://127.0.0.1:${wPort}/event`,
           method: "POST",
           headers,
           body: JSON.stringify(payload),
+          throw: false,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
       } catch {
         this.plugin.overlayManager.handleEvent(payload);
       }
@@ -117,14 +124,14 @@ export class ConstellationSettingTab extends PluginSettingTab {
     };
 
     new Setting(wizardCard)
-      .setName("Live Diagnostics & Pulse")
+      .setName(str.wizardLiveDiagHeading)
       .addButton((b) => b.setButtonText(str.wizardHealthBtn).onClick(() => void runHealthCheck()))
       .addButton((b) =>
         b.setCta().setButtonText(str.wizardPulseBtn).onClick(() => void sendRealTestPulse())
       );
 
     new Setting(wizardCard)
-      .setName("Quick Copy")
+      .setName(str.wizardQuickCopyHeading)
       .addButton((b) => b.setButtonText(str.wizardCopyCurl).onClick(() => this.copySnippet("curl", wCurl)))
       .addButton((b) =>
         b.setButtonText(str.wizardCopyHook).onClick(() => this.copySnippet("Codex / Claude Hook", wHook))
@@ -317,7 +324,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
 
     // Collapsible advanced visual toggles
     const advDetails = containerEl.createEl("details", { cls: "t1p-settings-details" });
-    advDetails.createEl("summary", { text: "Advanced Visual Effects" });
+    advDetails.createEl("summary", { text: str.setAdvVisualHeading });
 
     new Setting(advDetails)
       .setName(str.setLabels)
@@ -330,15 +337,6 @@ export class ConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(advDetails)
-      .setName(str.setOneHop)
-      .setDesc(str.setOneHopDesc)
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.enableOneHopRipple).onChange(async (value) => {
-          this.plugin.settings.enableOneHopRipple = value;
-          await this.plugin.saveSettings();
-        })
-      );
 
     new Setting(advDetails)
       .setName(str.setHandoff)
@@ -439,6 +437,21 @@ export class ConstellationSettingTab extends PluginSettingTab {
               .split(/\r?\n/)
               .map((s) => s.trim())
               .filter(Boolean);
+            await this.plugin.saveSettings();
+          })
+      );
+
+
+    const rt = getRuntimeStrings(this.plugin.settings.language);
+    new Setting(containerEl)
+      .setName(rt.setReportFolder)
+      .setDesc(rt.setReportFolderDesc)
+      .addText((text) =>
+        text
+          .setPlaceholder("Agent-Pulse-Reports")
+          .setValue(this.plugin.settings.reportFolder ?? "Agent-Pulse-Reports")
+          .onChange(async (value) => {
+            this.plugin.settings.reportFolder = value.trim();
             await this.plugin.saveSettings();
           })
       );
