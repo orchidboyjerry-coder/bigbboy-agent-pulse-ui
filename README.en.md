@@ -1,13 +1,15 @@
-# BigBBoy Agent Pulse UI (`v0.12.0`)
+# BigBBoy Agent Pulse UI (`v0.13.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Turn Obsidian's native Graph View & Local Graph into a live multi-AI-Agent command center: real bot avatars, concurrent read/write pulse beams, live dynamic ranking, 6-dimension node telemetry, 5x replay, and vault health audits.**
 
 - **Author**: `orchidboy92jerry` (Brand: **BigBBoy**)
-- **Version**: `0.12.0` (Obsidian `1.7.2+` Desktop)
+- **Version**: `0.13.0` (Obsidian `1.7.2+` Desktop)
 - **Official Directory**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **License**: **All Rights Reserved** — Free for personal use in Obsidian; commercial use, redistribution, and derivative works are prohibited without written permission.
+
+- **v0.13.0 Interactive & Collaboration Overhaul**: Hover quick-action cards, right-click menus, `Shift+drag` assignment to Bot avatars or the Codex eyeball, `Bot ↔ Node ↔ Codex` tri-party relay sparks, concurrent write conflict shields, differentiated read/write/error node feedback, and unified `Bot + Codex` timeline replay (strict 8-language 1:1 parity).
 
 ![Light Mode Overview](./assets/hero-light.png)
 ![Dark Mode Overview](./assets/hero-dark.png)
@@ -15,7 +17,7 @@
 ---
 
 
-### What's New in v0.12.0
+### What's New in v0.13.0
 - **Cyber Circuit-Vein Eyeball Overhaul**: Replaced eyelid blinking with real-time 3D spherical sclera circuit-vein electric current supply (energized solder pads & workload surge pulses), gaze-leads-body anticipation, curved spring steering, idle curiosity inspection, 1:1 Graph View zoom scaling, and click-to-toggle elastic camera follow.
 - **Full-Random Continuous Demo Mode**: Removed fixed 5-scenario scripts and synchronized bursts; active bot count, shuffled full-viewport target nodes, per-beam duration (`3.6s–10.8s`), and decoupled long-range eyeball roaming are all independently randomized.
 - **Strict 8-Language 1:1 Parity & Visual Polish**: Full runtime + documentation parity across 8 languages, official BigBBoy brand icon, and high-contrast dark-mode beams.

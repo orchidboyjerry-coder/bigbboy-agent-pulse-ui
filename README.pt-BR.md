@@ -1,13 +1,15 @@
-# BigBBoy Agent Pulse UI (`v0.12.0`)
+# BigBBoy Agent Pulse UI (`v0.13.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Transforme o Graph View nativo do Obsidian em uma central multi-agente de IA em tempo real: avatares reais, feixes simultâneos de leitura/escrita, ranking dinâmico, telemetria em 6 dimensões e replay 5x.**
 
 - **Autor**: `orchidboy92jerry` (Marca **BigBBoy**)
-- **Versão**: `0.12.0` (Obsidian `1.7.2+` Desktop)
+- **Versão**: `0.13.0` (Obsidian `1.7.2+` Desktop)
 - **Loja oficial**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **Licença**: **All Rights Reserved** — Gratuito para uso pessoal no Obsidian; uso comercial, redistribuição e obras derivadas proibidos.
+
+- **v0.13.0 Atualização interativa e colaborativa**: cartão rápido ao passar o mouse, menu de contexto, `Shift+arrastar` para avatares Bot ou olho Codex, faíscas de revezamento `Bot ↔ Nota ↔ Codex`, escudo de conflito de escrita, feedback físico leitura/escrita/erro e replay cronológico unificado (8 idiomas 1:1).
 
 ![Light Mode](./assets/hero-light.png)
 ![Dark Mode](./assets/hero-dark.png)
@@ -15,7 +17,7 @@
 ---
 
 
-### Novidades na v0.12.0
+### Novidades na v0.13.0
 - **Reformulação completa do olho ciber-circuito**: o piscar foi removido e substituído por fluxo elétrico em tempo real nas veias-circuito 3D da esclera (com pads energizados e pulsos de carga), além de antecipação do olhar, trajetória curva elástica, inspeção ociosa, escala 1:1 com o zoom e câmera elástica ao clicar.
 - **Modo demo contínuo totalmente aleatório**: removidos os 5 roteiros fixos e disparos simultâneos; quantidade de bots ativos, nós aleatórios em toda a tela, duração individual (`3.6s–10.8s`) e patrulha de longa distância do olho agora são totalmente independentes e aleatórios.
 - **Paridade estrita 1:1 em 8 idiomas e polimento visual**: alinhamento completo entre plugin e os 8 documentos, ícone oficial BigBBoy e feixes de alto contraste no modo escuro.

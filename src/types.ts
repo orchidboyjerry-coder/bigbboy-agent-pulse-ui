@@ -255,7 +255,7 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   enableLocalGraph: true,
   dockSide: "right",
   dockMode: "full",
-  language: "auto",
+  language: "zh",
   watchVaultWrites: true,
   showNodeLabelsOnActive: true,
   softGraphLinks: true,

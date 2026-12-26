@@ -1,13 +1,15 @@
-# BigBBoy Agent Pulse UI (`v0.12.0`)
+# BigBBoy Agent Pulse UI (`v0.13.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Obsidian ネイティブのグラフビュー（Graph View / Local Graph）上で、複数 AI Agent の読み書きパルス光線、リアルアバター、動的ランキング、6次元ノードテレメトリ、5倍速リプレイをリアルタイム可視化。**
 
 - **作者**：`orchidboy92jerry`（ブランド **BigBBoy**）
-- **バージョン**：`0.12.0`（Obsidian `1.7.2+` デスクトップ対応）
+- **バージョン**：`0.13.0`（Obsidian `1.7.2+` デスクトップ対応）
 - **公式ストア**：[Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **ライセンス**：**All Rights Reserved**（個人利用無料／商用利用・再配布・改変配布禁止）
+
+- **v0.13.0 対話 & 連携アップデート**：ホバークイックカード、右クリックメニュー、`Shift+ドラッグ` による Bot アバター / Codex アイボールへの直接割当、`Bot ↔ ノード ↔ Codex` 三者リレースパーク、同時書き込み競合シールド、読取/書込/エラー物理フィードバック、統合タイムライン再生（8言語 1:1 対応）。
 
 ![Light Mode](./assets/hero-light.png)
 ![Dark Mode](./assets/hero-dark.png)
@@ -15,7 +17,7 @@
 ---
 
 
-### v0.12.0 の主な更新
+### v0.13.0 の主な更新
 - **サイバー回路アイボール全面刷新**：まばたきを廃止し、3D球面強膜の回路血管を流れるリアルタイム電流供給（ハンダパッド発光・負荷サージ対応）へ置換。視線先行・曲線スプリング移動・待機探索・1:1 ズーム連動・クリック弾性追従を搭載。
 - **完全ランダム連続デモモード**：固定5シナリオと一斉接続を撤廃し、稼働Bot数・全ノードからのランダム接続先・接続時間（`3.6s–10.8s`）・アイボールの遠距離巡回をすべて独立ランダム化。
 - **8言語 1:1 完全統一とビジュアル強化**：プラグイン本体と8言語ドキュメントを完全一致させ、公式 BigBBoy アイコンおよびダークモード高コントラスト接続線を実装。
