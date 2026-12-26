@@ -1,11 +1,11 @@
-# BigBBoy Agent Pulse UI (`v0.11.0`)
+# BigBBoy Agent Pulse UI (`v0.12.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Obsidian 기본 그래프 뷰(Graph View / Local Graph) 위에 다중 AI Agent 실시간 읽기/쓰기 펄스 빔, 실제 아바타, 동적 랭킹, 6차원 노드 텔레메트리, 5배속 리플레이를 오버레이합니다.**
 
 - **작성자**: `orchidboy92jerry` (브랜드 **BigBBoy**)
-- **버전**: `0.11.0` (Obsidian `1.7.2+` 데스크톱 지원)
+- **버전**: `0.12.0` (Obsidian `1.7.2+` 데스크톱 지원)
 - **공식 스토어**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **라이선스**: **All Rights Reserved** (개인 무료 사용 / 상업적 이용·재배포·2차 수정 배포 금지)
 
@@ -13,6 +13,12 @@
 ![Dark Mode](./assets/hero-dark.png)
 
 ---
+
+
+### v0.12.0 주요 업데이트
+- **사이버 회로 안구 전면 개편**: 눈 깜빡임을 제거하고 3D 구면 공막 회로 혈관의 실시간 전류 공급(솔더 패드 점등 및 부하 서지 펄스)으로 교체했으며, 시선 선행, 곡선 스프링 이동, 대기 탐색, 1:1 줌 연동 및 클릭 탄성 카메라 추적을 추가했습니다.
+- **완전 랜덤 연속 데모 모드**: 고정 5개 시나리오와 동시 연결을 제거하고 활성 봇 수, 전체 뷰포트 랜덤 노드, 개별 연결 시간(`3.6s–10.8s`), 안구 원거리 순회 리듬을 모두 독립 랜덤화했습니다.
+- **8개 언어 1:1 엄격 동기화 및 비주얼 개선**: 플러그인 본체와 8개 언어 문서를 1:1로 통일하고 공식 BigBBoy 로고 아이콘과 다크 모드 고대비 빔을 적용했습니다.
 
 ## 전체 기능 안내
 

@@ -1,11 +1,11 @@
-# BigBBoy Agent Pulse UI (`v0.11.0`)
+# BigBBoy Agent Pulse UI (`v0.12.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Verwandelt Obsidians nativen Graph View & Local Graph in eine Live-Schaltzentrale für mehrere KI-Agenten: echte Avatare, gleichzeitige Lese-/Schreibstrahlen, dynamisches Ranking, 6-Dimensionen-Telemetrie und 5x-Replay.**
 
 - **Autor**: `orchidboy92jerry` (Marke **BigBBoy**)
-- **Version**: `0.11.0` (Obsidian `1.7.2+` Desktop)
+- **Version**: `0.12.0` (Obsidian `1.7.2+` Desktop)
 - **Offizielles Verzeichnis**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **Lizenz**: **All Rights Reserved** — Kostenlos für persönliche Nutzung in Obsidian; kommerzielle Nutzung, Weiterverbreitung und Derivate untersagt.
 
@@ -13,6 +13,12 @@
 ![Dark Mode](./assets/hero-dark.png)
 
 ---
+
+
+### Neu in v0.12.0
+- **Cyber-Schaltkreis-Augapfel komplett überarbeitet**: Blinzeln durch Echtzeit-Stromversorgung in den 3D-Sklera-Leiterbahnen ersetzt (inkl. aufleuchtender Lötpads & Last-Stromstöße), plus blickgeführte Bewegung, kurvige Federsteuerung, Leerlauf-Erkundung, 1:1-Zoom-Skalierung und elastische Kamerafolge.
+- **Vollständig zufälliger Dauer-Demomodus**: Feste 5 Szenarien und synchrone Schübe entfernt; aktive Bot-Anzahl, zufällige Zielknoten im gesamten Sichtfeld, Verbindungsdauer (`3.6s–10.8s`) und weiträumiges Augapfel-Roaming laufen völlig unabhängig zufällig.
+- **Strikte 8-Sprachen-1:1-Parität & Optik**: Vollständige Übereinstimmung von Plugin und allen 8 Dokumentationen, offizielles BigBBoy-Logo und kontrastreiche Dark-Mode-Strahlen.
 
 ## Vollständige Funktionsübersicht
 

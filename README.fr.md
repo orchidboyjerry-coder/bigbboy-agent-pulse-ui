@@ -1,11 +1,11 @@
-# BigBBoy Agent Pulse UI (`v0.11.0`)
+# BigBBoy Agent Pulse UI (`v0.12.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **Transformez le Graph View natif d'Obsidian en centre de contrôle multi-agents IA en temps réel : vrais avatars, faisceaux lecture/écriture simultanés, classement dynamique, télémétrie 6 dimensions et replay 5x.**
 
 - **Auteur** : `orchidboy92jerry` (Marque **BigBBoy**)
-- **Version** : `0.11.0` (Obsidian `1.7.2+` Desktop)
+- **Version** : `0.12.0` (Obsidian `1.7.2+` Desktop)
 - **Boutique officielle** : [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **Licence** : **All Rights Reserved** — Gratuit pour usage personnel dans Obsidian ; usage commercial, redistribution et œuvres dérivées interdits.
 
@@ -13,6 +13,12 @@
 ![Dark Mode](./assets/hero-dark.png)
 
 ---
+
+
+### Nouveautés de la v0.12.0
+- **Refonte complète de l’œil cyber-circuit** : suppression du clignement au profit d’une alimentation électrique en temps réel dans les veines-circuits 3D de la sclère (pastilles illuminées et surtensions selon la charge), avec anticipation du regard, trajectoires courbes élastiques, exploration au repos, zoom 1:1 et suivi caméra élastique.
+- **Mode démo continu 100 % aléatoire** : suppression des 5 scénarios fixes et des salves synchronisées ; nombre de bots actifs, nœuds cibles aléatoires sur toute la vue, durée par faisceau (`3.6s–10.8s`) et patrouille longue distance de l’œil sont tous indépendants et aléatoires.
+- **Parité stricte 1:1 en 8 langues & finition visuelle** : alignement complet du plugin et des 8 documentations, icône officielle BigBBoy et faisceaux haute lisibilité en mode sombre.
 
 ## Guide complet des fonctionnalités
 

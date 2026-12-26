@@ -1,11 +1,11 @@
-# BigBBoy Agent Pulse UI (`v0.11.0`)
+# BigBBoy Agent Pulse UI (`v0.12.0`)
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
 
 > **把你的 Obsidian 原生关系图谱（Graph View / Local Graph）变成多 AI Agent 实时工作指挥台：真实头像、并发读写光束、动态排名、6 维节点遥测、5 倍速回放与知识库体检，一步到位。**
 
 - **作者**：`orchidboy92jerry`（品牌 **BigBBoy**）
-- **当前版本**：`0.11.0`（支持 Obsidian `1.7.2+` 桌面端）
+- **当前版本**：`0.12.0`（支持 Obsidian `1.7.2+` 桌面端）
 - **官方商城**：[Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
 - **版权协议**：**All Rights Reserved（保留所有权利）** — 免费供个人在 Obsidian 中安装使用；禁止商用、二次分发与衍生修改（详见底部版权声明）
 
@@ -13,6 +13,12 @@
 ![深色模式全景展示](./assets/hero-dark.png)
 
 ---
+
+
+### v0.12.0 更新亮点
+- **赛博电路眼球全维度重构**：取消眼睑眨眼，改为 18 扇区 3D 球面巩膜电路血丝实时电流供给（含焊盘过流点亮与负载浪涌脉冲）；新增视线先行、弧线弹性巡航、待机好奇巡检、图谱 1:1 缩放与点击弹性跟随。
+- **全量真随机连续测试模式**：移除固定 5 套剧本与齐拍连线；Bot 活跃数量、全视口随机目标节点、单条连线时长（`3.6s–10.8s`）及眼球远距巡游节奏全部独立真随机。
+- **8 国语言严格 1:1 对齐与视觉升级**：插件本体与 8 份文档全面对齐（默认简体中文、零硬编码、零繁体），升级官方 BigBBoy Logo 图标与深色模式高对比度连线。
 
 ## 全功能一览
 
