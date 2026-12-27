@@ -1035,7 +1035,6 @@
   width: 48px;
   padding: 0;
   gap: 16px;
-  transition: opacity 0.45s ease;
   align-items: center;
   background: transparent;
   border: none;
@@ -3479,6 +3478,7 @@
 
 .t1p-replay-wave-bar {
   width: 2px;
+  height: 6px;
   border-radius: 9999px;
   background: rgba(100, 116, 139, 0.30);
   transition: background-color 140ms ease, height 180ms ease;
@@ -4219,7 +4219,7 @@
 
 /* Compact monospace short code beside avatar (mini mode only) */
 .t1p-avatar-code {
-  font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -5124,4 +5124,19 @@
 @keyframes t1p-rescan-pulse {
   from { opacity: 1; }
   to { opacity: 0.6; }
+}
+
+/* Review fix (no-static-styles-assignment): static inline styles moved into classes */
+.t1p-popover-measure {
+  left: 0px;
+  top: 0px;
+}
+
+/* Specificity (0,5,0) beats every .t1p-card transition rule */
+.t1p-dock.t1p-dock-frameless .t1p-cards .t1p-card.t1p-flip-no-transition {
+  transition: none;
+}
+
+.t1p-dock.t1p-dock-frameless .t1p-cards .t1p-card.t1p-flip-animate {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }

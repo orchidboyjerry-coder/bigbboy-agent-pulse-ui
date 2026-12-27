@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian ネイティブ Graph View 上で動くマルチエージェント実況パルス、Codex サイバーアイボール & 6 次元ボルト遠隔監視コンソール（<code>v0.14.0</code>）</strong>
+  <strong>Obsidian ネイティブ Graph View 上で動くマルチエージェント実況パルス、Codex サイバーアイボール & 6 次元ボルト遠隔監視コンソール（<code>v0.14.1</code>）</strong>
 </p>
 
 <p align="center">
@@ -14,13 +14,13 @@
 
 > [!NOTE]
 > **公式実機デモ動画メインステージ（制作中）**
-> このエリアは `v0.14.0` 公式デモ動画（複数 Bot の並列パルス、Codex サイバーアイボール追跡、`Shift+ドラッグ` 指示、三者リレー弧線、5 倍速統合リプレイ）の埋め込み用に予約されています。動画完成後に直接差し替えられ、旧版の静的スクリーンショットは使用しません。
+> このエリアは `v0.14.1` 公式デモ動画（複数 Bot の並列パルス、Codex サイバーアイボール追跡、`Shift+ドラッグ` 指示、三者リレー弧線、5 倍速統合リプレイ）の埋め込み用に予約されています。動画完成後に直接差し替えられ、旧版の静的スクリーンショットは使用しません。
 
 ---
 
-## v0.14.0 リリースノート
+## v0.14.1 リリースノート
 
-**BigBBoy Agent Pulse UI v0.14.0** —— 操作していないあいだ、Codex サイバーアイがネイティブの関係グラフを静かに巡回します。
+**BigBBoy Agent Pulse UI v0.14.1** —— 操作していないあいだ、Codex サイバーアイがネイティブの関係グラフを静かに巡回します。
 
 ### ハイライト
 
@@ -34,7 +34,7 @@
 ### 最新の実機スクリーンショット
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
   <sub><b>クローズアップ主視覚（ワイド）</b> · サイバー眼球マクロ・有機毛細血管・1:1 ネイティブ実双方向リンク点灯</sub>
 </p>
 
@@ -162,7 +162,7 @@ curl -X POST http://127.0.0.1:18923/event \
 
 ### 方法 1：GitHub Release から手動インストール（現在推奨）
 
-1. [GitHub Releases ページ](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) から最新版（`v0.14.0`）の `main.js`、`manifest.json`、`styles.css` の 3 ファイルをダウンロードします。
+1. [GitHub Releases ページ](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) から最新版（`v0.14.1`）の `main.js`、`manifest.json`、`styles.css` の 3 ファイルをダウンロードします。
 2. `<Vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/` フォルダを作成し、3 ファイルを配置します。
 3. Obsidian の **設定 → コミュニティプラグイン** で一覧を再読み込みし、**BigBBoy Agent Pulse UI** を有効化します。
 

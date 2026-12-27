@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian 原生关系图谱上的多 Agent 实况脉冲、Codex 赛博眼球与 6 维知识库遥测控制台（<code>v0.14.0</code>）</strong>
+  <strong>Obsidian 原生关系图谱上的多 Agent 实况脉冲、Codex 赛博眼球与 6 维知识库遥测控制台（<code>v0.14.1</code>）</strong>
 </p>
 
 <p align="center">
@@ -14,13 +14,13 @@
 
 > [!NOTE]
 > **官方实机演示视频主舞台（筹备中）**
-> 本位置已预留用于嵌入 `v0.14.0` 官方实机演示视频（展示多 Bot 并发光束、Codex 赛博眼球实时追踪、`Shift+拖拽` 派单、三方接力与 5 倍速回放）。视频定稿后将直接替换此处，不再使用旧版静态截图。
+> 本位置已预留用于嵌入 `v0.14.1` 官方实机演示视频（展示多 Bot 并发光束、Codex 赛博眼球实时追踪、`Shift+拖拽` 派单、三方接力与 5 倍速回放）。视频定稿后将直接替换此处，不再使用旧版静态截图。
 
 ---
 
-## v0.14.0 版本说明
+## v0.14.1 版本说明
 
-**BigBBoy Agent Pulse UI v0.14.0** —— 让 Codex 赛博眼球在你不操作时，安静地替你巡看整张原生关系图谱。
+**BigBBoy Agent Pulse UI v0.14.1** —— 让 Codex 赛博眼球在你不操作时，安静地替你巡看整张原生关系图谱。
 
 ### 本版亮点
 
@@ -34,7 +34,7 @@
 ### 最新实机效果截图
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
   <sub><b>细节特写（宽幅）</b> · 赛博眼球近景、暗红有机微血管与 1:1 点亮的原生真实双链</sub>
 </p>
 
@@ -162,7 +162,7 @@ curl -X POST http://127.0.0.1:18923/event \
 
 ### 方式一：GitHub Release 手动安装（当前推荐）
 
-1. 前往本仓库 [Releases 页面](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) 下载最新正式版（`v0.14.0`）附件中的 3 个文件：`main.js`、`manifest.json`、`styles.css`。
+1. 前往本仓库 [Releases 页面](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) 下载最新正式版（`v0.14.1`）附件中的 3 个文件：`main.js`、`manifest.json`、`styles.css`。
 2. 在你的 Obsidian 知识库目录中新建文件夹：`<你的知识库>/.obsidian/plugins/bigbboy-agent-pulse-ui/`，将上述 3 个文件放入其中。
 3. 打开 Obsidian → **设置 → 第三方插件**，刷新已安装插件列表并开启 **BigBBoy Agent Pulse UI**。
 

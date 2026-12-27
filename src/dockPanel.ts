@@ -447,7 +447,6 @@ export class DockPanel {
     this.replayWaveBars = [];
     for (let bi = 0; bi < 40; bi++) {
       const bar = waveEl.createSpan({ cls: "t1p-replay-wave-bar" });
-      bar.style.height = "6px";
       this.replayWaveBars.push(bar);
     }
     this.replaySliderEl = waveWrap.createEl("input", {
@@ -561,7 +560,7 @@ export class DockPanel {
       pointerId = null;
       dragging = false;
       this.dockEl.removeClass("is-dragging");
-      this.dockEl.style.transform = "";
+      this.dockEl.style.removeProperty("transform");
       if (this.snapGuideEl) this.snapGuideEl.addClass("is-hidden");
       try {
         if (this.dockEl.hasPointerCapture(e.pointerId)) {
@@ -949,10 +948,13 @@ export class DockPanel {
     const vw = win.innerWidth;
     const vh = win.innerHeight;
     const a = anchor.getBoundingClientRect();
-    pop.style.left = "0px";
-    pop.style.top = "0px";
+    // Reset to the origin via a CSS class so the measured size is not squeezed by a previous position.
+    pop.style.removeProperty("left");
+    pop.style.removeProperty("top");
+    pop.addClass("t1p-popover-measure");
     const w = pop.offsetWidth;
     const h = pop.offsetHeight;
+    pop.removeClass("t1p-popover-measure");
     const gap = 8;
     let top = a.bottom + gap;
     if (top + h > vh - 8 && a.top - gap - h >= 8) top = a.top - gap - h;
@@ -1842,8 +1844,9 @@ export class DockPanel {
         window.clearTimeout(prevTimer);
         this.flipTimers.delete(id);
       }
-      el.style.transition = "none";
-      el.style.transform = "";
+      el.removeClass("t1p-flip-animate");
+      el.addClass("t1p-flip-no-transition");
+      el.style.removeProperty("transform");
       before.set(id, el.getBoundingClientRect().top);
     }
     for (const id of orderedIds) {
@@ -1863,15 +1866,18 @@ export class DockPanel {
         this.flipTimers.delete(id);
       }
 
-      el.style.transition = "none";
+      el.removeClass("t1p-flip-animate");
+      el.addClass("t1p-flip-no-transition");
       el.style.transform = `translateY(${dy}px)`;
       void el.offsetHeight;
-      el.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
-      el.style.transform = "";
+      el.removeClass("t1p-flip-no-transition");
+      el.addClass("t1p-flip-animate");
+      el.style.removeProperty("transform");
 
       const t = window.setTimeout(() => {
-        el.style.transition = "";
-        el.style.transform = "";
+        el.removeClass("t1p-flip-animate");
+        el.removeClass("t1p-flip-no-transition");
+        el.style.removeProperty("transform");
         this.flipTimers.delete(id);
       }, 240);
       this.flipTimers.set(id, t);

@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Faisceaux d'impulsions multi-agents en temps réel, Œil Cyber Codex & télémétrie de coffre en 6 dimensions directement sur le Graph View natif d'Obsidian (<code>v0.14.0</code>)</strong>
+  <strong>Faisceaux d'impulsions multi-agents en temps réel, Œil Cyber Codex & télémétrie de coffre en 6 dimensions directement sur le Graph View natif d'Obsidian (<code>v0.14.1</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,13 +14,13 @@
 
 > [!NOTE]
 > **Scène vidéo officielle de démonstration en direct (en production)**
-> Cet emplacement est réservé à la vidéo officielle `v0.14.0` (faisceaux multi-bots simultanés, suivi en direct de l'Œil Cyber Codex, envoi par `Maj+Glisser`, arcs de relais tripartite et replay unifié 5x). Une fois finalisée, la vidéo sera intégrée directement ici à la place des anciennes captures statiques.
+> Cet emplacement est réservé à la vidéo officielle `v0.14.1` (faisceaux multi-bots simultanés, suivi en direct de l'Œil Cyber Codex, envoi par `Maj+Glisser`, arcs de relais tripartite et replay unifié 5x). Une fois finalisée, la vidéo sera intégrée directement ici à la place des anciennes captures statiques.
 
 ---
 
-## v0.14.0 Notes de version
+## v0.14.1 Notes de version
 
-**BigBBoy Agent Pulse UI v0.14.0** — Lorsque vous ne le pilotez pas, l’œil cyber Codex parcourt calmement le graphe de relations natif pour vous.
+**BigBBoy Agent Pulse UI v0.14.1** — Lorsque vous ne le pilotez pas, l’œil cyber Codex parcourt calmement le graphe de relations natif pour vous.
 
 ### Points forts
 
@@ -34,7 +34,7 @@
 ### Dernières captures réelles
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
   <sub><b>Gros plan Hero (Large)</b> · Macro œil cyber, capillaires organiques & liens natifs réels éclairés 1:1</sub>
 </p>
 
@@ -162,7 +162,7 @@ curl -X POST http://127.0.0.1:18923/event \
 
 ### Option 1 : Installation manuelle via GitHub Release (recommandée)
 
-1. Rendez-vous sur la [page GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) et téléchargez `main.js`, `manifest.json` et `styles.css` de la dernière version (`v0.14.0`).
+1. Rendez-vous sur la [page GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) et téléchargez `main.js`, `manifest.json` et `styles.css` de la dernière version (`v0.14.1`).
 2. Créez `<VotreCoffre>/.obsidian/plugins/bigbboy-agent-pulse-ui/` et placez-y ces 3 fichiers.
 3. Ouvrez Obsidian → **Paramètres → Plugins communautaires**, rechargez la liste et activez **BigBBoy Agent Pulse UI**.
 

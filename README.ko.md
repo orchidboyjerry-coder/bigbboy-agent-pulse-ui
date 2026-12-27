@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian 기본 Graph View 위에서 동작하는 멀티 에이전트 실시간 펄스, Codex 사이버 아이볼 & 6차원 볼트 텔레메트리 콘솔 (<code>v0.14.0</code>)</strong>
+  <strong>Obsidian 기본 Graph View 위에서 동작하는 멀티 에이전트 실시간 펄스, Codex 사이버 아이볼 & 6차원 볼트 텔레메트리 콘솔 (<code>v0.14.1</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,13 +14,13 @@
 
 > [!NOTE]
 > **공식 실기 데모 영상 메인 스테이지 (제작 중)**
-> 이 공간은 `v0.14.0` 공식 시연 영상(다중 Bot 병렬 펄스, Codex 사이버 아이볼 실시간 추적, `Shift+드래그` 작업 배정, 3자 릴레이 아크, 5배속 통합 리플레이)을 임베드하기 위해 예약되어 있습니다. 영상 완성 즉시 이곳에 직접 교체되며 구버전 정적 스크린샷은 사용하지 않습니다.
+> 이 공간은 `v0.14.1` 공식 시연 영상(다중 Bot 병렬 펄스, Codex 사이버 아이볼 실시간 추적, `Shift+드래그` 작업 배정, 3자 릴레이 아크, 5배속 통합 리플레이)을 임베드하기 위해 예약되어 있습니다. 영상 완성 즉시 이곳에 직접 교체되며 구버전 정적 스크린샷은 사용하지 않습니다.
 
 ---
 
-## v0.14.0 릴리스 노트
+## v0.14.1 릴리스 노트
 
-**BigBBoy Agent Pulse UI v0.14.0** — 직접 조작하지 않는 동안 Codex 사이버 안구가 네이티브 관계 그래프를 조용히 순찰합니다.
+**BigBBoy Agent Pulse UI v0.14.1** — 직접 조작하지 않는 동안 Codex 사이버 안구가 네이티브 관계 그래프를 조용히 순찰합니다.
 
 ### 주요 변경
 
@@ -34,7 +34,7 @@
 ### 최신 실제 화면 스크린샷
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
   <sub><b>클로즈업 히어로 (와이드)</b> · 사이버 아이볼 매크로 · 유기적 모세혈관 · 1:1 네이티브 실제 링크 점등</sub>
 </p>
 
@@ -162,7 +162,7 @@ curl -X POST http://127.0.0.1:18923/event \
 
 ### 방법 1: GitHub Release 수동 설치 (현재 권장)
 
-1. [GitHub Releases 페이지](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases)에서 최신 정식 버전(`v0.14.0`)의 `main.js`, `manifest.json`, `styles.css` 3개 파일을 다운로드합니다.
+1. [GitHub Releases 페이지](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases)에서 최신 정식 버전(`v0.14.1`)의 `main.js`, `manifest.json`, `styles.css` 3개 파일을 다운로드합니다.
 2. `<볼트 경로>/.obsidian/plugins/bigbboy-agent-pulse-ui/` 폴더를 만들고 3개 파일을 복사합니다.
 3. Obsidian → **설정 → 커뮤니티 플러그인**에서 목록을 새로 고치고 **BigBBoy Agent Pulse UI**를 활성화합니다.
 
