@@ -1,13 +1,13 @@
 # BigBBoy Agent Pulse UI · v0.14.0 发布说明
 
 > 作者：`orchidboy92jerry` · 品牌：`BigBBoy Agent Pulse UI`
-> 默认语言：简体中文。以下 8 国语言按同一结构 1:1 对齐。
+> 默认语言：简体中文。以下 8 国语言按同一结构 1:1 对齐，点击下方语言可直达对应文档，或展开对应语言版本说明。
 
-语言导航：简体中文 · English · 日本語 · 한국어 · Deutsch · Français · Español · Português (BR)
+**8 国语言文档 / Languages**：[简体中文](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.md) · [English](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.en.md) · [日本語](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ja.md) · [한국어](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ko.md) · [Deutsch](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.de.md) · [Français](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.fr.md) · [Español](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.es.md) · [Português (BR)](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.pt-BR.md)
 
 ---
 
-## 简体中文
+## 简体中文（默认）
 
 **BigBBoy Agent Pulse UI v0.14.0** —— 让 Codex 赛博眼球在你不操作时，安静地替你巡看整张原生关系图谱。
 
@@ -34,7 +34,8 @@
 
 ---
 
-## English
+<details>
+<summary><strong>English</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — When you are not driving it, the Codex cyber eyeball quietly patrols the native relationship graph for you.
 
@@ -59,9 +60,12 @@
 - Patrol only reads notes and links. Patrol itself does not write to the Vault.
 - The interface can switch live among 8 languages, and the health-check text on the patrol canvas follows the current language.
 
+</details>
+
 ---
 
-## 日本語
+<details>
+<summary><strong>日本語</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** —— 操作していないあいだ、Codex サイバーアイがネイティブの関係グラフを静かに巡回します。
 
@@ -86,9 +90,12 @@
 - 巡回はノートとリンクを読むだけで、巡回のために保管庫へ書き込みません。
 - 画面言語は 8 言語のあいだで即時に切り替えられ、巡回キャンバスの点検文言も現在の言語に従います。
 
+</details>
+
 ---
 
-## 한국어
+<details>
+<summary><strong>한국어</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — 직접 조작하지 않는 동안 Codex 사이버 안구가 네이티브 관계 그래프를 조용히 순찰합니다.
 
@@ -113,9 +120,12 @@
 - 순찰은 노트와 링크를 읽기만 하며, 순찰 때문에 보관함에 쓰지 않습니다.
 - 화면 언어는 8개 언어 사이에서 즉시 전환되며, 순찰 캔버스의 점검 문구도 현재 언어를 따릅니다.
 
+</details>
+
 ---
 
-## Deutsch
+<details>
+<summary><strong>Deutsch</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Wenn Sie es nicht selbst steuern, patrouilliert das Codex-Cyber-Auge den nativen Beziehungsgraphen ruhig für Sie.
 
@@ -140,9 +150,12 @@
 - Die Patrouille liest nur Notizen und Verknüpfungen. Sie schreibt dabei nichts in den Vault.
 - Die Oberflächensprache lässt sich live zwischen 8 Sprachen wechseln, und der Prüftext auf der Patrouillenfläche folgt der aktuellen Sprache.
 
+</details>
+
 ---
 
-## Français
+<details>
+<summary><strong>Français</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Lorsque vous ne le pilotez pas, l’œil cyber Codex parcourt calmement le graphe de relations natif pour vous.
 
@@ -167,9 +180,12 @@
 - La patrouille lit seulement les notes et les liens. Elle n’écrit rien dans le coffre.
 - La langue de l’interface peut changer en direct parmi 8 langues, et le texte de contrôle sur le canevas de patrouille suit la langue actuelle.
 
+</details>
+
 ---
 
-## Español
+<details>
+<summary><strong>Español</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Cuando no lo estás manejando, el ojo cibernético de Codex recorre en silencio el grafo de relaciones nativo por ti.
 
@@ -194,9 +210,12 @@
 - La patrulla solo lee notas y enlaces. No escribe nada en el almacén.
 - El idioma de la interfaz puede cambiar al momento entre 8 idiomas, y el texto de revisión del lienzo de patrulla sigue el idioma actual.
 
+</details>
+
 ---
 
-## Português (BR)
+<details>
+<summary><strong>Português (BR)</strong>（点击展开完整说明与截图）</summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Quando você não está no controle, o olho cibernético do Codex percorre em silêncio o grafo de relações nativo por você.
 
@@ -220,3 +239,5 @@
 
 - A patrulha só lê notas e links. Ela não grava nada no cofre.
 - O idioma da interface pode mudar na hora entre 8 idiomas, e o texto de verificação na tela da patrulha acompanha o idioma atual.
+
+</details>
