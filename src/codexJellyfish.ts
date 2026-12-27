@@ -559,6 +559,7 @@ export class CodexJellyfishRenderer {
   }
   private lastEventAt = 0;
   private idleSince = 0;
+  private idlePatrolHold = false;
   private handoverUntil = 0;
 
   // Spatial physics state
@@ -571,6 +572,12 @@ export class CodexJellyfishRenderer {
   private targetY = 0;
   private initializedPos = false;
   private followLocked = false;
+  private isHovered = false;
+  private radarExpand = 0;
+
+  public setHovered(hovered: boolean): void {
+    this.isHovered = hovered;
+  }
   private followToastText = "";
   private followToastUntil = 0;
   private pendingDraw: {
@@ -692,6 +699,10 @@ export class CodexJellyfishRenderer {
   private startledWide = 0;
   private circuitSurge = 0;
   private curiosity: CuriosityState = createCuriosityState();
+  private followHoldX = 0;
+  private followHoldY = 0;
+  private followHoldValid = false;
+  private followHoldSpotId = "";
   private curiosityCands: CuriosityCandidate[] = [];
   private camIds: string[] = [];
   private camPrevX: number[] = [];
@@ -1141,9 +1152,32 @@ export class CodexJellyfishRenderer {
     this.pendingNudgeY += dy;
     this.grappleHookPt.x += dx;
     this.grappleHookPt.y += dy;
+    this.overshootX += dx;
+    this.overshootY += dy;
+    this.brakeWakeX += dx;
+    this.brakeWakeY += dy;
+    this.jetRingX += dx;
+    this.jetRingY += dy;
+    // Idle curiosity target is a screen-space point: it must ride the camera pan too,
+    // otherwise the eyeball swims back toward the stale target while the follow camera
+    // re-centers it (positive feedback loop -> endless drift).
+    this.curiosity.targetX += dx;
+    this.curiosity.targetY += dy;
+    this.followHoldX += dx;
+    this.followHoldY += dy;
     for (const r of this.retracting) {
       r.pt.x += dx;
       r.pt.y += dy;
+    }
+    for (const ch of this.chains) {
+      for (let i = 0; i < ch.pts.length; i++) {
+        ch.pts[i].x += dx;
+        ch.pts[i].y += dy;
+        if (ch.prevPts[i]) {
+          ch.prevPts[i].x += dx;
+          ch.prevPts[i].y += dy;
+        }
+      }
     }
   }
 
@@ -1177,6 +1211,8 @@ export class CodexJellyfishRenderer {
     this.jetRingY = fy(this.jetRingY);
     this.curiosity.targetX = fx(this.curiosity.targetX);
     this.curiosity.targetY = fy(this.curiosity.targetY);
+    this.followHoldX = fx(this.followHoldX);
+    this.followHoldY = fy(this.followHoldY);
     this.recoilX *= k;
     this.recoilY *= k;
     for (const r of this.retracting) {
@@ -1263,6 +1299,69 @@ export class CodexJellyfishRenderer {
     const g = computeEyeballGaze(dx, dy, EYEBALL_R * s);
     const maxOff = Math.max(1e-4, EYEBALL_R * s * EYEBALL_MAX_GAZE_RATIO);
     return { x: g.offsetX / maxOff, y: g.offsetY / maxOff };
+  }
+
+  /** Idle auto-patrol: keep the eyeball present and gently roaming real nodes while nothing real is running. */
+  public setIdlePatrolHold(hold: boolean): void {
+    if (hold === this.idlePatrolHold) return;
+    this.idlePatrolHold = hold;
+    if (hold && !this.active) {
+      this.active = true;
+      this.appearAlpha = Math.max(this.appearAlpha, 0.05);
+      if (this.idleSince === 0) this.idleSince = Date.now();
+    }
+  }
+
+  public isIdlePatrolHolding(): boolean {
+    return this.idlePatrolHold;
+  }
+
+  private idlePatrolPinned = false;
+  /** Screen-space avoidance station (eyeball centre) chosen by the patrol director; null = legacy standoff. */
+  private idlePatrolStation: { x: number; y: number } | null = null;
+  private idlePatrolGazePt: { x: number; y: number } | null = null;
+
+  /** Park the idle eyeball centre exactly at an avoidance station and look toward the inspected cluster. */
+  public setIdlePatrolStation(station: { x: number; y: number } | null, gaze: { x: number; y: number } | null = null): void {
+    this.idlePatrolStation = station ? { x: station.x, y: station.y } : null;
+    this.idlePatrolGazePt = gaze ? { x: gaze.x, y: gaze.y } : null;
+  }
+
+  /**
+   * Energetic patrol director: pin the idle eyeball to a scheduled primary node.
+   * "approach" glides toward it, "inspect" holds station. Pass null to release back to curiosity.
+   */
+  public pinIdlePatrolSpot(id: string | null, phase: "approach" | "inspect" = "inspect"): void {
+    if (!id) {
+      if (this.idlePatrolPinned) {
+        this.idlePatrolPinned = false;
+        this.curiosity.phase = "wander";
+        this.curiosity.elapsed = 0;
+        this.curiosity.duration = 1.2;
+        this.curiosity.spotId = "";
+      }
+      return;
+    }
+    this.idlePatrolPinned = true;
+    this.curiosity.spotId = id;
+    this.curiosity.phase = phase;
+    this.curiosity.elapsed = 0;
+    this.curiosity.duration = 1e6;
+  }
+
+  /** Rendered screen-space sclera radius of the eyeball. */
+  public getEyeballScreenRadius(): number {
+    return EYEBALL_R * this.currentScale;
+  }
+
+  /** Node the idle eyeball is currently inspecting (for the soft scan ring). */
+  public getIdlePatrolSpot(): { id: string; inspecting: boolean } | null {
+    if (!this.idlePatrolHold || !this.curiosity.spotId) return null;
+    const ph = this.curiosity.phase;
+    if (ph === "approach" || ph === "inspect" || ph === "glance") {
+      return { id: this.curiosity.spotId, inspecting: ph !== "glance" };
+    }
+    return null;
   }
 
   public isVisible(): boolean {
@@ -1472,6 +1571,11 @@ export class CodexJellyfishRenderer {
   public getActiveNodeIds(): string[] {
     if (!this.isVisible()) return [];
     return this.lastResolved.map((r) => r.nodeId);
+  }
+
+  public getActiveWriteNodeIds(): string[] {
+    if (!this.isVisible()) return [];
+    return this.lastResolved.filter((r) => r.mode === "write").map((r) => r.nodeId);
   }
 
   public hitTest(mx: number, my: number): CodexJellyfishHoverInfo | null {
@@ -1894,12 +1998,13 @@ export class CodexJellyfishRenderer {
     ctx.arc(1.2, 1.8, R + 1.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Clean porcelain-white 3D sphere base (bright, clean studio shading matching eyeball-concept.jpg)
-    const sphereGrad = ctx.createRadialGradient(-R * 0.30, -R * 0.32, R * 0.06, 0, 0, R);
-    sphereGrad.addColorStop(0.0, "#FFFFFF");
-    sphereGrad.addColorStop(0.48, "#F2F6FA");
-    sphereGrad.addColorStop(0.80, "#DEE7F0");
-    sphereGrad.addColorStop(1.0, "#C4D1DF");
+    // 2. Strong 3D cold-porcelain sphere shading (#F6FBFF highlight -> #D8E4EC midtone -> #6C8090 deep limb shadow)
+    const sphereGrad = ctx.createRadialGradient(-R * 0.32, -R * 0.34, R * 0.05, 0, 0, R);
+    sphereGrad.addColorStop(0.0, isDarkTheme ? "#F6FBFF" : "#FFFFFF");
+    sphereGrad.addColorStop(0.38, isDarkTheme ? "#E8F0F6" : "#F4F7FA");
+    sphereGrad.addColorStop(0.68, isDarkTheme ? "#D8E4EC" : "#E1E9F1");
+    sphereGrad.addColorStop(0.88, isDarkTheme ? "#9EB3C2" : "#BAC8D6");
+    sphereGrad.addColorStop(1.0, isDarkTheme ? "#6C8090" : "#8FA3B5");
     ctx.globalAlpha = 0.99 * alpha;
     ctx.fillStyle = sphereGrad;
     ctx.beginPath();
@@ -1956,7 +2061,9 @@ export class CodexJellyfishRenderer {
       };
 
       const padStroke = (tone: "coral" | "steel" | "emerald"): string =>
-        tone === "coral" ? "#D64444" : tone === "steel" ? "#2A76B2" : "#16A686";
+        isDarkTheme
+          ? "rgba(112, 132, 148, 0.52)"
+          : tone === "coral" ? "#D64444" : tone === "steel" ? "#2A76B2" : "#16A686";
 
       const isAlertMode = gateMode === "alert";
       const surge = Math.max(0, Math.min(1, currentSurge));
@@ -1968,7 +2075,8 @@ export class CodexJellyfishRenderer {
           : 0.00038 + surge * 0.00035;
 
       const currentArcColor = (tone: "coral" | "steel" | "emerald"): string => {
-        if (isAlertMode) return "#FF4D4D";
+        if (isAlertMode) return "#FF6B3D";
+        if (isDarkTheme) return tone === "steel" ? "#7DD3FC" : "#22D3A8";
         if (tone === "coral") return "#FF7A7A";
         if (tone === "steel") return "#38BDF8";
         return "#34D399";
@@ -2015,11 +2123,11 @@ export class CodexJellyfishRenderer {
           if (p0.z <= 0.02 || p1.z <= 0.02) continue;
           const u = (k + 0.5) / (n - 1);
           const limb = Math.max(0, Math.min(1, (Math.min(p0.z, p1.z) - 0.02) / 0.24));
-          const baseA = (tr.isBranch ? 0.76 : 0.88) * limb * alpha;
+          const baseA = (isDarkTheme ? (tr.isBranch ? 0.44 : 0.56) : (tr.isBranch ? 0.76 : 0.88)) * limb * alpha;
           if (baseA < 0.02) continue;
           ctx.globalAlpha = baseA;
-          ctx.strokeStyle = toneRgb(tr.tone, u);
-          ctx.lineWidth = screenPx(baseWidthPx);
+          ctx.strokeStyle = isDarkTheme ? "rgba(110, 138, 158, 0.86)" : toneRgb(tr.tone, u);
+          ctx.lineWidth = screenPx(isDarkTheme ? (tr.isBranch ? 0.65 : 0.75) : baseWidthPx);
           ctx.beginPath();
           ctx.moveTo(p0.x * R, p0.y * R);
           ctx.lineTo(p1.x * R, p1.y * R);
@@ -2086,16 +2194,37 @@ export class CodexJellyfishRenderer {
     ctx.rotate(gaze.angle);
     ctx.scale(gaze.foreshorten, 1);
 
-    // Soft outer slate-blue limbal ring (#47657A)
-    const limbalGrad = ctx.createRadialGradient(0, 0, irisR * 0.74, 0, 0, irisR * 1.18);
-    limbalGrad.addColorStop(0.0, "rgba(56, 94, 118, 0.88)");
-    limbalGrad.addColorStop(0.65, "rgba(71, 108, 132, 0.48)");
-    limbalGrad.addColorStop(1.0, "rgba(71, 108, 132, 0.0)");
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = limbalGrad;
+    // Dark titanium outer mechanical iris bezel ring (#1e2a36) with precision gear notches
+    const bezelOuterR = irisR * 1.17;
+    const bezelInnerR = irisR * 1.01;
+    ctx.globalAlpha = 0.96 * alpha;
+    ctx.fillStyle = "#1E2A36";
     ctx.beginPath();
-    ctx.arc(0, 0, irisR * 1.18, 0, Math.PI * 2);
+    ctx.arc(0, 0, bezelOuterR, 0, Math.PI * 2);
     ctx.fill();
+
+    // Fine metallic titanium ring lines + 24 gear notches
+    ctx.globalAlpha = 0.72 * alpha;
+    ctx.strokeStyle = "#647C8F";
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.arc(0, 0, bezelOuterR - 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, bezelInnerR + 0.8, 0, Math.PI * 2);
+    ctx.stroke();
+    if (!compactLod) {
+      ctx.globalAlpha = 0.52 * alpha;
+      ctx.strokeStyle = "#94B3C7";
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      for (let g = 0; g < 24; g++) {
+        const ga = (g / 24) * Math.PI * 2;
+        ctx.moveTo(Math.cos(ga) * (bezelInnerR + 0.9), Math.sin(ga) * (bezelInnerR + 0.9));
+        ctx.lineTo(Math.cos(ga) * (bezelOuterR - 0.7), Math.sin(ga) * (bezelOuterR - 0.7));
+      }
+      ctx.stroke();
+    }
 
     // Rich jewel-like emerald-turquoise iris body
     const irisGrad = ctx.createRadialGradient(0, 0, pupilR * 0.82, 0, 0, irisR);
@@ -2117,7 +2246,7 @@ export class CodexJellyfishRenderer {
       const rIn = pupilR * (1.02 + (f % 3) * 0.05);
       const rOut = irisR * (0.80 + (f % 3) * 0.07);
       ctx.globalAlpha = Math.min(1, (f % 3 === 0 ? 0.78 : 0.46) * (1 + 0.35 * pupilLoad)) * alpha;
-      ctx.strokeStyle = f % 4 === 0 ? "#CCFBF1" : f % 2 === 0 ? "#34D399" : "#0A5F58";
+      ctx.strokeStyle = f % 4 === 0 ? "#5EFCE8" : f % 2 === 0 ? "#22D3A8" : "#0A5F58";
       ctx.lineWidth = f % 3 === 0 ? 0.72 : 0.48;
       ctx.beginPath();
       ctx.moveTo(Math.cos(ang) * rIn, Math.sin(ang) * rIn);
@@ -2198,15 +2327,107 @@ export class CodexJellyfishRenderer {
     ctx.fill();
 
 
+    // Crisp bottom-right ice-cyan rim bounce light (matches t_14.5.png porcelain bounce)
+    if (isDarkTheme) {
+      const bounceGrad = ctx.createRadialGradient(R * 0.48, R * 0.48, R * 0.12, R * 0.34, R * 0.34, R * 0.92);
+      bounceGrad.addColorStop(0.0, "rgba(120, 220, 245, 0.55)");
+      bounceGrad.addColorStop(0.45, "rgba(120, 220, 245, 0.18)");
+      bounceGrad.addColorStop(1.0, "rgba(120, 220, 245, 0.0)");
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = bounceGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp top-left diagonal specular highlight streak on porcelain dome
+    ctx.save();
+    ctx.rotate(-0.62);
+    ctx.globalAlpha = (isDarkTheme ? 0.58 : 0.42) * alpha;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.ellipse(-R * 0.28, -R * 0.56, R * 0.26, R * 0.082, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Bottom-right ice-cyan / emerald environmental rim bounce glow
+    if (isDarkTheme) {
+      ctx.save();
+      ctx.globalAlpha = 0.62 * alpha;
+      ctx.strokeStyle = "rgba(94, 252, 232, 0.72)";
+      ctx.lineWidth = 1.65;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, R - 1.2, 0.18 * Math.PI, 0.62 * Math.PI);
+      ctx.stroke();
+
+      const bounceGrad = ctx.createRadialGradient(R * 0.42, R * 0.46, R * 0.05, R * 0.42, R * 0.46, R * 0.68);
+      bounceGrad.addColorStop(0, "rgba(94, 252, 232, 0.28)");
+      bounceGrad.addColorStop(0.55, "rgba(34, 211, 168, 0.10)");
+      bounceGrad.addColorStop(1, "rgba(34, 211, 168, 0)");
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = bounceGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.restore(); // end sphere clip
 
-    // 4. Crisp subtle cool-gray rim highlight around sphere circumference
-    ctx.globalAlpha = (isDarkTheme ? 0.76 : 0.64) * alpha;
-    ctx.strokeStyle = isDarkTheme ? "#CBD5E1" : "#94A3B8";
+    // 4. Crisp subtle cool-gray / ice-cyan rim highlight around sphere circumference
+    ctx.globalAlpha = (isDarkTheme ? 0.80 : 0.64) * alpha;
+    ctx.strokeStyle = isDarkTheme ? "rgba(165, 225, 245, 0.72)" : "#94A3B8";
     ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.arc(0, 0, R, 0, Math.PI * 2);
     ctx.stroke();
+
+    // 4b. Precision Radar HUD Ring outside eyeball (36 fine ticks + 4 cardinal emerald bracket arcs + dashed segments)
+    {
+      const radarScale = 0.88 + 0.12 * this.radarExpand;
+      const radarR = R * 1.18 * radarScale;
+      const radarRot = perfNow * 0.00022;
+      ctx.save();
+      ctx.rotate(radarRot);
+      // Ultra-thin dashed outer reticle circle (0.85px)
+      ctx.globalAlpha = (isDarkTheme ? 0.42 + 0.24 * this.radarExpand : 0.30 + 0.20 * this.radarExpand) * alpha;
+      ctx.strokeStyle = isDarkTheme ? "rgba(160, 215, 235, 0.75)" : "rgba(71, 85, 105, 0.65)";
+      ctx.lineWidth = 0.85;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radarR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 36 fine precision tick marks
+      ctx.globalAlpha = (isDarkTheme ? 0.48 + 0.24 * this.radarExpand : 0.34 + 0.20 * this.radarExpand) * alpha;
+      ctx.strokeStyle = isDarkTheme ? "rgba(160, 215, 235, 0.78)" : "rgba(71, 85, 105, 0.68)";
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let t = 0; t < 36; t++) {
+        const ang = (t / 36) * Math.PI * 2;
+        const isMajor = t % 9 === 0;
+        const tLen = isMajor ? 4.2 : t % 3 === 0 ? 2.6 : 1.5;
+        ctx.moveTo(Math.cos(ang) * (radarR + 1.2), Math.sin(ang) * (radarR + 1.2));
+        ctx.lineTo(Math.cos(ang) * (radarR + 1.2 + tLen), Math.sin(ang) * (radarR + 1.2 + tLen));
+      }
+      ctx.stroke();
+
+      // 4 cardinal bracket arcs in #22d3a8 (0.65 alpha)
+      ctx.globalAlpha = (0.65 + 0.22 * this.radarExpand) * alpha;
+      ctx.strokeStyle = "#22D3A8";
+      ctx.lineWidth = 1.25;
+      ctx.lineCap = "round";
+      const arcSpan = 0.36;
+      for (let c = 0; c < 4; c++) {
+        const a0 = c * (Math.PI * 0.5) - arcSpan * 0.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, radarR + 1.5, a0, a0 + arcSpan);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // 5. Alert / Handover status outer precision ring (only when alert or handover active)
     if (gateMode === "alert") {
@@ -2301,6 +2522,8 @@ export class CodexJellyfishRenderer {
         : 0.016;
     this.lastPerfNow = perfNow;
     this.simTime += dt;
+    const targetRadar = this.isHovered || this.followLocked ? 1 : 0;
+    this.radarExpand += (targetRadar - this.radarExpand) * Math.min(1, dt * 8.5);
 
     if (this.replayActive && !this.replayPaused && this.history.length > 0) {
       this.replayElapsedMs += dt * 1000;
@@ -2318,7 +2541,7 @@ export class CodexJellyfishRenderer {
 
     this.appearAlpha = Math.min(1, this.appearAlpha + dt * 2.6);
     let fadeOut = 1;
-    if (!this.hasAlert && this.idleSince > 0) {
+    if (!this.hasAlert && this.idleSince > 0 && !this.idlePatrolHold) {
       const idleElapsed = nowMs - this.idleSince;
       if (idleElapsed >= IDLE_FADE_DELAY_MS + FADE_OUT_MS) {
         this.active = false;
@@ -2399,7 +2622,7 @@ export class CodexJellyfishRenderer {
         this.curiosity.targetX = this.initializedPos ? this.x : cx;
         this.curiosity.targetY = this.initializedPos ? this.y : cy;
       }
-      stepCuriosity(
+      if (!this.idlePatrolPinned) stepCuriosity(
         this.curiosity,
         dt,
         this.body.x,
@@ -2411,7 +2634,15 @@ export class CodexJellyfishRenderer {
       );
       if (this.curiosity.surgeRequested) this.circuitSurge = Math.min(1, Math.max(this.circuitSurge, 0.58));
       const spot = this.curiosity.spotId ? coords.get(this.curiosity.spotId) : undefined;
-      if (spot && (this.curiosity.phase === "spot" || this.curiosity.phase === "glance" || this.curiosity.phase === "approach" || this.curiosity.phase === "inspect")) {
+      const station = this.idlePatrolPinned ? this.idlePatrolStation : null;
+      if (station) {
+        // Avoidance station: the eyeball centre goes straight to the chosen clear spot (no standoff),
+        // including under follow lock, and the pupil looks at the inspected cluster centroid.
+        wantX = station.x;
+        wantY = station.y;
+        curiousGaze = this.idlePatrolGazePt ?? spot ?? null;
+        this.followHoldValid = false;
+      } else if (spot && (this.curiosity.phase === "spot" || this.curiosity.phase === "glance" || this.curiosity.phase === "approach" || this.curiosity.phase === "inspect")) {
         curiousGaze = spot;
         if (this.curiosity.phase === "approach" || this.curiosity.phase === "inspect") {
           // Gentle curious drift closer, keeping a comfortable standoff
@@ -2433,6 +2664,44 @@ export class CodexJellyfishRenderer {
       } else {
         wantX = this.curiosity.targetX;
         wantY = this.curiosity.targetY;
+      }
+      if (station) {
+        // Station already chosen above; follow lock keeps it (camera centres the eyeball).
+      } else if (this.followLocked) {
+        // Camera follow lock during idle: hold still on the graph (anchored to the real
+        // patrol node spotId when one is chosen) instead of roaming screen-space wander
+        // points, so the follow camera centers the eyeball and settles completely.
+        // Motion resumes only when patrol picks the next real node (spotId changes).
+        const anchorId = this.curiosity.spotId || this.followHoldSpotId;
+        const anchor = anchorId ? coords.get(anchorId) : undefined;
+        if (anchor) {
+          this.followHoldSpotId = anchorId;
+          const dxs = anchor.x - this.body.x;
+          const dys = anchor.y - this.body.y;
+          const ds = Math.hypot(dxs, dys) || 1;
+          const standoff = eyeR + 58 * gs;
+          if (ds > standoff) {
+            wantX = anchor.x - (dxs / ds) * standoff;
+            wantY = anchor.y - (dys / ds) * standoff;
+          } else {
+            wantX = this.body.x;
+            wantY = this.body.y;
+          }
+        } else if (this.followHoldValid) {
+          wantX = this.followHoldX;
+          wantY = this.followHoldY;
+        } else {
+          wantX = this.body.x;
+          wantY = this.body.y;
+        }
+        if (!anchor) {
+          this.followHoldX = wantX;
+          this.followHoldY = wantY;
+          this.followHoldValid = true;
+        }
+      } else {
+        this.followHoldValid = false;
+        this.followHoldSpotId = "";
       }
       wantX = Math.max(boundMinX, Math.min(Math.max(boundMinX, boundMaxX), wantX));
       wantY = Math.max(boundMinY, Math.min(Math.max(boundMinY, boundMaxY), wantY));

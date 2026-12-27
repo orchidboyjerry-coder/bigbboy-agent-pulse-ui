@@ -22,6 +22,7 @@ import {
   basenameOf,
   extractFallbackGlyph,
 } from "./types";
+import { patrolPhrase, resolveCapsuleWorkLine } from "./capsuleWork";
 
 export interface HealthInfo {
   listening: boolean;
@@ -76,10 +77,12 @@ export interface DockPanelCallbacks {
   onSetDockSide?: (side: "left" | "right") => void;
   onToggleRepair?: () => void;
   isRepairModeOpen?: () => boolean;
+  onToggleIdlePatrol?: () => void;
+  onToggleNodeHealthMarkers?: () => void;
   onSelectLanguage?: (lang: LangCode) => void;
 }
 
-type OrbAction = "test" | "mode" | "healthCenter" | "lang" | "more" | "legend" | "trail" | "heat" | "audit" | "repair" | "replay" | "zen" | "report";
+type OrbAction = "test" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "audit" | "repair" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
 
 interface OrbControlDom {
   el: HTMLElement;
@@ -104,6 +107,24 @@ function formatElapsed(startedAt: number, now: number): string {
 }
 
 export class DockPanel {
+  private patrolByBot = new Map<string, number>();
+
+  /** Idle auto-patrol: map of patrolling bot id -> patrol phrase index (empty clears). */
+  public setPatrolBots(next: Map<string, number>): void {
+    let same = next.size === this.patrolByBot.size;
+    if (same) {
+      for (const [k, v] of next) {
+        if (this.patrolByBot.get(k) !== v) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) return;
+    this.patrolByBot = new Map(next);
+    this.syncDomState();
+  }
+
   private hostEl: HTMLElement;
   private cb: DockPanelCallbacks;
 
@@ -126,13 +147,12 @@ export class DockPanel {
   private orbPanelEl: HTMLElement;
   private panelOpen = false;
   private langPopoverEl: HTMLElement | null = null;
-  private docKeydownHandler: (e: KeyboardEvent) => void;
-  private hostOutsideClickHandler: (e: MouseEvent) => void;
   private langPopoverOpen = false;
   private morePopoverEl: HTMLElement;
   private morePopoverOpen = false;
-  private legendPopoverEl: HTMLElement;
-  private legendPopoverOpen = false;
+  private portalRootEl: HTMLElement;
+  private popoverCleanup: (() => void) | null = null;
+  private popoverAnchor: HTMLElement | null = null;
   private repairPhase: "idle" | "scan" | "heal" | "blocked" = "idle";
   private repairHighlightBots = new Set<string>();
   private controls = new Map<OrbAction, OrbControlDom>();
@@ -161,12 +181,16 @@ export class DockPanel {
   private dockMode: DockMode = "mini";
   private trailOpen = false;
   private lastRosterSignature = "";
-  private lastTrailSignature = "";
+  private lastTrailSignature: string | null = null;
   private legendEl: HTMLElement | null = null;
   private replayBarEl: HTMLElement | null = null;
   private replayPauseBtn: HTMLElement | null = null;
   private replaySliderEl: HTMLInputElement | null = null;
   private replayTimeEl: HTMLElement | null = null;
+  private replayWaveBars: HTMLElement[] = [];
+  private replayTabDemoBtn: HTMLElement | null = null;
+  private replayTabSetupBtn: HTMLElement | null = null;
+  private replayTabLangBtn: HTMLElement | null = null;
   private prevActiveBotIds = new Set<string>();
   private lastCardOrderKey = "";
   private lastRankAt = 0;
@@ -181,6 +205,7 @@ export class DockPanel {
   private snapGuideEl: HTMLElement | null = null;
   private suppressNextClick = false;
   private cleanupDragListeners: (() => void) | null = null;
+  private cleanupOutsideClick: (() => void) | null = null;
 
   constructor(hostEl: HTMLElement, cb: DockPanelCallbacks) {
     this.hostEl = hostEl;
@@ -197,10 +222,18 @@ export class DockPanel {
       cls: "t1p-orb-core",
       attr: { role: "button", tabindex: "0", "aria-expanded": "false" },
     });
+    this.orbCoreEl.createSpan({ cls: "t1p-orb-glyph" });
     this.orbCountEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-count", text: "0" });
     this.orbStatusDotEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-status-dot" });
 
+    this.orbCoreEl.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+    });
+    this.orbCoreEl.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+    });
     this.orbCoreEl.addEventListener("click", (e) => {
+      e.preventDefault();
       e.stopPropagation();
       this.setPanelOpen(!this.panelOpen);
     });
@@ -221,6 +254,9 @@ export class DockPanel {
       cls: "t1p-orb-panel",
       attr: { role: "toolbar" },
     });
+    this.orbPanelEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
     const orbRowEl = this.orbPanelEl.createDiv({ cls: "t1p-orb-toolbar-row" });
     // 4 primary controls: Demo / View Mode / Health Center (Audit + Repair) / Language
     this.addOrbControl(orbRowEl, "test", "play", "t1p-orb-pill");
@@ -232,15 +268,20 @@ export class DockPanel {
     orbRowEl.createSpan({ cls: "t1p-orb-sep" });
     // 1 collapsible More Views capsule (Trail / Replay / Battle Report / Heat / Zen)
     this.addOrbControl(orbRowEl, "more", "sliders-horizontal", "t1p-orb-chip");
-    // Unobtrusive '?' 3-icon connection legend button
-    this.addOrbControl(orbRowEl, "legend", "help-circle", "t1p-orb-chip t1p-orb-help");
 
-    this.dockEl.addEventListener("click", (e) => {
+    const onOutsideClick = (e: MouseEvent) => {
       const target = e.target as Node | null;
-      if (this.panelOpen && target && !this.orbStageEl.contains(target)) {
+      if (
+        this.panelOpen &&
+        target &&
+        !this.orbStageEl.contains(target) &&
+        !this.orbPanelEl.contains(target)
+      ) {
         this.setPanelOpen(false);
       }
-    });
+    };
+    this.hostEl.addEventListener("click", onOutsideClick);
+    this.cleanupOutsideClick = () => this.hostEl.removeEventListener("click", onOutsideClick);
 
     // 2. Frameless Floating Bot Avatars Column
     this.cardsContainerEl = this.dockEl.createDiv({ cls: "t1p-cards t1p-cards-frameless" });
@@ -278,10 +319,10 @@ export class DockPanel {
     });
     const trailHead = this.trailPopoverEl.createDiv({ cls: "t1p-trail-pop-head" });
     trailHead.createSpan({ cls: "t1p-pop-title", text: this.str().trailPopTitle });
-    const reportBtn = trailHead.createEl("button", {
+    const reportBtn = trailHead.createDiv({
       cls: "t1p-trail-report-btn",
       text: getExtStrings(this.cb.getSettings().language).ctxReport,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     reportBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -318,32 +359,14 @@ export class DockPanel {
       cls: "t1p-popover t1p-node-trace-popover is-hidden",
     });
 
-    // 5c. Inline Unified More Views Drawer (grows downward as 1 horizontal row inside .t1p-orb-panel)
-    this.morePopoverEl = this.orbPanelEl.createDiv({
-      cls: "t1p-orb-drawer t1p-more-popover is-hidden",
+    // 5c. Body-level portal for the Language and More menus so no parent can clip them
+    const doc = this.hostEl.ownerDocument;
+    this.portalRootEl = doc.body.createDiv({ cls: "t1p-portal-root" });
+    this.morePopoverEl = this.portalRootEl.createDiv({
+      cls: "t1p-more-popover is-hidden",
+      attr: { role: "menu" },
     });
-
-    // 5d. Inline Unified '?' 3-Icon Connection Legend Drawer (grows downward as 1 horizontal row inside .t1p-orb-panel)
-    this.legendPopoverEl = this.orbPanelEl.createDiv({
-      cls: "t1p-orb-drawer t1p-legend-popover is-hidden",
-    });
-
-    // Auto-close open drawers (including language drawer) on Escape or clicking empty canvas
-    this.docKeydownHandler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && (this.langPopoverEl || this.morePopoverOpen || this.legendPopoverOpen || this.healthOpen || this.trailOpen)) {
-        this.closeOtherPopovers();
-      }
-    };
-    this.hostOutsideClickHandler = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && target.closest(".t1p-orb-stage, .t1p-orb-panel, .t1p-popover")) return;
-      if (this.langPopoverEl || this.morePopoverOpen || this.legendPopoverOpen || this.healthOpen || this.trailOpen) {
-        this.closeOtherPopovers();
-      }
-    };
-    window.addEventListener("keydown", this.docKeydownHandler);
-    this.hostEl.addEventListener("click", this.hostOutsideClickHandler);
-
+    this.morePopoverEl.addEventListener("click", (e) => e.stopPropagation());
 
     // 6. Bottom Flow Strip (100% hidden when idle)
     this.bottomEl = this.hostEl.createDiv({ cls: "t1p-bottom is-idle" });
@@ -405,18 +428,29 @@ export class DockPanel {
       });
     }
 
-    // 8. Scrubbable Mini Replay Timeline Bar
+    // 8. Full-Capsule 5x Replay Waveform Bar (matches video aesthetic t_22.0.png)
+    const initRt = getRuntimeStrings(this.cb.getSettings().language);
     this.replayBarEl = this.hostEl.createDiv({ cls: "t1p-replay-bar is-hidden" });
-    this.replayPauseBtn = this.replayBarEl.createEl("button", {
-      cls: "t1p-replay-btn",
+    this.replayPauseBtn = this.replayBarEl.createDiv({
+      cls: "t1p-replay-btn t1p-replay-play",
       text: ext.replayPause,
-      attr: { type: "button" },
+      attr: { role: "button", tabindex: "0" },
     });
     this.replayPauseBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.cb.onReplayTogglePause?.();
     });
-    this.replaySliderEl = this.replayBarEl.createEl("input", {
+    this.replayBarEl.createSpan({ cls: "t1p-replay-rate", text: "5x" });
+
+    const waveWrap = this.replayBarEl.createDiv({ cls: "t1p-replay-wave-wrap" });
+    const waveEl = waveWrap.createDiv({ cls: "t1p-replay-waveform" });
+    this.replayWaveBars = [];
+    for (let bi = 0; bi < 40; bi++) {
+      const bar = waveEl.createSpan({ cls: "t1p-replay-wave-bar" });
+      bar.style.height = "6px";
+      this.replayWaveBars.push(bar);
+    }
+    this.replaySliderEl = waveWrap.createEl("input", {
       cls: "t1p-replay-slider",
       attr: { type: "range", min: "0", max: "100", value: "0" },
     });
@@ -425,11 +459,43 @@ export class DockPanel {
       const val = Number((e.target as HTMLInputElement).value) / 100;
       this.cb.onReplaySeek?.(val);
     });
+
     this.replayTimeEl = this.replayBarEl.createSpan({ cls: "t1p-replay-time", text: "0%" });
-    const replayStopBtn = this.replayBarEl.createEl("button", {
-      cls: "t1p-replay-btn",
+    this.replayBarEl.createSpan({ cls: "t1p-replay-divider" });
+
+    const tabsEl = this.replayBarEl.createDiv({ cls: "t1p-replay-tabs" });
+    this.replayTabDemoBtn = tabsEl.createDiv({
+      cls: "t1p-replay-tab",
+      text: initRt.replayTabDemo,
+      attr: { role: "button", tabindex: "0" },
+    });
+    this.replayTabDemoBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.cb.onToggleTest();
+    });
+    this.replayTabSetupBtn = tabsEl.createDiv({
+      cls: "t1p-replay-tab",
+      text: initRt.replayTabSetup,
+      attr: { role: "button", tabindex: "0" },
+    });
+    this.replayTabSetupBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.toggleHealthPopover();
+    });
+    this.replayTabLangBtn = tabsEl.createDiv({
+      cls: "t1p-replay-tab",
+      text: initRt.replayTabLang,
+      attr: { role: "button", tabindex: "0" },
+    });
+    this.replayTabLangBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.toggleLangPopover(this.replayTabLangBtn || undefined);
+    });
+
+    const replayStopBtn = this.replayBarEl.createDiv({
+      cls: "t1p-replay-btn t1p-replay-close",
       text: "×",
-      attr: { type: "button", title: ext.replayClose },
+      attr: { role: "button", tabindex: "0", title: ext.replayClose },
     });
     replayStopBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -597,6 +663,12 @@ export class DockPanel {
       case "heat":
         this.cb.onToggleOverlayFlag("showHeatmap");
         break;
+      case "patrol":
+        this.cb.onToggleIdlePatrol?.();
+        break;
+      case "healthMarkers":
+        this.cb.onToggleNodeHealthMarkers?.();
+        break;
       case "healthCenter": {
         const repairOpen = this.cb.isRepairModeOpen?.() ?? false;
         const auditOn = Boolean(this.cb.getSettings().showHealthAudit);
@@ -621,9 +693,6 @@ export class DockPanel {
       case "more":
         this.toggleMorePopover();
         return;
-      case "legend":
-        this.toggleLegendPopover();
-        return;
       case "replay":
         this.cb.onReplay();
         break;
@@ -640,14 +709,18 @@ export class DockPanel {
   private setPanelOpen(open: boolean): void {
     this.panelOpen = open;
     this.orbStageEl.toggleClass("is-open", open);
+    this.orbPanelEl.toggleClass("is-open", open);
     this.orbCoreEl.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      this.positionOrbPanelPortal();
+    }
     if (!open) {
       this.closeOtherPopovers();
     }
   }
 
   private syncOrbDrawerClass(): void {
-    const hasDrawer = Boolean(this.langPopoverEl || this.morePopoverOpen || this.legendPopoverOpen || this.healthOpen || this.trailOpen);
+    const hasDrawer = Boolean(this.healthOpen || this.trailOpen);
     this.orbPanelEl.toggleClass("has-lang-drawer", hasDrawer);
   }
 
@@ -660,6 +733,7 @@ export class DockPanel {
       this.rebuildTrailIfNeeded(this.str());
     }
     this.syncOrbDrawerClass();
+    this.syncPopoverListeners();
     this.syncDomState();
   }
 
@@ -692,9 +766,60 @@ export class DockPanel {
     this.trailPopoverEl.toggleClass("is-expanded-dock", isExpanded);
     this.healthPopoverEl.toggleClass("is-expanded-dock", isExpanded);
     this.morePopoverEl.toggleClass("is-left-dock", side === "left");
-    this.legendPopoverEl.toggleClass("is-left-dock", side === "left");
     this.morePopoverEl.toggleClass("is-expanded-dock", isExpanded);
-    this.legendPopoverEl.toggleClass("is-expanded-dock", isExpanded);
+    this.mountOrbIntoControls();
+  }
+
+  private mountOrbIntoControls(): void {
+    const side = this.cb.getSettings().dockSide || "right";
+    const controls = this.hostEl.querySelector<HTMLElement>(".graph-controls");
+    if (controls && side !== "left") {
+      // Sweep any stale orphan orbs / portals left by prior hot-reloads or older builds
+      controls.querySelectorAll<HTMLElement>(".t1p-orb-stage, .t1p-orb-in-controls").forEach((el) => {
+        if (el !== this.orbStageEl) el.remove();
+      });
+      this.hostEl.querySelectorAll<HTMLElement>(":scope > .t1p-orb-panel-portal").forEach((el) => {
+        if (el !== this.orbPanelEl) el.remove();
+      });
+      if (this.orbStageEl.parentElement !== controls) {
+        controls.appendChild(this.orbStageEl);
+      }
+      // Portal orbPanelEl directly onto hostEl so native .graph-controls overflow:hidden never clips it
+      if (this.orbPanelEl.parentElement !== this.hostEl) {
+        this.hostEl.appendChild(this.orbPanelEl);
+      }
+      this.orbStageEl.addClass("t1p-orb-in-controls");
+      this.orbPanelEl.addClass("t1p-orb-panel-portal");
+      this.dockEl.addClass("has-embedded-orb");
+      if (this.panelOpen) {
+        this.positionOrbPanelPortal();
+      }
+    } else {
+      if (this.orbStageEl.parentElement !== this.dockEl) {
+        this.dockEl.insertBefore(this.orbStageEl, this.dockEl.firstChild);
+      }
+      if (this.orbPanelEl.parentElement !== this.orbStageEl) {
+        this.orbStageEl.appendChild(this.orbPanelEl);
+      }
+      this.orbStageEl.removeClass("t1p-orb-in-controls");
+      this.orbPanelEl.removeClass("t1p-orb-panel-portal");
+      this.orbPanelEl.style.removeProperty("top");
+      this.orbPanelEl.style.removeProperty("right");
+      this.dockEl.removeClass("has-embedded-orb");
+    }
+  }
+
+  private positionOrbPanelPortal(): void {
+    if (!this.orbPanelEl.hasClass("t1p-orb-panel-portal")) return;
+    const hostRect = this.hostEl.getBoundingClientRect();
+    const orbRect = this.orbCoreEl.getBoundingClientRect();
+    const controls = this.hostEl.querySelector<HTMLElement>(".graph-controls");
+    const ctrlRect = controls ? controls.getBoundingClientRect() : orbRect;
+    if (hostRect.width <= 0 || orbRect.height <= 0) return;
+    const centerY = Math.round(orbRect.top - hostRect.top + orbRect.height * 0.5);
+    const rightOffset = Math.max(48, Math.round(hostRect.right - ctrlRect.left + 10));
+    this.orbPanelEl.style.top = `${centerY}px`;
+    this.orbPanelEl.style.right = `${rightOffset}px`;
   }
 
   private openPresetMenu(e: MouseEvent): void {
@@ -722,9 +847,10 @@ export class DockPanel {
       this.renderHealthPopover();
     }
     this.syncOrbDrawerClass();
+    this.syncPopoverListeners();
   }
 
-  private closeOtherPopovers(except?: "trail" | "health" | "more" | "legend" | "lang"): void {
+  private closeOtherPopovers(except?: "trail" | "health" | "more" | "lang"): void {
     if (except !== "health") {
       this.healthOpen = false;
       this.healthPopoverEl.addClass("is-hidden");
@@ -737,16 +863,11 @@ export class DockPanel {
       this.morePopoverOpen = false;
       this.morePopoverEl.addClass("is-hidden");
     }
-    if (except !== "legend") {
-      this.legendPopoverOpen = false;
-      this.legendPopoverEl.addClass("is-hidden");
-    }
     if (except !== "lang") {
-      window.removeEventListener("keydown", this.docKeydownHandler);
-    this.hostEl.removeEventListener("click", this.hostOutsideClickHandler);
-    this.closeLangPopover();
+      this.closeLangPopover();
     }
     this.syncOrbDrawerClass();
+    this.syncPopoverListeners();
     this.missingLinkPopoverEl.addClass("is-hidden");
     this.nodeTracePopoverEl.addClass("is-hidden");
     this.activeMissingCandidate = null;
@@ -757,17 +878,109 @@ export class DockPanel {
     this.closeOtherPopovers();
   }
 
-  private toggleMorePopover(): void {
-    this.morePopoverOpen = !this.morePopoverOpen;
-    if (this.morePopoverOpen) {
-      this.closeOtherPopovers("more");
-      this.renderMorePopover();
-      this.morePopoverEl.removeClass("is-hidden");
-    } else {
-      this.morePopoverEl.addClass("is-hidden");
-    }
-    this.syncOrbDrawerClass();
+  private hasOpenPopover(): boolean {
+    return Boolean(this.langPopoverEl || this.morePopoverOpen || this.healthOpen || this.trailOpen);
+  }
+
+  public dismissOpenPopover(): boolean {
+    if (!this.hasOpenPopover()) return false;
+    this.closeOtherPopovers();
     this.syncDomState();
+    return true;
+  }
+
+  /** Registers outside-click and Escape listeners only while a popover is open, and always cleans them up. */
+  private syncPopoverListeners(): void {
+    const open = this.hasOpenPopover();
+    if (!open) {
+      this.popoverCleanup?.();
+      this.popoverCleanup = null;
+      this.popoverAnchor = null;
+      return;
+    }
+    if (this.popoverCleanup) return;
+    const doc = this.hostEl.ownerDocument;
+    const win = doc.defaultView || window;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !this.hasOpenPopover()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.dismissOpenPopover();
+    };
+    const onOutside = (e: Event) => {
+      const target = e.target as Element | null;
+      if (!target || typeof target.closest !== "function") return;
+      if (target.closest(".t1p-orb-stage, .t1p-orb-panel, .t1p-popover, .ap-lang-popover, .t1p-more-popover, .t1p-replay-bar")) return;
+      this.dismissOpenPopover();
+    };
+    const onResize = () => this.repositionPortalPopover();
+    win.addEventListener("keydown", onKey, true);
+    doc.addEventListener("pointerdown", onOutside, true);
+    win.addEventListener("resize", onResize);
+    this.popoverCleanup = () => {
+      win.removeEventListener("keydown", onKey, true);
+      doc.removeEventListener("pointerdown", onOutside, true);
+      win.removeEventListener("resize", onResize);
+    };
+  }
+
+  private openPortalPopover(pop: HTMLElement, anchor: HTMLElement | undefined): void {
+    if (!this.panelOpen) this.setPanelOpen(true);
+    this.popoverAnchor = anchor || this.orbCoreEl;
+    this.syncPopoverListeners();
+    this.syncDomState();
+    this.placePortalPopover(pop);
+    const win = this.hostEl.ownerDocument.defaultView || window;
+    // Re-anchor once the toolbar's open transition has settled.
+    win.setTimeout(() => {
+      if (pop.isConnected && !pop.hasClass("is-hidden")) this.placePortalPopover(pop);
+    }, 240);
+  }
+
+  private repositionPortalPopover(): void {
+    if (this.langPopoverEl) this.placePortalPopover(this.langPopoverEl);
+    if (this.morePopoverOpen) this.placePortalPopover(this.morePopoverEl);
+  }
+
+  private placePortalPopover(pop: HTMLElement): void {
+    const anchor = this.popoverAnchor;
+    if (!anchor) return;
+    const win = this.hostEl.ownerDocument.defaultView || window;
+    const vw = win.innerWidth;
+    const vh = win.innerHeight;
+    const a = anchor.getBoundingClientRect();
+    pop.style.left = "0px";
+    pop.style.top = "0px";
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const gap = 8;
+    let top = a.bottom + gap;
+    if (top + h > vh - 8 && a.top - gap - h >= 8) top = a.top - gap - h;
+    const left = a.left + a.width / 2 - w / 2;
+    pop.style.left = `${Math.round(Math.max(8, Math.min(left, vw - w - 8)))}px`;
+    pop.style.top = `${Math.round(Math.max(8, Math.min(top, vh - h - 8)))}px`;
+  }
+
+  private toggleMorePopover(): void {
+    if (this.morePopoverOpen) {
+      this.closeMorePopover();
+      this.syncDomState();
+      return;
+    }
+    if (!this.panelOpen) this.setPanelOpen(true);
+    this.closeOtherPopovers("more");
+    this.morePopoverOpen = true;
+    this.renderMorePopover();
+    this.morePopoverEl.removeClass("is-hidden");
+    this.syncOrbDrawerClass();
+    this.openPortalPopover(this.morePopoverEl, this.controls.get("more")?.el);
+  }
+
+  private closeMorePopover(): void {
+    this.morePopoverOpen = false;
+    this.morePopoverEl.addClass("is-hidden");
+    this.syncOrbDrawerClass();
+    this.syncPopoverListeners();
   }
 
   private renderMorePopover(): void {
@@ -788,54 +1001,35 @@ export class DockPanel {
       { action: "report", icon: "file-text", label: ext.ctxReport, active: false },
       { action: "heat", icon: "flame", label: s.toggleHeatmap, active: Boolean(settings.showHeatmap) },
       { action: "zen", icon: "eye-off", label: s.zenMode, active: this.cb.isPresentationMode() },
+      {
+        action: "patrol",
+        icon: "radar",
+        label: ext.idlePatrolName,
+        active: settings.enableIdlePatrol !== false,
+      },
+      {
+        action: "healthMarkers",
+        icon: "heart-pulse",
+        label: ext.nodeHealthMarkersName,
+        active: settings.enableNodeHealthMarkers !== false,
+      },
     ];
 
     const grid = this.morePopoverEl.createDiv({ cls: "t1p-more-grid" });
     for (const it of items) {
-      const btn = grid.createEl("button", {
+      const btn = grid.createDiv({
         cls: `t1p-more-item ${it.active ? "is-active" : ""}`,
-        attr: { type: "button" },
+        attr: { role: "button", tabindex: "0" },
       });
       const ic = btn.createSpan({ cls: "t1p-more-ic" });
       setIcon(ic, it.icon);
       btn.createSpan({ cls: "t1p-more-lbl", text: it.label });
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        this.morePopoverOpen = false;
-        this.morePopoverEl.addClass("is-hidden");
-        this.syncOrbDrawerClass();
+        this.closeMorePopover();
         this.handleOrbAction(it.action);
+        this.syncDomState();
       });
-    }
-  }
-
-  private toggleLegendPopover(): void {
-    this.legendPopoverOpen = !this.legendPopoverOpen;
-    if (this.legendPopoverOpen) {
-      this.closeOtherPopovers("legend");
-      this.renderLegendPopover();
-      this.legendPopoverEl.removeClass("is-hidden");
-    } else {
-      this.legendPopoverEl.addClass("is-hidden");
-    }
-    this.syncOrbDrawerClass();
-    this.syncDomState();
-  }
-
-  private renderLegendPopover(): void {
-    const rt = getRuntimeStrings(this.cb.getSettings().language);
-    this.legendPopoverEl.empty();
-    const strip = this.legendPopoverEl.createDiv({ cls: "t1p-legend-strip" });
-    const rows: Array<{ cls: string; title: string; desc: string }> = [
-      { cls: "is-beam", title: rt.legendBeamTitle, desc: rt.legendBeamDesc },
-      { cls: "is-bubble", title: rt.legendBubbleTitle, desc: rt.legendBubbleDesc },
-      { cls: "is-pcb", title: rt.legendPcbTitle, desc: rt.legendPcbDesc },
-    ];
-    for (const r of rows) {
-      const row = strip.createDiv({ cls: "t1p-legend-row", attr: { title: r.desc } });
-      row.createSpan({ cls: `t1p-legend-swatch ${r.cls}` });
-      const info = row.createDiv({ cls: "t1p-legend-info" });
-      info.createDiv({ cls: "t1p-legend-name", text: r.title });
     }
   }
 
@@ -1004,7 +1198,45 @@ export class DockPanel {
     const s = this.str();
     const info = this.cb.getHealthInfo();
     this.healthPopoverEl.empty();
+    const rt = getRuntimeStrings(this.cb.getSettings().language);
     this.healthPopoverEl.createDiv({ cls: "t1p-pop-title", text: `${s.dockTitle} v${this.cb.getVersion()} · ${s.healthTitle}` });
+
+    // Data Isolation Toggle Pill (Real Data | Demo Data + Isolated emerald badge)
+    const isDemo = this.cb.isTestLoopRunning();
+    const isoWrap = this.healthPopoverEl.createDiv({ cls: "t1p-isolation-wrap" });
+    const isoPill = isoWrap.createDiv({ cls: "t1p-isolation-pill" });
+    const realSeg = isoPill.createDiv({
+      cls: `t1p-isolation-seg is-real ${!isDemo ? "is-active" : ""}`,
+      attr: { role: "button", tabindex: "0" },
+    });
+    const realIcon = realSeg.createSpan({ cls: "t1p-isolation-icon" });
+    setIcon(realIcon, "lock");
+    realSeg.createSpan({ text: rt.isolationReal });
+    realSeg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (this.cb.isTestLoopRunning()) {
+        this.cb.onToggleTest();
+        this.renderHealthPopover();
+      }
+    });
+
+    isoPill.createSpan({ cls: "t1p-isolation-divider" });
+
+    const demoSeg = isoPill.createDiv({
+      cls: `t1p-isolation-seg is-demo ${isDemo ? "is-active" : ""}`,
+      attr: { role: "button", tabindex: "0" },
+    });
+    const demoIcon = demoSeg.createSpan({ cls: "t1p-isolation-icon" });
+    setIcon(demoIcon, "play");
+    demoSeg.createSpan({ text: rt.isolationDemo });
+    demoSeg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!this.cb.isTestLoopRunning()) {
+        this.cb.onToggleTest();
+        this.renderHealthPopover();
+      }
+    });
+    isoWrap.createDiv({ cls: "t1p-isolation-badge", text: rt.isolationBadge });
 
     const addRow = (k: string, v: string, tone?: "ok" | "warn" | "err") => {
       const row = this.healthPopoverEl.createDiv({ cls: "t1p-pop-row" });
@@ -1046,13 +1278,28 @@ export class DockPanel {
   public getBotAnchorPoint(botId: string): { x: number; y: number } | null {
     const hostRect = this.hostEl.getBoundingClientRect();
     const anchor = this.anchorEls.get(botId);
-    if (!anchor) return null;
-    const rect = anchor.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return null;
-    return {
-      x: rect.left + rect.width * 0.5 - hostRect.left,
-      y: rect.top + rect.height * 0.5 - hostRect.top,
-    };
+    if (anchor) {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return {
+          x: rect.left + rect.width * 0.5 - hostRect.left,
+          y: rect.top + rect.height * 0.5 - hostRect.top,
+        };
+      }
+    }
+    const card = this.cardEls.get(botId);
+    const avatar = card?.querySelector<HTMLElement>(".t1p-avatar");
+    if (avatar) {
+      const aRect = avatar.getBoundingClientRect();
+      if (aRect.width > 0 && aRect.height > 0) {
+        const isLeft = (this.cb.getSettings().dockSide || "right") === "left";
+        return {
+          x: isLeft ? aRect.right - hostRect.left + 8 : aRect.left - hostRect.left - 8,
+          y: aRect.top + aRect.height * 0.5 - hostRect.top,
+        };
+      }
+    }
+    return null;
   }
 
   public getBotHandoffAnchorPoint(botId: string): { x: number; y: number } | null {
@@ -1196,6 +1443,48 @@ export class DockPanel {
         if (this.replayPauseBtn) {
           this.replayPauseBtn.setText(this.cb.isReplayPaused?.() ? ext.replayPlay : ext.replayPause);
         }
+        // Map real activity trail event-density into 40 vertical waveform pulse bars
+        const count = this.replayWaveBars.length;
+        if (count > 0) {
+          const trail = this.cb.getActivityTrail();
+          const buckets = new Array<number>(count).fill(0);
+          if (trail.length >= 2) {
+            let minT = trail[0].ts;
+            let maxT = trail[0].ts;
+            for (const rec of trail) {
+              if (rec.ts < minT) minT = rec.ts;
+              if (rec.ts > maxT) maxT = rec.ts;
+            }
+            const span = Math.max(1, maxT - minT);
+            for (const rec of trail) {
+              const idx = Math.min(count - 1, Math.floor(((rec.ts - minT) / span) * count));
+              buckets[idx] += 1;
+            }
+          }
+          const maxB = Math.max(1, ...buckets);
+          const playedIdx = Math.round((prog / 100) * count);
+          for (let bi = 0; bi < count; bi++) {
+            const bar = this.replayWaveBars[bi];
+            const ratio = trail.length >= 2
+              ? buckets[bi] / maxB
+              : 0.22 + 0.58 * Math.abs(Math.sin(bi * 0.65 + 0.4));
+            const hPx = Math.max(4, Math.round(4 + ratio * 14));
+            bar.style.height = `${hPx}px`;
+            bar.toggleClass("is-played", bi < playedIdx);
+          }
+        }
+        if (this.replayTabDemoBtn) {
+          this.replayTabDemoBtn.setText(rt.replayTabDemo);
+          this.replayTabDemoBtn.toggleClass("is-active", this.cb.isTestLoopRunning());
+        }
+        if (this.replayTabSetupBtn) {
+          this.replayTabSetupBtn.setText(rt.replayTabSetup);
+          this.replayTabSetupBtn.toggleClass("is-active", this.healthOpen);
+        }
+        if (this.replayTabLangBtn) {
+          this.replayTabLangBtn.setText(rt.replayTabLang);
+          this.replayTabLangBtn.toggleClass("is-active", Boolean(this.langPopoverEl));
+        }
       }
     }
     const ctlHealth = this.controls.get("healthCenter");
@@ -1216,15 +1505,8 @@ export class DockPanel {
       ctlMore.labelEl.setText(rt.moreViews);
       ctlMore.el.toggleClass("is-active", anyMoreActive);
       ctlMore.el.setAttribute("title", rt.moreViewsTitle);
+      ctlMore.el.setAttribute("aria-expanded", this.morePopoverOpen ? "true" : "false");
     }
-    const ctlLegend = this.controls.get("legend");
-    if (ctlLegend) {
-      ctlLegend.labelEl.setText("?");
-      ctlLegend.el.toggleClass("is-active", this.legendPopoverOpen);
-      ctlLegend.el.setAttribute("title", rt.legendBtnTitle);
-    }
-    if (this.morePopoverOpen) this.renderMorePopover();
-    if (this.legendPopoverOpen) this.renderLegendPopover();
         const ctlRepair = this.controls.get("repair");
     if (ctlRepair) {
       const repairOpen = this.cb.isRepairModeOpen?.() ?? false;
@@ -1239,6 +1521,7 @@ export class DockPanel {
       ctlLang.labelEl.setText(curMeta.shortLabel);
       ctlLang.el.setAttribute("title", getFeatureStrings(curCode).orbLangTitle);
       ctlLang.el.toggleClass("is-active", this.langPopoverOpen);
+      ctlLang.el.setAttribute("aria-expanded", this.langPopoverOpen ? "true" : "false");
     }
     const ctlReplay = this.controls.get("replay");
     if (ctlReplay) {
@@ -1293,10 +1576,35 @@ export class DockPanel {
       return;
     }
 
+    const sanitizeBotColor = (agent: AgentProfile): { color: string; rgb: string } => {
+      const raw = (agent.color || "").trim().toLowerCase();
+      const isE05 = /\be05\b/i.test(agent.name) || /\be05\b/i.test(agent.id);
+      const isMagentaOrCrimson =
+        raw === "#e11d48" ||
+        raw === "#db2777" ||
+        raw === "#ec4899" ||
+        raw === "#be185d" ||
+        raw === "#f43f5e" ||
+        raw === "#c026d3" ||
+        raw === "#d946ef";
+      if (isE05 || isMagentaOrCrimson) {
+        return { color: "#e07a8f", rgb: "224, 122, 143" };
+      }
+      return { color: agent.color, rgb: agent.accentRgb };
+    };
+    const extractShortCode = (name: string, id: string): string => {
+      const fromName = name.match(/\b([A-Za-z]\d{2}|HX|GM|QA)\b/);
+      if (fromName) return fromName[1].toUpperCase();
+      const fromId = id.match(/\b([A-Za-z]\d{2}|HX|GM|QA)\b/);
+      if (fromId) return fromId[1].toUpperCase();
+      return extractFallbackGlyph(name, id).slice(0, 4).toUpperCase();
+    };
+
     for (const agent of agents) {
       const card = this.cardsContainerEl.createDiv({ cls: "t1p-card is-idle", attr: { "data-bot-id": agent.id } });
-      card.style.setProperty("--bot-color", agent.color);
-      card.style.setProperty("--bot-rgb", agent.accentRgb);
+      const safeCol = sanitizeBotColor(agent);
+      card.style.setProperty("--bot-color", safeCol.color);
+      card.style.setProperty("--bot-rgb", safeCol.rgb);
 
       const anchor = card.createSpan({ cls: "t1p-anchor" });
       const rightAnchor = card.createSpan({ cls: "t1p-anchor-right" });
@@ -1320,7 +1628,12 @@ export class DockPanel {
         });
       }
 
-      // Sleek hover flyout pill (appears to the left of the floating avatar)
+      card.createSpan({
+        cls: "t1p-avatar-code",
+        text: extractShortCode(agent.name, agent.id),
+      });
+
+      // Sleek hover flyout pill (appears to the left of the floating avatar only on :hover)
       const flyout = card.createDiv({ cls: "t1p-avatar-flyout" });
       const topLine = flyout.createDiv({ cls: "t1p-card-top" });
       topLine.createSpan({ cls: "t1p-card-name", text: agent.name });
@@ -1439,34 +1752,34 @@ export class DockPanel {
 
       const sess = sessions.get(agent.id);
       const isActive = Boolean(sess);
+      const patrolIdx = !sess ? this.patrolByBot.get(agent.id) : undefined;
+      const isPatrolling = patrolIdx !== undefined;
       card.toggleClass("is-active", isActive);
       card.toggleClass("is-idle", !isActive);
+      card.toggleClass("is-patrolling", isPatrolling);
       card.toggleClass("is-solo", focused === agent.id);
       card.toggleClass("is-dimmed", Boolean(focused && focused !== agent.id));
       card.toggleClass("is-error", Boolean(sess?.isError));
       card.toggleClass("is-waiting", sess?.state === "waiting");
       card.toggleClass("is-stalled", Boolean(sess?.isStalled));
-      const isDashedBeam = Boolean(
-        sess &&
-          !sess.isError &&
-          (sess.state === "thinking" ||
-            sess.state === "coding" ||
-            sess.state === "waiting" ||
-            sess.isStalled)
-      );
-      card.toggleClass("is-beam-dashed", isDashedBeam);
-      card.toggleClass("is-beam-solid", Boolean(sess && !isDashedBeam));
+      card.toggleClass("is-beam-dashed", false);
+      card.toggleClass("is-beam-solid", Boolean(sess));
 
       const sub = card.querySelector<HTMLElement>(".t1p-card-sub");
       if (sess) {
         badge.setText(sess.isStalled ? s.stalledLabel : this.stateLabel(sess.state, s));
         elapsed.setText(formatElapsed(sess.startedAt, now));
-        const noteLabel = sess.outputLabel || sess.inputLabel || "";
-        if (sub) sub.setText(noteLabel || sess.statusText || sess.processLabel);
+        const lang = this.cb.getSettings().language;
+        if (sub) sub.setText(resolveCapsuleWorkLine(sess, lang));
+      } else if (isPatrolling) {
+        const lang = this.cb.getSettings().language;
+        badge.setText(getExtStrings(lang).patrolBadge);
+        elapsed.setText("");
+        if (sub) sub.setText(patrolPhrase(patrolIdx ?? 0, lang));
       } else {
         badge.setText(s.idle);
         elapsed.setText("");
-        if (sub) sub.setText(agent.duty || "");
+        if (sub) sub.setText("");
       }
     }
 
@@ -1523,7 +1836,15 @@ export class DockPanel {
     const before = new Map<string, number>();
     for (const id of orderedIds) {
       const el = this.cardEls.get(id);
-      if (el) before.set(id, el.getBoundingClientRect().top);
+      if (!el) continue;
+      const prevTimer = this.flipTimers.get(id);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+        this.flipTimers.delete(id);
+      }
+      el.style.transition = "none";
+      el.style.transform = "";
+      before.set(id, el.getBoundingClientRect().top);
     }
     for (const id of orderedIds) {
       const el = this.cardEls.get(id);
@@ -1550,6 +1871,7 @@ export class DockPanel {
 
       const t = window.setTimeout(() => {
         el.style.transition = "";
+        el.style.transform = "";
         this.flipTimers.delete(id);
       }, 240);
       this.flipTimers.set(id, t);
@@ -1558,13 +1880,13 @@ export class DockPanel {
 
   private rebuildTrailIfNeeded(s: I18nStrings): void {
     const trail = this.cb.getActivityTrail();
-    const sig = trail.map((r) => r.id).join(",");
+    const sig = `${resolveLang(this.cb.getSettings().language)}|${trail.map((r) => r.id).join(",")}`;
     if (sig === this.lastTrailSignature) return;
     this.lastTrailSignature = sig;
 
     this.trailContainerEl.empty();
 
-    const replayBar = this.trailContainerEl.createDiv({ cls: "t1p-replay-bar" });
+    const replayBar = this.trailContainerEl.createDiv({ cls: "t1p-trail-replay-bar" });
     const todayBtn = replayBar.createEl("div", {
       cls: "t1p-replay-chip is-primary",
       text: s.replayToday,
@@ -1591,7 +1913,7 @@ export class DockPanel {
     }
 
     if (trail.length === 0) {
-      this.trailContainerEl.createDiv({ cls: "t1p-empty", text: s.emptyTrail });
+      this.trailContainerEl.createDiv({ cls: "t1p-empty t1p-trail-empty", text: s.emptyTrail, attr: { role: "status" } });
       return;
     }
 
@@ -1693,7 +2015,7 @@ export class DockPanel {
   public setRepairPhase(phase: "idle" | "scan" | "heal" | "blocked", botIds: string[] = []): void {
     this.repairPhase = phase;
     this.repairHighlightBots = new Set(botIds);
-    this.cardsContainerEl.querySelectorAll<HTMLElement>(".ap-card").forEach((card) => {
+    this.cardsContainerEl.querySelectorAll<HTMLElement>(".t1p-card").forEach((card) => {
       const bid = card.dataset.botId || "";
       const hit = phase !== "idle" && (this.repairHighlightBots.size === 0 || this.repairHighlightBots.has(bid));
       card.toggleClass("ap-card-repair-scan", hit && phase === "scan");
@@ -1702,37 +2024,44 @@ export class DockPanel {
     });
   }
 
-  private toggleLangPopover(): void {
+  private toggleLangPopover(anchor?: HTMLElement): void {
     if (this.langPopoverOpen) {
       this.closeLangPopover();
+      this.syncPopoverListeners();
       return;
     }
+    if (!this.panelOpen) this.setPanelOpen(true);
     this.closeOtherPopovers("lang");
     this.langPopoverOpen = true;
-    const pop = document.createElement("div");
-    pop.className = "ap-lang-popover";
+    const pop = this.portalRootEl.createDiv({ cls: "ap-lang-popover", attr: { role: "menu" } });
+    pop.addEventListener("click", (e) => e.stopPropagation());
     const curLang = resolveLang(this.cb.getSettings().language);
     for (const item of SUPPORTED_LANGS) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `ap-lang-opt${item.code === curLang ? " is-active" : ""}`;
-      btn.textContent = item.nativeName;
+      const btn = pop.createDiv({
+        cls: `ap-lang-opt${item.code === curLang ? " is-active" : ""}`,
+        text: item.nativeName,
+        attr: { role: "button", tabindex: "0", "data-lang": item.code, "aria-pressed": item.code === curLang ? "true" : "false" },
+      });
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         this.closeLangPopover();
+        this.syncPopoverListeners();
         this.cb.onSelectLanguage?.(item.code);
       });
-      pop.appendChild(btn);
+      btn.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          btn.click();
+        }
+      });
     }
-    this.orbPanelEl.appendChild(pop);
-    this.orbPanelEl.addClass("has-lang-drawer");
     this.langPopoverEl = pop;
-    this.syncDomState();
+    this.openPortalPopover(pop, anchor || this.controls.get("lang")?.el);
   }
 
   private closeLangPopover(): void {
     this.langPopoverOpen = false;
-    this.orbPanelEl.removeClass("has-lang-drawer");
     if (this.langPopoverEl) {
       this.langPopoverEl.remove();
       this.langPopoverEl = null;
@@ -1741,9 +2070,21 @@ export class DockPanel {
   }
 
   public destroy(): void {
+    this.popoverCleanup?.();
+    this.popoverCleanup = null;
     if (this.cleanupDragListeners) {
       this.cleanupDragListeners();
       this.cleanupDragListeners = null;
+    }
+    if (this.cleanupOutsideClick) {
+      this.cleanupOutsideClick();
+      this.cleanupOutsideClick = null;
+    }
+    if (this.orbStageEl && this.orbStageEl.parentElement && this.orbStageEl.parentElement !== this.dockEl) {
+      this.orbStageEl.remove();
+    }
+    if (this.orbPanelEl && this.orbPanelEl.parentElement && this.orbPanelEl.parentElement !== this.orbStageEl) {
+      this.orbPanelEl.remove();
     }
     this.snapGuideEl?.remove();
     this.snapGuideEl = null;
@@ -1765,7 +2106,7 @@ export class DockPanel {
     this.missingLinkPopoverEl.remove();
     this.nodeTracePopoverEl.remove();
     this.morePopoverEl.remove();
-    this.legendPopoverEl.remove();
+    this.portalRootEl.remove();
     this.soloPillEl.remove();
   }
 }

@@ -639,7 +639,7 @@ export class NativeNodeAmbientFloat {
   ): boolean {
     if (frozen) return false;
     // Gentle ~30fps cadence keeps CPU whisper-quiet while looking silky smooth
-    if (this.lastStepPerf > 0 && perfNow - this.lastStepPerf < 32) {
+    if (this.lastStepPerf > 0 && perfNow - this.lastStepPerf < 16) {
       return this.states.size > 0;
     }
     this.lastStepPerf = perfNow;
@@ -655,12 +655,12 @@ export class NativeNodeAmbientFloat {
         typeof renderer.scale === "number" && Number.isFinite(renderer.scale)
           ? Math.max(0.35, Math.min(2.6, renderer.scale))
           : 1;
-      const baseWorldAmp = 2.65 / scale;
+      const baseWorldAmp = 5.2 / scale;
 
       // Shared deep-sea slow current (9.5s period) blended with per-node 7–11s elliptical drift
-      const seaAngle = perfNow * 0.00066;
-      const seaX = Math.sin(seaAngle) * 0.28;
-      const seaY = Math.cos(seaAngle * 0.85) * 0.28;
+      const seaAngle = perfNow * 0.00095;
+      const seaX = Math.sin(seaAngle) * 0.36;
+      const seaY = Math.cos(seaAngle * 0.85) * 0.36;
 
       const highlightNode = renderer.highlightNode;
       const dragNode = renderer.dragNode;
@@ -689,8 +689,8 @@ export class NativeNodeAmbientFloat {
             phaseX: s1 * Math.PI * 2,
             phaseY: s2 * Math.PI * 2,
             // 7.2s ~ 11.2s slow organic period
-            freqX: 0.00056 + s1 * 0.00031,
-            freqY: 0.00052 + s2 * 0.00030,
+            freqX: 0.00082 + s1 * 0.00048,
+            freqY: 0.00076 + s2 * 0.00046,
             ampScale: 0.78 + ((s1 + s2) % 1) * 0.40,
           };
           this.states.set(node.id, st);

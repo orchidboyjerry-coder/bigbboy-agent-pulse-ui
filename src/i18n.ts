@@ -1712,6 +1712,36 @@ export interface ExtI18nStrings {
   replayClose: string;
   reportCopied: string;
   reportSaved: string;
+  workWriting: string;
+  workReading: string;
+  workTesting: string;
+  workReviewing: string;
+  workBlocked: string;
+  workWaiting: string;
+  workActive: string;
+  demoWork1: string;
+  demoWork2: string;
+  demoWork3: string;
+  demoWork4: string;
+  demoWork5: string;
+  demoWork6: string;
+  patrolBadge: string;
+  patrolNode: string;
+  patrolLinks: string;
+  patrolOrphan: string;
+  patrolRecent: string;
+  idlePatrolName: string;
+  idlePatrolDesc: string;
+  healthLabelRed: string;
+  healthLabelYellow: string;
+  healthLabelOrphan: string;
+  healthLabelGreen: string;
+  patrolWarnMissing: string;
+  patrolWarnOrphan: string;
+  patrolAnomaly: string;
+  patrolAnomalyOrphan: string;
+  nodeHealthMarkersName: string;
+  nodeHealthMarkersDesc: string;
 }
 
 const EXT_ZH: ExtI18nStrings = {
@@ -1772,6 +1802,36 @@ const EXT_ZH: ExtI18nStrings = {
   replayClose: "退出回放",
   reportCopied: "今日 Bot 协作战报已复制到剪贴板",
   reportSaved: "已生成今日 Bot 协作战报笔记",
+  workWriting: "正在写入节点内容",
+  workReading: "读取节点上下文",
+  workTesting: "运行节点自测校验",
+  workReviewing: "复核节点结构与引用",
+  workBlocked: "排查当前阻塞原因",
+  workWaiting: "等待你的确认操作",
+  workActive: "处理当前节点任务",
+  demoWork1: "同步交接台账",
+  demoWork2: "核对发布链接",
+  demoWork3: "写入进度摘要",
+  demoWork4: "校验视口边界",
+  demoWork5: "复核交付证据",
+  demoWork6: "排查同步阻塞",
+  patrolBadge: "巡查中",
+  patrolNode: "巡查节点状态",
+  patrolLinks: "巡查链入健康",
+  patrolOrphan: "巡查孤立节点",
+  patrolRecent: "巡查近期改动",
+  idlePatrolName: "待机自动巡查",
+  idlePatrolDesc: "没有真实任务时，让眼球和空闲 Bot 轻柔巡查图谱节点",
+  healthLabelRed: "健康状态：异常待修复",
+  healthLabelYellow: "健康状态：亚健康待整理",
+  healthLabelOrphan: "健康状态：孤岛节点",
+  healthLabelGreen: "健康状态：健康正常",
+  patrolWarnMissing: "巡查预警·缺链",
+  patrolWarnOrphan: "巡查预警·孤岛",
+  patrolAnomaly: "巡查异常·待修复",
+  patrolAnomalyOrphan: "巡查异常·孤岛",
+  nodeHealthMarkersName: "常驻节点健康标记",
+  nodeHealthMarkersDesc: "在图谱上为每个节点常驻显示红、黄、绿健康状态标记",
 };
 
 const EXT_EN: ExtI18nStrings = {
@@ -1832,6 +1892,36 @@ const EXT_EN: ExtI18nStrings = {
   replayClose: "Exit Replay",
   reportCopied: "Daily Bot report copied to clipboard",
   reportSaved: "Saved daily Bot report note",
+  workWriting: "Writing node content",
+  workReading: "Reading node context",
+  workTesting: "Running node checks",
+  workReviewing: "Reviewing structure & refs",
+  workBlocked: "Diagnosing current blocker",
+  workWaiting: "Waiting for your confirmation",
+  workActive: "Working on node task",
+  demoWork1: "Syncing handoff ledger",
+  demoWork2: "Checking release links",
+  demoWork3: "Writing progress summary",
+  demoWork4: "Checking viewport bounds",
+  demoWork5: "Reviewing delivery evidence",
+  demoWork6: "Diagnosing sync blocker",
+  patrolBadge: "Patrolling",
+  patrolNode: "Patrolling node health",
+  patrolLinks: "Inspecting note links",
+  patrolOrphan: "Checking isolated nodes",
+  patrolRecent: "Scanning recent changes",
+  idlePatrolName: "Idle auto-patrol",
+  idlePatrolDesc: "When no real task is running, let the eyeball and idle bots gently patrol graph nodes",
+  healthLabelRed: "Health: needs repair",
+  healthLabelYellow: "Health: needs cleanup",
+  healthLabelOrphan: "Health: isolated node",
+  healthLabelGreen: "Health: healthy",
+  patrolWarnMissing: "Patrol warning · missing links",
+  patrolWarnOrphan: "Patrol warning · isolated",
+  patrolAnomaly: "Patrol anomaly · needs repair",
+  patrolAnomalyOrphan: "Patrol anomaly · isolated",
+  nodeHealthMarkersName: "Always-on node health markers",
+  nodeHealthMarkersDesc: "Show a persistent red, yellow or green health marker on every graph node",
 };
 
 const EXT_JA: ExtI18nStrings = {
@@ -1892,6 +1982,36 @@ const EXT_JA: ExtI18nStrings = {
   replayClose: "再生終了",
   reportCopied: "Bot 日報をクリップボードにコピーしました",
   reportSaved: "Bot 日報ノートを保存しました",
+  workWriting: "ノード内容を書き込み中",
+  workReading: "ノードの文脈を読み取り中",
+  workTesting: "ノードの自己検査を実行中",
+  workReviewing: "ノード構造と参照を確認中",
+  workBlocked: "現在の停滞原因を調査中",
+  workWaiting: "確認操作を待機中",
+  workActive: "現在のノード作業を処理中",
+  demoWork1: "引き継ぎ台帳を同期中",
+  demoWork2: "公開リンクを照合中",
+  demoWork3: "進捗要約を書き込み中",
+  demoWork4: "表示範囲の境界を検証中",
+  demoWork5: "納品証跡を確認中",
+  demoWork6: "同期の停滞を調査中",
+  patrolBadge: "巡回中",
+  patrolNode: "ノード状態を巡回中",
+  patrolLinks: "リンクの健全性を巡回中",
+  patrolOrphan: "孤立ノードを巡回中",
+  patrolRecent: "最近の変更を巡回中",
+  idlePatrolName: "待機中の自動巡回",
+  idlePatrolDesc: "実際のタスクがないとき、眼球と待機中のボットがグラフのノードをやさしく巡回します",
+  healthLabelRed: "健康状態：修復が必要",
+  healthLabelYellow: "健康状態：整理が必要",
+  healthLabelOrphan: "健康状態：孤立ノード",
+  healthLabelGreen: "健康状態：正常",
+  patrolWarnMissing: "巡回警告・リンク不足",
+  patrolWarnOrphan: "巡回警告・孤立",
+  patrolAnomaly: "巡回異常・要修復",
+  patrolAnomalyOrphan: "巡回異常・孤立",
+  nodeHealthMarkersName: "ノード健康状態の常時表示",
+  nodeHealthMarkersDesc: "グラフの各ノードに赤・黄・緑の健康状態マークを常に表示します",
 };
 
 const EXT_KO: ExtI18nStrings = {
@@ -1952,6 +2072,36 @@ const EXT_KO: ExtI18nStrings = {
   replayClose: "재생 종료",
   reportCopied: "봇 일일 보고서를 클립보드에 복사했습니다",
   reportSaved: "봇 일일 보고서 노트를 저장했습니다",
+  workWriting: "노드 내용 작성 중",
+  workReading: "노드 맥락 읽는 중",
+  workTesting: "노드 자체 검사 실행 중",
+  workReviewing: "노드 구조와 참조 검토 중",
+  workBlocked: "현재 막힘 원인 파악 중",
+  workWaiting: "확인 작업 대기 중",
+  workActive: "현재 노드 작업 처리 중",
+  demoWork1: "인수인계 대장 동기화 중",
+  demoWork2: "배포 링크 대조 중",
+  demoWork3: "진행 요약 작성 중",
+  demoWork4: "화면 경계 검증 중",
+  demoWork5: "전달 증거 검토 중",
+  demoWork6: "동기화 막힘 조사 중",
+  patrolBadge: "순찰 중",
+  patrolNode: "노드 상태 순찰 중",
+  patrolLinks: "링크 상태 순찰 중",
+  patrolOrphan: "고립 노드 순찰 중",
+  patrolRecent: "최근 변경 순찰 중",
+  idlePatrolName: "대기 중 자동 순찰",
+  idlePatrolDesc: "실제 작업이 없을 때 눈과 대기 중인 봇이 그래프 노드를 부드럽게 순찰합니다",
+  healthLabelRed: "상태: 수리 필요",
+  healthLabelYellow: "상태: 정리 필요",
+  healthLabelOrphan: "상태: 고립 노드",
+  healthLabelGreen: "상태: 정상",
+  patrolWarnMissing: "순찰 경고·링크 부족",
+  patrolWarnOrphan: "순찰 경고·고립",
+  patrolAnomaly: "순찰 이상·수리 필요",
+  patrolAnomalyOrphan: "순찰 이상·고립",
+  nodeHealthMarkersName: "노드 상태 항상 표시",
+  nodeHealthMarkersDesc: "그래프의 모든 노드에 빨강·노랑·초록 상태 표시를 항상 보여 줍니다",
 };
 
 const EXT_DE: ExtI18nStrings = {
@@ -2012,6 +2162,36 @@ const EXT_DE: ExtI18nStrings = {
   replayClose: "Replay beenden",
   reportCopied: "Tagesbericht in die Zwischenablage kopiert",
   reportSaved: "Tagesbericht als Notiz gespeichert",
+  workWriting: "Schreibt Knoteninhalt",
+  workReading: "Liest Knotenkontext",
+  workTesting: "Führt Knotenprüfungen aus",
+  workReviewing: "Prüft Struktur und Verweise",
+  workBlocked: "Untersucht aktuelle Blockade",
+  workWaiting: "Wartet auf deine Bestätigung",
+  workActive: "Bearbeitet aktuelle Knotenaufgabe",
+  demoWork1: "Synchronisiert Übergabeprotokoll",
+  demoWork2: "Prüft Release-Links",
+  demoWork3: "Schreibt Fortschrittszusammenfassung",
+  demoWork4: "Prüft Ansichtsgrenzen",
+  demoWork5: "Prüft Liefernachweise",
+  demoWork6: "Untersucht Sync-Blockade",
+  patrolBadge: "Patrouille",
+  patrolNode: "Prüft Knotenstatus",
+  patrolLinks: "Prüft Verknüpfungen",
+  patrolOrphan: "Prüft isolierte Knoten",
+  patrolRecent: "Prüft letzte Änderungen",
+  idlePatrolName: "Automatische Leerlauf-Patrouille",
+  idlePatrolDesc: "Wenn keine echte Aufgabe läuft, patrouillieren Auge und freie Bots sanft durch die Graphknoten",
+  healthLabelRed: "Zustand: Reparatur nötig",
+  healthLabelYellow: "Zustand: Aufräumen nötig",
+  healthLabelOrphan: "Zustand: isolierter Knoten",
+  healthLabelGreen: "Zustand: gesund",
+  patrolWarnMissing: "Patrouille Warnung · fehlende Links",
+  patrolWarnOrphan: "Patrouille Warnung · isoliert",
+  patrolAnomaly: "Patrouille Fehler · Reparatur nötig",
+  patrolAnomalyOrphan: "Patrouille Fehler · isoliert",
+  nodeHealthMarkersName: "Dauerhafte Knoten-Statusmarker",
+  nodeHealthMarkersDesc: "Zeigt dauerhaft rote, gelbe oder grüne Statusmarker an jedem Graphknoten",
 };
 
 const EXT_FR: ExtI18nStrings = {
@@ -2072,6 +2252,36 @@ const EXT_FR: ExtI18nStrings = {
   replayClose: "Quitter le replay",
   reportCopied: "Rapport quotidien copié dans le presse-papiers",
   reportSaved: "Rapport quotidien enregistré en note",
+  workWriting: "Écriture du contenu du nœud",
+  workReading: "Lecture du contexte du nœud",
+  workTesting: "Exécution des contrôles du nœud",
+  workReviewing: "Revue de la structure et des références",
+  workBlocked: "Diagnostic du blocage actuel",
+  workWaiting: "En attente de votre confirmation",
+  workActive: "Traitement de la tâche du nœud",
+  demoWork1: "Synchronisation du registre de passation",
+  demoWork2: "Vérification des liens de publication",
+  demoWork3: "Écriture du résumé d’avancement",
+  demoWork4: "Contrôle des limites d’affichage",
+  demoWork5: "Revue des preuves de livraison",
+  demoWork6: "Diagnostic du blocage de synchronisation",
+  patrolBadge: "En patrouille",
+  patrolNode: "Patrouille de l’état du nœud",
+  patrolLinks: "Inspection des liens",
+  patrolOrphan: "Contrôle des nœuds isolés",
+  patrolRecent: "Examen des changements récents",
+  idlePatrolName: "Patrouille automatique au repos",
+  idlePatrolDesc: "Sans tâche réelle, l’œil et les bots au repos parcourent doucement les nœuds du graphe",
+  healthLabelRed: "État : réparation requise",
+  healthLabelYellow: "État : rangement requis",
+  healthLabelOrphan: "État : nœud isolé",
+  healthLabelGreen: "État : sain",
+  patrolWarnMissing: "Patrouille alerte · liens manquants",
+  patrolWarnOrphan: "Patrouille alerte · isolé",
+  patrolAnomaly: "Patrouille anomalie · à réparer",
+  patrolAnomalyOrphan: "Patrouille anomalie · isolé",
+  nodeHealthMarkersName: "Marqueurs de santé des nœuds permanents",
+  nodeHealthMarkersDesc: "Affiche en permanence un marqueur rouge, jaune ou vert sur chaque nœud du graphe",
 };
 
 const EXT_ES: ExtI18nStrings = {
@@ -2132,6 +2342,36 @@ const EXT_ES: ExtI18nStrings = {
   replayClose: "Salir de repetición",
   reportCopied: "Informe diario copiado al portapapeles",
   reportSaved: "Informe diario guardado como nota",
+  workWriting: "Escribiendo contenido del nodo",
+  workReading: "Leyendo contexto del nodo",
+  workTesting: "Ejecutando comprobaciones del nodo",
+  workReviewing: "Revisando estructura y referencias",
+  workBlocked: "Diagnosticando el bloqueo actual",
+  workWaiting: "Esperando tu confirmación",
+  workActive: "Procesando la tarea del nodo",
+  demoWork1: "Sincronizando el registro de traspaso",
+  demoWork2: "Comprobando enlaces de publicación",
+  demoWork3: "Escribiendo resumen de progreso",
+  demoWork4: "Verificando límites de vista",
+  demoWork5: "Revisando evidencias de entrega",
+  demoWork6: "Diagnosticando bloqueo de sincronización",
+  patrolBadge: "Patrullando",
+  patrolNode: "Patrullando estado del nodo",
+  patrolLinks: "Inspeccionando enlaces",
+  patrolOrphan: "Revisando nodos aislados",
+  patrolRecent: "Revisando cambios recientes",
+  idlePatrolName: "Patrulla automática en reposo",
+  idlePatrolDesc: "Cuando no hay tareas reales, el ojo y los bots inactivos recorren suavemente los nodos del grafo",
+  healthLabelRed: "Estado: requiere reparación",
+  healthLabelYellow: "Estado: requiere orden",
+  healthLabelOrphan: "Estado: nodo aislado",
+  healthLabelGreen: "Estado: saludable",
+  patrolWarnMissing: "Patrulla aviso · enlaces faltantes",
+  patrolWarnOrphan: "Patrulla aviso · aislado",
+  patrolAnomaly: "Patrulla anomalía · requiere reparación",
+  patrolAnomalyOrphan: "Patrulla anomalía · aislado",
+  nodeHealthMarkersName: "Marcadores de salud de nodos permanentes",
+  nodeHealthMarkersDesc: "Muestra siempre un marcador rojo, amarillo o verde en cada nodo del grafo",
 };
 
 const EXT_PT: ExtI18nStrings = {
@@ -2192,6 +2432,36 @@ const EXT_PT: ExtI18nStrings = {
   replayClose: "Sair do replay",
   reportCopied: "Relatório diário copiado para a área de transferência",
   reportSaved: "Relatório diário salvo como nota",
+  workWriting: "Gravando conteúdo do nó",
+  workReading: "Lendo contexto do nó",
+  workTesting: "Executando verificações do nó",
+  workReviewing: "Revisando estrutura e referências",
+  workBlocked: "Diagnosticando o bloqueio atual",
+  workWaiting: "Aguardando sua confirmação",
+  workActive: "Processando a tarefa do nó",
+  demoWork1: "Sincronizando o registro de passagem",
+  demoWork2: "Conferindo links de publicação",
+  demoWork3: "Gravando resumo de progresso",
+  demoWork4: "Verificando limites da área visível",
+  demoWork5: "Revisando evidências de entrega",
+  demoWork6: "Diagnosticando bloqueio de sincronização",
+  patrolBadge: "Em patrulha",
+  patrolNode: "Patrulhando estado do nó",
+  patrolLinks: "Inspecionando links",
+  patrolOrphan: "Verificando nós isolados",
+  patrolRecent: "Verificando alterações recentes",
+  idlePatrolName: "Patrulha automática em espera",
+  idlePatrolDesc: "Quando não há tarefa real, o olho e os bots ociosos percorrem suavemente os nós do grafo",
+  healthLabelRed: "Estado: precisa de reparo",
+  healthLabelYellow: "Estado: precisa de organização",
+  healthLabelOrphan: "Estado: nó isolado",
+  healthLabelGreen: "Estado: saudável",
+  patrolWarnMissing: "Patrulha alerta · links ausentes",
+  patrolWarnOrphan: "Patrulha alerta · isolado",
+  patrolAnomaly: "Patrulha anomalia · precisa de reparo",
+  patrolAnomalyOrphan: "Patrulha anomalia · isolado",
+  nodeHealthMarkersName: "Marcadores de saúde dos nós permanentes",
+  nodeHealthMarkersDesc: "Mostra sempre um marcador vermelho, amarelo ou verde em cada nó do grafo",
 };
 
 const EXT_MAP: Record<LangCode, ExtI18nStrings> = {
@@ -2312,6 +2582,18 @@ export interface RuntimeStrings {
   issPluginPathWhy: string;
   issPluginPathNext: string;
   undoStackBadge: (rounds: number) => string;
+  replayTabDemo: string;
+  replayTabSetup: string;
+  replayTabLang: string;
+  isolationReal: string;
+  isolationDemo: string;
+  isolationBadge: string;
+  healthLast7d: string;
+  healthWeekdays: readonly [string, string, string, string, string, string, string];
+  healthRadioHeatmap: string;
+  healthRadioMissing: string;
+  healthRadioOrphans: string;
+  healthBtnRepair: string;
 }
 
 const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
@@ -2402,6 +2684,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "只读检测到其他插件配置残留旧路径，可能引起加载异常；本插件不会自动改动其他插件配置。",
     issPluginPathNext: "请打开对应插件设置页更新路径，或手工核对 .obsidian/plugins 下的 data.json。",
     undoStackBadge: (r) => `可撤回最近 ${r} 轮`,
+    replayTabDemo: "演示",
+    replayTabSetup: "接入",
+    replayTabLang: "语言",
+    isolationReal: "真实数据",
+    isolationDemo: "演示数据",
+    isolationBadge: "独立隔离",
+    healthLast7d: "近7天",
+    healthWeekdays: ["一", "二", "三", "四", "五", "六", "日"],
+    healthRadioHeatmap: "热力图",
+    healthRadioMissing: "缺链",
+    healthRadioOrphans: "孤岛",
+    healthBtnRepair: "一键补双链",
   },
   en: {
     protectedHitReason: "Protected path boundary hit",
@@ -2490,6 +2784,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "Read-only scan detected a stale path in another plugin config; this plugin never modifies third-party plugin files.",
     issPluginPathNext: "Open that plugin's settings to update the path, or inspect .obsidian/plugins/*/data.json.",
     undoStackBadge: (r) => `Last ${r} rounds undoable`,
+    replayTabDemo: "Demo",
+    replayTabSetup: "Setup",
+    replayTabLang: "Lang",
+    isolationReal: "Real Data",
+    isolationDemo: "Demo Data",
+    isolationBadge: "Isolated",
+    healthLast7d: "Last 7d",
+    healthWeekdays: ["M", "T", "W", "T", "F", "S", "S"],
+    healthRadioHeatmap: "Heatmap",
+    healthRadioMissing: "Missing",
+    healthRadioOrphans: "Orphans",
+    healthBtnRepair: "One-Click Repair",
   },
   ja: {
     protectedHitReason: "保護ディレクトリに接触",
@@ -2578,6 +2884,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "読取専用チェックで古いパスを検出しました。他プラグイン設定は自動変更しません。",
     issPluginPathNext: "該当プラグインの設定画面または .obsidian/plugins/*/data.json を確認してください。",
     undoStackBadge: (r) => `直近 ${r} 回まで復元可`,
+    replayTabDemo: "デモ",
+    replayTabSetup: "接続",
+    replayTabLang: "言語",
+    isolationReal: "実データ",
+    isolationDemo: "デモデータ",
+    isolationBadge: "完全分離",
+    healthLast7d: "直近7日",
+    healthWeekdays: ["月", "火", "水", "木", "金", "土", "日"],
+    healthRadioHeatmap: "ヒートマップ",
+    healthRadioMissing: "欠損リンク",
+    healthRadioOrphans: "孤立",
+    healthBtnRepair: "一括リンク修復",
   },
   ko: {
     protectedHitReason: "보호 디렉터리 접근 차단",
@@ -2666,6 +2984,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "읽기 전용 검사로 오래된 경로를 감지했습니다. 다른 플러그인 설정은 자동 수정하지 않습니다.",
     issPluginPathNext: "해당 플러그인 설정에서 경로를 갱신하거나 .obsidian/plugins/*/data.json을 확인하세요.",
     undoStackBadge: (r) => `최근 ${r}회 실행 취소 가능`,
+    replayTabDemo: "데모",
+    replayTabSetup: "연결",
+    replayTabLang: "언어",
+    isolationReal: "실제 데이터",
+    isolationDemo: "데모 데이터",
+    isolationBadge: "독립 격리",
+    healthLast7d: "최근 7일",
+    healthWeekdays: ["월", "화", "수", "목", "금", "토", "일"],
+    healthRadioHeatmap: "히트맵",
+    healthRadioMissing: "누락 링크",
+    healthRadioOrphans: "고립",
+    healthBtnRepair: "원클릭 링크 복구",
   },
   de: {
     protectedHitReason: "Geschützter Pfad berührt",
@@ -2754,6 +3084,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "Nur-Lese-Prüfung fand veralteten Pfad; fremde Plugin-Dateien werden nie automatisch geändert.",
     issPluginPathNext: "Pfad in den Einstellungen des jeweiligen Plugins aktualisieren.",
     undoStackBadge: (r) => `Letzte ${r} Runden rückgängig`,
+    replayTabDemo: "Demo",
+    replayTabSetup: "Setup",
+    replayTabLang: "Sprache",
+    isolationReal: "Echtdaten",
+    isolationDemo: "Demodaten",
+    isolationBadge: "Isoliert",
+    healthLast7d: "Letzte 7T",
+    healthWeekdays: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+    healthRadioHeatmap: "Heatmap",
+    healthRadioMissing: "Fehlend",
+    healthRadioOrphans: "Waisen",
+    healthBtnRepair: "Ein-Klick-Reparatur",
   },
   fr: {
     protectedHitReason: "Chemin protégé atteint",
@@ -2842,6 +3184,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "Analyse en lecture seule ; ce plugin ne modifie jamais les fichiers d'autres plugins.",
     issPluginPathNext: "Mettez à jour le chemin dans les paramètres du plugin concerné.",
     undoStackBadge: (r) => `${r} derniers tours annulables`,
+    replayTabDemo: "Démo",
+    replayTabSetup: "Accès",
+    replayTabLang: "Langue",
+    isolationReal: "Données réelles",
+    isolationDemo: "Données démo",
+    isolationBadge: "Isolé",
+    healthLast7d: "7 jours",
+    healthWeekdays: ["L", "M", "M", "J", "V", "S", "D"],
+    healthRadioHeatmap: "Carte",
+    healthRadioMissing: "Manquants",
+    healthRadioOrphans: "Orphelins",
+    healthBtnRepair: "Réparer en un clic",
   },
   es: {
     protectedHitReason: "Ruta protegida alcanzada",
@@ -2930,6 +3284,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "Revisión de solo lectura; este plugin nunca modifica archivos de terceros.",
     issPluginPathNext: "Actualice la ruta en los ajustes de ese plugin.",
     undoStackBadge: (r) => `Últimas ${r} rondas reversibles`,
+    replayTabDemo: "Demo",
+    replayTabSetup: "Conexión",
+    replayTabLang: "Idioma",
+    isolationReal: "Datos reales",
+    isolationDemo: "Datos demo",
+    isolationBadge: "Aislado",
+    healthLast7d: "Últ. 7d",
+    healthWeekdays: ["L", "M", "X", "J", "V", "S", "D"],
+    healthRadioHeatmap: "Mapa",
+    healthRadioMissing: "Faltantes",
+    healthRadioOrphans: "Huérfanos",
+    healthBtnRepair: "Reparar en un clic",
   },
   pt: {
     protectedHitReason: "Caminho protegido atingido",
@@ -3018,6 +3384,18 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     issPluginPathWhy: "Verificação somente leitura; este plugin nunca altera arquivos de terceiros.",
     issPluginPathNext: "Atualize o caminho nas configurações desse plugin.",
     undoStackBadge: (r) => `Últimas ${r} rodadas reversíveis`,
+    replayTabDemo: "Demo",
+    replayTabSetup: "Conexão",
+    replayTabLang: "Idioma",
+    isolationReal: "Dados reais",
+    isolationDemo: "Dados demo",
+    isolationBadge: "Isolado",
+    healthLast7d: "Últ. 7d",
+    healthWeekdays: ["S", "T", "Q", "Q", "S", "S", "D"],
+    healthRadioHeatmap: "Mapa",
+    healthRadioMissing: "Ausentes",
+    healthRadioOrphans: "Órfãos",
+    healthBtnRepair: "Reparar em um clique",
   },
 };
 

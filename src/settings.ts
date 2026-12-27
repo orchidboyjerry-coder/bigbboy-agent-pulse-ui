@@ -349,6 +349,28 @@ export class ConstellationSettingTab extends PluginSettingTab {
       );
 
     new Setting(advDetails)
+      .setName(getExtStrings(this.plugin.settings.language).idlePatrolName)
+      .setDesc(getExtStrings(this.plugin.settings.language).idlePatrolDesc)
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.enableIdlePatrol !== false).onChange(async (value) => {
+          this.plugin.settings.enableIdlePatrol = value;
+          await this.plugin.saveSettings();
+          this.plugin.syncOverlaySettings();
+        })
+      );
+
+    new Setting(advDetails)
+      .setName(getExtStrings(this.plugin.settings.language).nodeHealthMarkersName)
+      .setDesc(getExtStrings(this.plugin.settings.language).nodeHealthMarkersDesc)
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.enableNodeHealthMarkers !== false).onChange(async (value) => {
+          this.plugin.settings.enableNodeHealthMarkers = value;
+          await this.plugin.saveSettings();
+          this.plugin.syncOverlaySettings();
+        })
+      );
+
+    new Setting(advDetails)
       .setName(str.setRadar)
       .setDesc(str.setRadarDesc)
       .addToggle((toggle) =>

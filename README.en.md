@@ -1,90 +1,170 @@
-# BigBBoy Agent Pulse UI (`v0.13.0`)
+<p align="center">
+  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI Official Logo" width="112" />
+</p>
 
-[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
+<h1 align="center">BigBBoy Agent Pulse UI</h1>
 
-> **Turn Obsidian's native Graph View & Local Graph into a live multi-AI-Agent command center: real bot avatars, concurrent read/write pulse beams, live dynamic ranking, 6-dimension node telemetry, 5x replay, and vault health audits.**
+<p align="center">
+  <strong>Real-time Multi-Agent Pulse Beams, Codex Cyber Eyeball & 6-Dimension Vault Telemetry Directly on Obsidian's Native Graph View (<code>v0.14.0</code>)</strong>
+</p>
 
-- **Author**: `orchidboy92jerry` (Brand: **BigBBoy**)
-- **Version**: `0.13.0` (Obsidian `1.7.2+` Desktop)
-- **Official Directory**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
-- **License**: **All Rights Reserved** — Free for personal use in Obsidian; commercial use, redistribution, and derivative works are prohibited without written permission.
+<p align="center">
+  [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
+</p>
 
-- **v0.13.0 Interactive & Collaboration Overhaul**: Hover quick-action cards, right-click menus, `Shift+drag` assignment to Bot avatars or the Codex eyeball, `Bot ↔ Node ↔ Codex` tri-party relay sparks, concurrent write conflict shields, differentiated read/write/error node feedback, and unified `Bot + Codex` timeline replay (strict 8-language 1:1 parity).
-
-![Light Mode Overview](./assets/hero-light.png)
-![Dark Mode Overview](./assets/hero-dark.png)
-
----
-
-
-### What's New in v0.13.0
-- **Cyber Circuit-Vein Eyeball Overhaul**: Replaced eyelid blinking with real-time 3D spherical sclera circuit-vein electric current supply (energized solder pads & workload surge pulses), gaze-leads-body anticipation, curved spring steering, idle curiosity inspection, 1:1 Graph View zoom scaling, and click-to-toggle elastic camera follow.
-- **Full-Random Continuous Demo Mode**: Removed fixed 5-scenario scripts and synchronized bursts; active bot count, shuffled full-viewport target nodes, per-beam duration (`3.6s–10.8s`), and decoupled long-range eyeball roaming are all independently randomized.
-- **Strict 8-Language 1:1 Parity & Visual Polish**: Full runtime + documentation parity across 8 languages, official BigBBoy brand icon, and high-contrast dark-mode beams.
-
-## Complete Feature Guide
-
-### 1. Native Graph View Overlay (Zero Compromise on Physics)
-- Overlays directly onto Obsidian's native **Graph View** and **Local Graph** without breaking native force-directed physics or dragging. Every beam locks onto real note centers with zero drift during pan or zoom.
-- High-contrast figure-ground veil (`0.46` light / `0.52` dark) dims untouched notes cleanly with zero messy halos.
-
-### 2. Right-Side Dynamic Bot Dock & Real Avatar Mapping
-- Maps real Bot avatars onto a right-side dock with 1-click toggle between a **frameless avatar stack** and **44px concentric capsule cards**.
-- **Live Dynamic Ranking**: Active agents automatically rise to the top by latest activity; idle agents dim out with zero beams.
-- Strictly mutually exclusive bottom mode switches (`Live` / `Activity` / `Compact`) that adapt to any Obsidian window aspect ratio.
-
-### 3. Concurrent Multi-Bot Beams & Left/Right Channel Separation
-- **Left Side (Agent → Vault Notes)**: Every working agent fires live beams concurrently to its real Obsidian notes (**6–8+ simultaneous agents** supported, never queued or faked).
-- **Right Side (Agent ↔ Agent Collaboration Arcs)**: Inter-bot delegation and handoff arcs render cleanly on the right side so note beams never tangle.
-- **Unified Visual Grammar**: Solid beams (read/write/orchestrate) match solid borders & solid outer port dots; dashed beams (thinking/searching/waiting) match dashed borders & hollow port dots.
-- **Strict Rank-Order Z-Layering**: Higher-ranked agents always layer their beams cleanly over lower-ranked ones.
-
-### 4. 6-Dimension Node Telemetry & Hover Spotlight
-![6-Dimension Node Telemetry & Spotlight](./assets/telemetry-card.png)
-- Hover or click any monitored node for **6-dimension live telemetry**: status, active agents, read/write counts, recent duration, change summary, and dependency links.
-- **Hover Spotlight & Click Solo**: Hovering a bot dims unrelated beams to 18%; clicking locks solo view; clicking warning/error/stalled cards jumps directly to the note (`Ctrl/Cmd + Click` to edit).
-
-### 5. True 1Hz Clock, 90s Stall Alert, 5x Replay & Vault Health Audits
-![5x Replay & Vault Audits](./assets/audit-replay.png)
-- **1Hz Live Timer & 90s Heartbeat Alert**: Tracks exact elapsed duration per task and flags stalled agents after 90s without heartbeat; click the top-left health light for port, last packet, JSONL tailer, and 1-click reconnect.
-- **5x Cinematic Replay**: Replay today's activity (`▶ 5x Replay Today`) or trace a specific `task_id` end-to-end.
-- **3 Vault Health Lenses**: `🔥 Heatmap` (7-day read/write ring), `🧭 Orphans` (unlinked notes), and `🔗 Missing Links` (detects repeated `read A → write B` patterns without a link and lets you insert `[[wikilink]]` in 1 click).
-
-### 6. Nonstop 6–8 Concurrent Agent Demo (Strict Real/Test Isolation)
-- Click **Demo** to run **6–8 concurrent agents** continuously across your own real Vault notes covering all states and inter-bot arcs until you click Demo again to stop.
-- `realSessions` and `testSessions` are strictly isolated; stopping Demo clears immediately without touching real logs, and incoming real events auto-exit Demo mode.
-
-### 7. 30-Second Integration (Local HTTP API + Portless JSONL)
-- **Local HTTP API** (`http://127.0.0.1:18923`): `GET /health`, `GET /agents`, `GET /telemetry`, `GET /graph/context?node=<path>`, `GET /stream` (SSE), `POST /agents/sync`, `POST /event`, `POST /events/batch`.
-- **Portless JSONL Tailer**: Append JSON lines to `live-events.jsonl` in the plugin folder with zero open ports.
-- Built-in 1-click copy templates for **Grok Bot, Claude Code, Codex, Python, PowerShell, and cURL**.
+> [!NOTE]
+> **Official Live Walkthrough Video Showcase (In Production)**
+> This showcase slot is reserved for the official `v0.14.0` walkthrough video (covering concurrent multi-bot beams, live Codex cyber eyeball tracking, `Shift+Drag` dispatch, tri-party relay arcs, and 5x unified replay). Once finalized, the video will be embedded directly here instead of outdated static screenshots.
 
 ---
 
-## Installation
+## v0.14.0 Release Notes
 
-### Method 1: Obsidian Community Plugins (Recommended)
-1. Open Obsidian Desktop → **Settings** (bottom-left).
-2. Go to **Community plugins** → click **Turn on community plugins**.
-3. Click **Browse** and search for **`BigBBoy Agent Pulse UI`**.
-4. Click **Install** → **Enable**.
-5. For future updates, simply click **Check for updates** in Community plugins.
+**BigBBoy Agent Pulse UI v0.14.0** — When you are not driving it, the Codex cyber eyeball quietly patrols the native relationship graph for you.
 
-### Method 2: Manual Install from GitHub Releases
-1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest Release](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/latest).
-2. Create `<Your Vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/` and copy all 3 files into it.
-3. In Obsidian → **Settings → Community plugins**, refresh the list and enable **BigBBoy Agent Pulse UI**.
+### Highlights
 
-### 3-Step Quick Start
-1. Press `Ctrl + G` (`Cmd + G` on macOS) to open Graph View.
-2. Click **Demo** in the top bar to watch 6–8 agents work concurrently on your real notes (click again to stop).
-3. Open **Settings → BigBBoy Agent Pulse UI** to copy a 30-second integration snippet for your AI agents.
+1. **Autonomous eyeball patrol**: With no real Codex task running, the eyeball inspects about 5 real note nodes at a time, in the order of recent changes, then anomalies and blind spots, then knowledge clusters, then a full-vault rotation, and reports a health result for each.
+2. **Smart node avoidance**: The eyeball parks in open space beside the inspection targets and stays clear of those nodes, so the notes themselves are not covered.
+3. **Mark only anomalies, leave healthy nodes quiet**: Healthy nodes keep no standing ring or badge. Only warning and error nodes stay marked, and the mark clears when a node recovers. When every inspected node is healthy, the eyeball briefly shows “Health check passed ×5”.
+4. **Light up only real native links**: After an inspection, only links that actually exist in Obsidian between those nodes are lit. If there is no real link, nothing is drawn. No synthetic line is added in completion order.
+5. **Slow full-graph floating**: Native graph nodes drift very gently. Hovering or dragging a node settles that node in place, without changing the usual zoom, drag, or physics feel.
+6. **Instant takeover by a real Codex task**: As soon as a real Codex task arrives, patrol control yields. The idle patrol vessels only keep a retract-and-fade of about 180ms, so they do not compete with the real task. Idle Bot avatars stay silent and do not draw patrol lines on their own.
+
+### Latest live screenshots
+
+![Autonomous patrol and smart avoidance](assets/v0.14.0-patrol.png)
+![Only anomaly nodes are marked](assets/v0.14.0-anomaly.png)
+![Real native links lit](assets/v0.14.0-links.png)
+![Slow floating and real-task takeover](assets/v0.14.0-takeover.png)
+
+### Notes
+
+- Patrol only reads notes and links. Patrol itself does not write to the Vault.
+- The interface can switch live among 8 languages, and the health-check text on the patrol canvas follows the current language.
 
 ---
 
-## Copyright & License (All Rights Reserved)
-Copyright © 2026 **`orchidboy92jerry`** (Brand: **BigBBoy**). All Rights Reserved.
+## Features & Step-by-Step Operations
 
-- **Personal Free Use**: Free to install and use in Obsidian for personal, non-commercial use.
-- **Source Visibility**: Source code is publicly visible solely for transparency and Obsidian Community Plugins security review, and does not grant an open-source license.
-- **Restrictions**: Commercial use, redistribution, mirroring, or derivative works are strictly prohibited without prior written permission from `orchidboy92jerry`.
+### 1. Seamless Native Graph View Overlay & Focus Mode
+
+- **What it does**: Overlays directly onto Obsidian's native Global Graph and Local Graph without replacing the built-in canvas, keeping your native zoom, pan, filters, and physics intact. Includes soft link dimming, automatic viewport fitting, and a distraction-free Zen presentation mode.
+- **How to operate**:
+  1. Click the **Orbit icon** in Obsidian's left ribbon, or run `Open Native Graph with Agent Pulse` from the Command Palette.
+  2. Use the Command Palette to toggle the overlay (`Toggle Native Graph Agent Pulse`), re-center active nodes (`Fit Native Graph Viewport`), or soften background graph links (`Toggle Soft Graph Links`).
+  3. Press `Shift+P` while the graph is focused (or run the command) to enter/exit **Zen Presentation Mode**; press `Esc` to step back out of Zen mode, clear bot spotlight focus, or dismiss open popovers.
+
+### 2. Floating Bot Avatar Rail & Left/Right Snap Docking
+
+- **What it does**: A frameless floating Bot avatar rail paired with a frosted liquid-glass control orb. Dynamically ranks active Bots in real time with real avatars, live status dots, and active task counts, supporting left/right edge docking and full/compact display modes.
+- **How to operate**:
+  1. **Open quick controls**: Click the frosted liquid-glass control orb to expand the quick action bar sideways into the canvas (never blocking the avatar rail below).
+  2. **Drag to dock left or right**: Hold and drag the control orb or avatar rail horizontally toward the left or right edge of the Graph View; release to snap-dock and auto-adjust canvas margins.
+  3. **Spotlight a single Bot**: Click any Bot avatar on the rail to spotlight only that Bot's beams and touched notes; click again or press `Esc` to clear.
+  4. **Switch density**: Toggle `dockMode` (Full / Mini) from the quick bar or plugin settings whenever you want a smaller footprint.
+
+### 3. Codex Cyber Eyeball & Zero-Config Local Watcher
+
+- **What it does**: A dedicated animated cyber eyeball representing local Codex sessions. By default it watches `~/.codex/sessions/*.jsonl` in read-only mode (or a custom `codexSessionsDir`), visualizing file reads, writes, shell activity, reasoning, and approval gates in real time.
+- **How to operate**:
+  1. **Zero-config startup**: `enableCodexWatcher` is enabled by default; as soon as a local Codex session runs, the eyeball appears and tracks active vault notes automatically.
+  2. **Double-click to inspect**: **Double-click the cyber eyeball** on the graph to open the live session inspection popover with paths and activity details.
+  3. **Right-click eyeball menu**: **Right-click the eyeball** to inspect session details, launch Codex activity replay, best-fit the camera around the eyeball and its targets, or toggle Follow Lock.
+  4. **Reset camera**: Manual graph panning automatically releases Follow Lock; run `Reset Eyeball View` from the Command Palette anytime to re-center.
+
+### 4. Direct Graph Interactions: Hover Cards, Context Menus, `Shift+Drag` Dispatch, Tri-Party Relay & Conflict Shield
+
+- **What it does**: Turns your Graph View from a passive monitor into an interactive dispatch desk. Provides instant hover telemetry, right-click node actions, drag-and-drop task dispatch, tri-party handoff arcs with directional sparks, and a crimson/amber Conflict Shield ring when multiple agents write to the same note concurrently.
+- **How to operate**:
+  1. **Hover quick card**: Hover over any graph node or Bot to preview live telemetry metrics and recent participating agents.
+  2. **Right-click node menu**: **Right-click any node** to dispatch it directly to your top Bots, summon the Codex eyeball to that note, inspect the node's touch history trace, or open the note.
+  3. **`Shift+Left-Drag` dispatch**: Hold `Shift`, left-drag any note node onto a Bot avatar or the Codex eyeball, and release. The plugin copies the formatted task context, appends it to `.obsidian/plugins/bigbboy-agent-pulse-ui/dispatch-queue.jsonl`, and fires a visual dispatch pulse.
+  4. **Read relay arcs & conflict shields**: Sequential handoffs between Bots and Codex automatically draw tri-party relay arcs; simultaneous writes to the same file trigger a pulsing crimson/amber shield ring around the node.
+
+### 5. 6-Dimension Node Telemetry, Live Timer & 5x Unified Replay
+
+- **What it does**: Continuously tracks 6 telemetry dimensions per note (size & line/word deltas, link topology & orphans, frontmatter & task completion, read/write/error hotspots, concurrent conflicts/protected paths/secret risks, plus staleness/bloat & human-vs-bot source). Includes a live 1Hz timer, 90-second stall alerts, a unified 5x timeline replay bar, and daily War Report export.
+- **How to operate**:
+  1. **Monitor live timers & stalls**: Watch active durations on the control orb and Bot rail; tasks idle past 90 seconds (configurable via `stalledAfterSec`) automatically surface a stall warning.
+  2. **Control unified replay**: Click **Replay** in the control orb bar or run `Replay Recent Agent Pulse` from the Command Palette to open the bottom replay bar with **Pause/Resume**, **timeline scrubbing slider**, and **Stop**.
+  3. **Export daily War Reports**: Run the Command Palette actions to copy the daily Bot War Report to your clipboard or save it as Markdown inside your configured `Agent-Pulse-Reports` folder.
+
+### 6. Vault Health Audit, Heatmap & One-Click Wikilink Repair (with Multi-Round Undo)
+
+- **What it does**: Built-in vault diagnostics and repair engine that overlays a 7-day activity heatmap, orphan notes, missing-link candidates, and broken/stale/bloated/conflict flags directly onto the Graph View—complete with one-click `[[wikilink]]` repair and persistent multi-round undo.
+- **How to operate**:
+  1. **Toggle audit layers**: Open the **Health Center** from the control orb and toggle Heatmap, Orphans, Missing Links, Broken/Stale, Conflicts, or Bloated Notes individually.
+  2. **One-click link repair**: Review suggested missing links and click repair to insert wikilinks safely while playing a green heal pulse on the graph.
+  3. **Multi-round undo**: Every repair round saves an undo snapshot in the plugin directory; check the undo counter badge and click Undo to roll back round by round.
+  4. **Set protection boundaries**: Configure `protectedPaths` and `exemptFolders` (defaulting to `templates`, `drafts`, `模板`, `草稿`) in settings to safeguard templates and critical folders.
+
+### 7. True-Random Continuous Demo Mode (Strict Real/Demo Isolation)
+
+- **What it does**: Built-in continuous simulation mode so you can explore multi-bot beams, eyeball states, and graph interactions immediately with zero external setup. Demo events live in an isolated bucket and never pollute real telemetry, replay history, or vault files.
+- **How to operate**:
+  1. Click **Demo** in the control orb quick bar or run `Toggle Continuous Demo` in the Command Palette.
+  2. While Demo is running, freely test left/right dock dragging, Bot spotlighting, `Shift+Drag` dispatch, hover cards, and replay; click again anytime to exit cleanly.
+
+### 8. 30-Second Local Integration (HTTP API + Port-Free JSONL) & 8-Language Hot Switch
+
+- **What it does**: Two zero-friction ingestion paths—a local loopback HTTP API and port-free JSONL file tailing—so any script or external agent can stream live events in seconds. Ships with 8 built-in UI languages (defaulting to Simplified Chinese `zh`) with instant hot switching.
+- **How to operate**:
+  1. **HTTP API (default `127.0.0.1:18923`)**: Exposes `GET /health`, `GET /agents`, `GET /telemetry`, `GET /graph/context`, `GET /stream` (SSE), and `POST /event`, `POST /events/batch`, `POST /agents/sync`. If `authToken` is configured, pass `X-Pulse-Token: <token>` or `?token=<token>`.
+  2. **Port-free JSONL tailing**: Set `jsonlPath` in plugin settings to any `.jsonl` file and append one event JSON object per line.
+  3. **Hot-switch 8 languages**: Click the language button in the control orb bar or select a language in settings (`zh`, `en`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`) to update every panel, menu, and notice immediately without restarting Obsidian.
+
+```bash
+# 30-second smoke test: push a live file-read pulse to the local event server
+curl -X POST http://127.0.0.1:18923/event \
+  -H "Content-Type: application/json" \
+  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Inspecting documentation structure"}'
+```
+
+---
+
+## Quick Controls Cheat Sheet
+
+| Entry Point / Trigger | Action | Result |
+| --- | --- | --- |
+| Left Ribbon **Orbit Icon** | Click | Open native Graph View with the Agent Pulse overlay |
+| **Liquid-Glass Control Orb** | Click | Expand / collapse the sideways quick action bar |
+| **Control Orb / Bot Rail** | Drag left or right to edge | Snap-dock the floating rail to the left or right side |
+| **Bot Avatar** | Click | Toggle spotlight filtering for that Bot |
+| **`Shift + Left-Drag`** | Drag note onto Bot or eyeball | Package note context, copy prompt & append to `dispatch-queue.jsonl` |
+| **Graph Node** | Right-click | Dispatch to Bot / Summon Codex eyeball / View trace / Open note |
+| **Codex Cyber Eyeball** | Double-click / Right-click | Double-click to inspect; right-click for inspect, replay, best-fit, follow lock |
+| **`Shift + P`** | Keyboard shortcut | Toggle distraction-free Zen presentation mode |
+| **`Esc`** | Keyboard shortcut | Exit Zen mode, clear Bot spotlight, or close open popovers |
+
+---
+
+## Installation & Quick Start
+
+> **Requirements**: **Obsidian Desktop only** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
+
+### Option 1: Manual Installation via GitHub Release (Recommended Now)
+
+1. Go to the [GitHub Releases page](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) and download `main.js`, `manifest.json`, and `styles.css` from the latest release (`v0.14.0`).
+2. Create `<YourVault>/.obsidian/plugins/bigbboy-agent-pulse-ui/` and copy all three files into that folder.
+3. Open Obsidian → **Settings → Community Plugins**, reload installed plugins, and enable **BigBBoy Agent Pulse UI**.
+
+### Option 2: Obsidian Official Community Plugins Store (Under Review)
+
+Submission to the official Obsidian Community Plugins directory is currently under review. Once approved, you will be able to search `BigBBoy Agent Pulse UI` directly inside Obsidian for one-click install and updates; until then, use Option 1 above.
+
+### First-Time 3-Step Walkthrough
+
+1. **Open the overlay**: Click the left-ribbon Orbit icon and confirm the liquid-glass control orb appears on your Graph View.
+2. **Try Demo mode**: Click the control orb → toggle **Demo**, then test dragging the dock left/right, right-clicking a node, `Shift+Drag` dispatch, and scrubbing the replay bar.
+3. **Connect real agents**: Local Codex sessions at `~/.codex/sessions/*.jsonl` are detected automatically; for custom scripts or other agents, POST events to `http://127.0.0.1:18923/event` or configure `jsonlPath`.
+
+---
+
+## License & Copyright (All Rights Reserved)
+
+Copyright (c) 2026 `orchidboy92jerry` (Brand: **BigBBoy**). All rights reserved.
+
+- **Personal Free Use**: Free to install and use inside Obsidian for personal, non-commercial purposes.
+- **Restrictions**: Commercial use, paid distribution, mirroring/repackaging, sublicensing, or publishing derivative works is prohibited without prior written permission from the copyright holder.
+- **Source Visibility**: Source code is publicly visible solely for transparency and Obsidian Community Plugins security review, not as an open-source license grant. See [LICENSE](./LICENSE) for full terms.

@@ -225,6 +225,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     const handleVaultChange = (file: TAbstractFile, action: "create" | "modify") => {
       if (!this.settings.watchVaultWrites) return;
       if (!(file instanceof TFile) || file.extension !== "md") return;
+      this.overlayManager.markAmbientHealthDirty();
       if (this.overlayManager.wasRecentlyReportedViaEvent(file.path, 3000)) return;
 
       const s = getStrings(this.settings.language);
@@ -250,6 +251,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
         if (file instanceof TFile && file.extension === "md") {
+          this.overlayManager.markAmbientHealthDirty();
           this.overlayManager.handleVaultDelete(file.path);
         }
       })
@@ -257,6 +259,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
         if (file instanceof TFile && file.extension === "md") {
+          this.overlayManager.markAmbientHealthDirty();
           this.overlayManager.handleVaultRename(oldPath, file.path);
         }
       })

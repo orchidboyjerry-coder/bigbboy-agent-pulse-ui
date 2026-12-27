@@ -599,6 +599,7 @@ export class SessionStore {
       outputLabel: norm.outputLabel,
       outputPath: norm.outputPath,
       statusText: norm.statusText || processLabel,
+      workSummary: norm.workSummary || "",
       isTest: norm.isTest,
       taskId: norm.taskId,
       toolName: norm.toolName,

@@ -178,6 +178,8 @@ export interface FeatureStrings {
   menuEyeballBestFit: string;
   menuEyeballFollowOn: string;
   menuEyeballFollowOff: string;
+  patrolInspectScanning: (n: number) => string;
+  patrolInspectSummary: (n: number, healthy: number, orphan: number, broken: number, other: number) => string;
   menuNodeDispatch: string;
   menuNodeSummonEyeball: string;
   menuNodeTrace: string;
@@ -356,6 +358,15 @@ const ZH: FeatureStrings = {
   menuEyeballBestFit: "最佳同框（眼球 + 活跃节点）",
   menuEyeballFollowOn: "锁定镜头跟随眼球",
   menuEyeballFollowOff: "解锁镜头跟随",
+  patrolInspectScanning: (n) => `体检中 · 核验双链 ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `体检通过 ×${n}`;
+    const parts = [`${healthy} 健康`];
+    if (orphan) parts.push(`${orphan} 孤岛`);
+    if (broken) parts.push(`${broken} 断链`);
+    if (other) parts.push(`${other} 项异常`);
+    return `真检 ${n} 节点 · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "派给 Grok Bot",
   menuNodeSummonEyeball: "叫 Codex 眼球来看",
   menuNodeTrace: "查看历史溯源",
@@ -533,6 +544,15 @@ const EN: FeatureStrings = {
   menuEyeballBestFit: "Best Fit Frame (Eyeball + Targets)",
   menuEyeballFollowOn: "Lock Camera Follow",
   menuEyeballFollowOff: "Unlock Camera Follow",
+  patrolInspectScanning: (n) => `Checking · verifying links ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `Health check passed ×${n}`;
+    const parts = [`${healthy} healthy`];
+    if (orphan) parts.push(`${orphan} orphan`);
+    if (broken) parts.push(`${broken} broken`);
+    if (other) parts.push(`${other} issues`);
+    return `Checked ${n} nodes · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Dispatch to Grok Bot",
   menuNodeSummonEyeball: "Summon Codex Eyeball Here",
   menuNodeTrace: "Reverse Trace History",
@@ -710,6 +730,15 @@ const JA: FeatureStrings = {
   menuEyeballBestFit: "最適フレーミング（眼球＋対象）",
   menuEyeballFollowOn: "カメラ追従をロック",
   menuEyeballFollowOff: "カメラ追従を解除",
+  patrolInspectScanning: (n) => `点検中 · リンク確認 ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `点検合格 ×${n}`;
+    const parts = [`${healthy} 正常`];
+    if (orphan) parts.push(`${orphan} 孤立`);
+    if (broken) parts.push(`${broken} リンク切れ`);
+    if (other) parts.push(`${other} 件の異常`);
+    return `${n} ノード点検 · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Grok Bot に割り当て",
   menuNodeSummonEyeball: "Codex 眼球をここへ呼ぶ",
   menuNodeTrace: "履歴トレースを表示",
@@ -887,6 +916,15 @@ const KO: FeatureStrings = {
   menuEyeballBestFit: "최적 프레임 맞춤(안구 + 대상)",
   menuEyeballFollowOn: "카메라 추적 잠금",
   menuEyeballFollowOff: "카메라 추적 해제",
+  patrolInspectScanning: (n) => `점검 중 · 링크 확인 ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `점검 통과 ×${n}`;
+    const parts = [`${healthy} 정상`];
+    if (orphan) parts.push(`${orphan} 고립`);
+    if (broken) parts.push(`${broken} 끊긴 링크`);
+    if (other) parts.push(`${other} 건 이상`);
+    return `${n}개 노드 점검 · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Grok Bot에 배정",
   menuNodeSummonEyeball: "Codex 안구 여기로 부르기",
   menuNodeTrace: "이력 역추적 보기",
@@ -1064,6 +1102,15 @@ const DE: FeatureStrings = {
   menuEyeballBestFit: "Optimaler Bildausschnitt (Auge + Ziele)",
   menuEyeballFollowOn: "Kamera-Verfolgung sperren",
   menuEyeballFollowOff: "Kamera-Verfolgung entsperren",
+  patrolInspectScanning: (n) => `Prüfung · Links prüfen ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `Prüfung bestanden ×${n}`;
+    const parts = [`${healthy} gesund`];
+    if (orphan) parts.push(`${orphan} verwaist`);
+    if (broken) parts.push(`${broken} defekt`);
+    if (other) parts.push(`${other} Auffälligkeiten`);
+    return `${n} Knoten geprüft · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "An Grok Bot zuweisen",
   menuNodeSummonEyeball: "Codex-Auge hierher rufen",
   menuNodeTrace: "Verlauf zurückverfolgen",
@@ -1241,6 +1288,15 @@ const FR: FeatureStrings = {
   menuEyeballBestFit: "Cadrage optimal (Œil + cibles)",
   menuEyeballFollowOn: "Verrouiller le suivi caméra",
   menuEyeballFollowOff: "Déverrouiller le suivi caméra",
+  patrolInspectScanning: (n) => `Contrôle · vérification des liens ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `Contrôle réussi ×${n}`;
+    const parts = [`${healthy} sains`];
+    if (orphan) parts.push(`${orphan} orphelins`);
+    if (broken) parts.push(`${broken} liens cassés`);
+    if (other) parts.push(`${other} anomalies`);
+    return `${n} nœuds contrôlés · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Assigner à un Grok Bot",
   menuNodeSummonEyeball: "Appeler l’Œil Codex ici",
   menuNodeTrace: "Historique de traçabilité",
@@ -1418,6 +1474,15 @@ const ES: FeatureStrings = {
   menuEyeballBestFit: "Encuadre óptimo (Ojo + objetivos)",
   menuEyeballFollowOn: "Bloquear seguimiento de cámara",
   menuEyeballFollowOff: "Desbloquear seguimiento de cámara",
+  patrolInspectScanning: (n) => `Revisando · verificando enlaces ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `Revisión correcta ×${n}`;
+    const parts = [`${healthy} sanos`];
+    if (orphan) parts.push(`${orphan} huérfanos`);
+    if (broken) parts.push(`${broken} enlaces rotos`);
+    if (other) parts.push(`${other} anomalías`);
+    return `${n} nodos revisados · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Asignar a Grok Bot",
   menuNodeSummonEyeball: "Llamar al Ojo Codex aquí",
   menuNodeTrace: "Ver historial de trazabilidad",
@@ -1595,6 +1660,15 @@ const PT: FeatureStrings = {
   menuEyeballBestFit: "Enquadramento ideal (Olho + alvos)",
   menuEyeballFollowOn: "Travar câmera no Olho",
   menuEyeballFollowOff: "Destravar câmera do Olho",
+  patrolInspectScanning: (n) => `Verificando · conferindo links ×${n}`,
+  patrolInspectSummary: (n, healthy, orphan, broken, other) => {
+    if (healthy === n) return `Verificação aprovada ×${n}`;
+    const parts = [`${healthy} saudáveis`];
+    if (orphan) parts.push(`${orphan} órfãos`);
+    if (broken) parts.push(`${broken} links quebrados`);
+    if (other) parts.push(`${other} anomalias`);
+    return `${n} nós verificados · ${parts.join(" / ")}`;
+  },
   menuNodeDispatch: "Despachar para Grok Bot",
   menuNodeSummonEyeball: "Chamar Olho Codex aqui",
   menuNodeTrace: "Ver histórico de rastreio",

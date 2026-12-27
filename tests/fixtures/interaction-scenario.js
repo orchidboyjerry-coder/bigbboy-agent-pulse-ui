@@ -1,0 +1,178 @@
+const q = (s) => document.querySelector(s);
+const qa = (s) => [...document.querySelectorAll(s)];
+const w = (ms) => new Promise((r) => setTimeout(r, ms));
+const H = window.__h;
+const res = {};
+const vis = (e) => {
+  if (!e) return { visible: false };
+  const r = e.getBoundingClientRect();
+  const c = getComputedStyle(e);
+  const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return {
+    visible: e.offsetWidth > 0 && e.offsetHeight > 0 && c.display !== "none" && c.visibility !== "hidden" && Number(c.opacity) > 0,
+    inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    onTop: !!top && e.contains(top),
+    position: c.position,
+    portaled: !!e.closest("body > .t1p-portal-root"),
+    rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
+  };
+};
+const itemsInView = (sel) => qa(sel).every((e) => { const v = vis(e); return v.visible && v.inView; });
+const panelRect = () => { const r = q(".t1p-orb-panel").getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); };
+const esc = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+const outside = () => H.host.querySelector("canvas").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+
+// 3. Language popover
+q(".t1p-orb-core").click(); await w(350);
+const before = panelRect();
+q(".t1p-orb-lang").click(); await w(300);
+const lang = q(".ap-lang-popover");
+res.lang = { ...vis(lang), items: qa(".ap-lang-popover div[role=button][tabindex='0']").length, itemsInView: itemsInView(".ap-lang-opt"), toolbarStable: panelRect() === before, toolbarOpen: q(".t1p-orb-panel").classList.contains("is-open") };
+esc(); await w(50);
+res.langEscClosed = !q(".ap-lang-popover");
+q(".t1p-orb-lang").click(); await w(100);
+outside(); await w(50);
+res.langOutsideClosed = !q(".ap-lang-popover");
+q(".t1p-orb-lang").click(); await w(100);
+const en = q(".ap-lang-opt[data-lang=en]");
+en.focus();
+en.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+await w(100);
+res.langKeyboard = H.settings.language;
+q(".t1p-orb-lang").click(); await w(100);
+const zh = q(".ap-lang-opt[data-lang=zh]");
+zh.focus();
+zh.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+await w(100);
+res.langKeyboardBack = H.settings.language;
+
+// 4. More popover
+await w(300);
+const before2 = panelRect();
+q(".t1p-orb-more").click(); await w(300);
+const more = q(".t1p-more-popover");
+res.more = { ...vis(more), items: qa(".t1p-more-popover .t1p-more-item[role=button]").length, itemsInView: itemsInView(".t1p-more-item"), toolbarStable: panelRect() === before2 };
+esc(); await w(50);
+res.moreEscClosed = more.classList.contains("is-hidden");
+q(".t1p-orb-more").click(); await w(100);
+outside(); await w(50);
+res.moreOutsideClosed = more.classList.contains("is-hidden");
+
+// Empty trail drawer
+const origTrail = H.manager.getActivityTrail.bind(H.manager);
+H.manager.getActivityTrail = () => [];
+q(".t1p-orb-more").click(); await w(100);
+q(".t1p-more-item").click(); await w(100);
+res.trail = { empty: q(".t1p-trail-empty")?.textContent || "", innerBar: !!q(".t1p-trail .t1p-trail-replay-bar"), reused: !!q(".t1p-trail .t1p-replay-bar") };
+esc(); await w(50);
+H.manager.getActivityTrail = origTrail;
+
+// Hover exclusion over toolbar
+const nodePt = [...H.ov.lastCoords.values()][0];
+const hr = H.host.getBoundingClientRect();
+const move = (el) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: hr.x + nodePt.x, clientY: hr.y + nodePt.y }));
+move(H.host.querySelector("canvas"));
+await w(900);
+res.hoverOnGraph = q(".t1p-hover-card").classList.contains("is-visible");
+move(q(".t1p-orb-panel"));
+await w(300);
+res.hoverOverToolbar = q(".t1p-hover-card").classList.contains("is-visible");
+
+// 1. Rescan
+q(".t1p-orb-healthCenter").click(); await w(700);
+res.repairOpen = vis(q(".t1p-repair-panel")).visible;
+const n0 = globalThis.__notices.length;
+const btn = q(".t1p-rp-rescan");
+res.rescanLabel = btn.textContent;
+btn.click();
+const sb = q(".t1p-rp-rescan");
+res.scanning = { cls: sb.classList.contains("is-scanning"), text: sb.textContent };
+sb.click();
+await w(800);
+const summary = q(".t1p-rp-summary")?.textContent || "";
+res.rescan = { summary, notices: globalThis.__notices.slice(n0), restored: !q(".t1p-rp-rescan").classList.contains("is-scanning") };
+
+// 2. Health modes
+const mode = async (v) => {
+  q('.t1p-health-radio[data-view="' + v + '"]').click(); await w(120);
+  const r = q('.t1p-health-radio[data-view="' + v + '"]');
+  const dot = getComputedStyle(r.querySelector(".t1p-health-radio-dot")).backgroundColor;
+  const b = q(".t1p-health-banner");
+  return {
+    active: r.classList.contains("is-active"),
+    pressed: r.getAttribute("aria-pressed"),
+    activeCount: qa(".t1p-health-radio.is-active").length,
+    dot,
+    view: q(".t1p-health-view").dataset.view,
+    banner: b?.textContent || "",
+    count: Number(b?.dataset.count ?? -1),
+    cells: qa(".t1p-health-cell").length,
+    items: qa(".t1p-health-item").length,
+    pill: q(".t1p-health-mode-pill")?.textContent || "",
+    firstDay: q(".t1p-health-cell")?.dataset.day || "",
+  };
+};
+res.heat = await mode("heat");
+res.missing = await mode("missing");
+q(".t1p-health-item-open").click(); await w(50);
+res.missingOpened = H.opened.slice(-1)[0] || "";
+res.orphan = await mode("orphan");
+q(".t1p-health-item-txt").click(); await w(50);
+q(".t1p-health-item-open").click(); await w(50);
+res.orphanOpened = H.opened.slice(-1)[0] || "";
+res.orphanToggledOff = (await mode("orphan")).active === false;
+
+// Empty states
+const saved = H.ov.repairReport;
+H.ov.repairReport = { ...saved, issues: [] };
+H.ov.ambientHealth = H.ov.repairReport;
+res.missingEmpty = (await mode("missing")).banner;
+const origOrphans = H.manager.getOrphanNodeIds.bind(H.manager);
+H.manager.getOrphanNodeIds = () => new Set();
+res.orphanEmpty = (await mode("orphan")).banner;
+H.manager.getOrphanNodeIds = origOrphans;
+for (const f of H.files) f.stat.mtime = Date.now() - 90 * 86400000;
+const he = await mode("heat");
+res.heatEmpty = { banner: he.banner, hint: q(".t1p-health-empty")?.textContent || "" };
+H.ov.repairReport = saved;
+H.ov.ambientHealth = saved;
+
+// Rescan failure
+const origMd = H.app.vault.getMarkdownFiles;
+H.app.vault.getMarkdownFiles = () => { if (new Error().stack.includes("scanVaultForRepair")) throw new Error("boom"); return origMd(); };
+const n1 = globalThis.__notices.length;
+let failErr = "";
+try { await H.ov.runRepairScan(false, true); } catch (e) { failErr = String(e); }
+H.app.vault.getMarkdownFiles = origMd;
+res.rescanFail = { notices: globalThis.__notices.slice(n1), failErr, guard: H.ov.isRepairScanning };
+H.ov.renderRepairPanel();
+
+// Yellow candidate failure
+const n2 = globalThis.__notices.length;
+await H.ov.handleApplyYellowCandidate({ id: "x", path: "missing/none.md", title: "x", code: "x", tier: "confirm" }, { label: "x", kind: "x" });
+res.yellowFail = globalThis.__notices.slice(n2);
+
+// Repair phase targets .t1p-card
+H.ov.dock.setRepairPhase("scan", ["A01"]);
+res.repairPhase = !!q('.t1p-card[data-bot-id="A01"].ap-card-repair-scan');
+H.ov.dock.setRepairPhase("idle");
+
+// getLang auto
+H.settings.language = "auto";
+res.autoLang = H.ov.getLang();
+H.settings.language = "zh";
+
+// Close repair
+q(".t1p-repair-panel .t1p-ip-close").click(); await w(50);
+res.closeX = { hidden: q(".t1p-repair-panel").classList.contains("is-hidden"), audit: H.settings.showHealthAudit };
+q(".t1p-orb-healthCenter").click(); await w(600);
+q(".t1p-orb-lang").click(); await w(100);
+esc(); await w(50);
+res.escLayered = !q(".ap-lang-popover") && !q(".t1p-repair-panel").classList.contains("is-hidden");
+esc(); await w(50);
+res.closeEsc = { hidden: q(".t1p-repair-panel").classList.contains("is-hidden"), audit: H.settings.showHealthAudit };
+
+res.buttons = qa("button").length;
+H.manager.destroy();
+res.portalLeft = qa(".t1p-portal-root").length;
+return res;

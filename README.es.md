@@ -1,60 +1,170 @@
-# BigBBoy Agent Pulse UI (`v0.13.0`)
+<p align="center">
+  <img src="./assets/icon.png" alt="Logo oficial de BigBBoy Agent Pulse UI" width="112" />
+</p>
 
-[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
+<h1 align="center">BigBBoy Agent Pulse UI</h1>
 
-> **Convierte el Graph View nativo de Obsidian en un centro de mando multi-agente en tiempo real: avatares reales, haces simultáneos de lectura/escritura, ranking dinámico, telemetría de 6 dimensiones y replay 5x.**
+<p align="center">
+  <strong>Haces de pulso multiagente en tiempo real, Ojo Cibernético de Codex y telemetría de bóveda en 6 dimensiones directamente sobre el Graph View nativo de Obsidian (<code>v0.14.0</code>)</strong>
+</p>
 
-- **Autor**: `orchidboy92jerry` (Marca **BigBBoy**)
-- **Versión**: `0.13.0` (Obsidian `1.7.2+` Escritorio)
-- **Tienda oficial**: [Obsidian Community Plugins · BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)
-- **Licencia**: **All Rights Reserved** — Gratis para uso personal en Obsidian; prohibido el uso comercial, redistribución y obras derivadas.
+<p align="center">
+  [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português (BR)](./README.pt-BR.md)
+</p>
 
-- **v0.13.0 Mejora interactiva y colaborativa**: tarjeta rápida al pasar el cursor, menú contextual, `Shift+arrastrar` a avatares Bot o al ojo Codex, chispas de relevo `Bot ↔ Nota ↔ Codex`, escudo de conflictos de escritura, feedback físico lectura/escritura/error y replay cronológico unificado (8 idiomas 1:1).
-
-![Light Mode](./assets/hero-light.png)
-![Dark Mode](./assets/hero-dark.png)
-
----
-
-
-### Novedades en v0.13.0
-- **Rediseño total del ojo ciber-circuito**: se eliminó el parpadeo y se reemplazó por flujo eléctrico en tiempo real en las venas-circuito 3D de la esclerótica (con pads energizados y pulsos de carga), anticipación de mirada, trayectoria curva elástica, exploración en reposo, escala 1:1 con el zoom y seguimiento elástico de cámara.
-- **Modo demo continuo totalmente aleatorio**: se quitaron los 5 guiones fijos y los envíos en bloque; cantidad de bots activos, nodos objetivo aleatorios en todo el grafo, duración de cada enlace (`3.6s–10.8s`) y recorrido lejano del ojo son independientes y aleatorios.
-- **Paridad estricta 1:1 en 8 idiomas y mejora visual**: alineación total entre el plugin y los 8 documentos, icono oficial de BigBBoy y haces de alto contraste en modo oscuro.
-
-## Guía completa de funciones
-
-- **Superposición nativa en Graph View**: conserva intacta la física y el arrastre nativos de Obsidian; los haces se fijan sin deriva al centro de cada nota real con velo de contraste (`0.46` claro / `0.52` oscuro).
-- **Dock dinámico de Bots y avatares reales**: alterna con 1 clic entre columna sin marco y cápsulas concéntricas de `44px`. Los agentes activos suben automáticamente arriba y los inactivos se atenúan sin haces.
-- **Haces concurrentes y separación izquierda/derecha**: a la izquierda los haces hacia notas reales (**6–8+ agentes en paralelo**), a la derecha los arcos de colaboración entre bots. Líneas continuas/discontinuas sincronizadas y orden Z estricto según ranking.
-- **Telemetría de 6 dimensiones y foco al pasar**: estado, bots activos, frecuencia lectura/escritura, duración, resumen de cambios y dependencias. Atenúa el resto al 18 %, clic solo y salto directo a notas con alerta.
-- **Reloj 1 Hz, alerta de bloqueo 90 s, replay 5x y auditoría del Vault**: replay `▶ 5x`, `🔥 Mapa de calor 7d`, `🧭 Notas huérfanas` y `🔗 Enlaces faltantes` con inserción `[[wikilink]]` en 1 clic.
-- **Demo continua de 6–8 agentes con aislamiento total**: corre sin pausas hasta volver a pulsar Demo; `realSessions` y `testSessions` nunca se mezclan.
-- **Integración en 30 s (API HTTP local + JSONL sin puerto)**: `http://127.0.0.1:18923` y `live-events.jsonl`, con plantillas de 1 clic para Grok Bot, Claude Code, Codex, Python, PowerShell y cURL.
-
-![Telemetry](./assets/telemetry-card.png)
-![Audit & Replay](./assets/audit-replay.png)
+> [!NOTE]
+> **Escenario oficial del video demostrativo en vivo (en producción)**
+> Este espacio está reservado para el video oficial de `v0.14.0` (haces concurrentes multi-bot, seguimiento en vivo del Ojo Cibernético de Codex, envío con `Shift+Arrastrar`, arcos de relevo tripartito y repetición unificada 5x). Una vez listo, el video se incrustará aquí directamente en lugar de capturas estáticas antiguas.
 
 ---
 
-## Instalación
+## v0.14.0 Notas de la versión
 
-### Método 1: Plugins comunitarios de Obsidian (Recomendado)
-1. Abre Obsidian → **Ajustes → Plugins de la comunidad** → desactiva el modo restringido.
-2. Pulsa **Explorar**, busca **`BigBBoy Agent Pulse UI`** y pulsa **Instalar** → **Activar**.
-3. Para futuras actualizaciones, pulsa **Buscar actualizaciones** en la misma pantalla.
+**BigBBoy Agent Pulse UI v0.14.0** — Cuando no lo estás manejando, el ojo cibernético de Codex recorre en silencio el grafo de relaciones nativo por ti.
 
-### Método 2: Instalación manual desde GitHub Releases
-1. Descarga `main.js`, `manifest.json` y `styles.css` desde la [última Release](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/latest).
-2. Cópialos en `<Tu Vault>/.obsidian/plugins/bigbboy-agent-pulse-ui/`, actualiza la lista y activa el plugin.
+### Destacados
 
-### Inicio rápido en 3 pasos
-1. Pulsa `Ctrl + G` (`Cmd + G` en macOS) para abrir Graph View.
-2. Pulsa **Demo** en la barra superior para ver 6–8 agentes trabajando en paralelo (pulsa de nuevo para detener).
-3. Entra en **Ajustes → BigBBoy Agent Pulse UI** y copia la plantilla de integración para tu agente IA.
+1. **Patrulla autónoma del ojo**: Si no hay una tarea real de Codex, el ojo revisa unos 5 nodos de notas reales cada vez, en este orden: cambios recientes, anomalías y puntos sin revisar, grupos de conocimiento y rotación por todo el almacén, y muestra un resultado de revisión para cada uno.
+2. **Evasión inteligente de nodos**: El ojo se detiene en un espacio libre junto a los objetivos de revisión y se mantiene apartado de esos nodos, para no tapar las notas.
+3. **Marcar solo anomalías, sin molestar a los nodos sanos**: Los nodos sanos no conservan un aro ni una insignia permanente. Solo los nodos con aviso o error siguen marcados, y la marca desaparece cuando el nodo vuelve a estar sano. Si todos los nodos revisados están sanos, el ojo muestra un momento «Revisión correcta ×5».
+4. **Encender solo los enlaces nativos reales**: Al terminar una revisión, solo se encienden los enlaces que existen de verdad en Obsidian entre esos nodos. Si no hay un enlace real, no se dibuja nada. No se añade una línea sintética según el orden de finalización.
+5. **Flotación lenta en todo el grafo**: Los nodos del grafo nativo se desplazan con mucha suavidad. Al pasar el cursor o arrastrar un nodo, ese nodo se queda quieto, sin cambiar el zoom, el arrastre ni la sensación física habitual.
+6. **Toma de control inmediata por una tarea real de Codex**: En cuanto llega una tarea real de Codex, el control de la patrulla cede al instante. Los vasos finos de la patrulla en reposo solo conservan una recogida con desvanecimiento de unos 180 ms, sin competir con la tarea real. Los avatares de Bot en reposo permanecen en silencio y no trazan líneas de patrulla por su cuenta.
+
+### Capturas reales más recientes
+
+![Patrulla autónoma y evasión inteligente](assets/v0.14.0-patrol.png)
+![Solo se marcan los nodos con anomalía](assets/v0.14.0-anomaly.png)
+![Enlaces nativos reales encendidos](assets/v0.14.0-links.png)
+![Flotación lenta y toma de control por una tarea real](assets/v0.14.0-takeover.png)
+
+### Notas
+
+- La patrulla solo lee notas y enlaces. No escribe nada en el almacén.
+- El idioma de la interfaz puede cambiar al momento entre 8 idiomas, y el texto de revisión del lienzo de patrulla sigue el idioma actual.
 
 ---
 
-## Derechos de autor y licencia (All Rights Reserved)
+## Detalle de funciones y guía paso a paso
 
-Copyright © 2026 **`orchidboy92jerry`** (Brand: **BigBBoy**). All Rights Reserved. Instalación y uso gratuitos para fines personales y no comerciales en Obsidian. La visibilidad del código fuente responde únicamente a transparencia y revisión de seguridad oficial de Obsidian; queda prohibido el uso comercial, redistribución o publicación de versiones derivadas sin permiso escrito.
+### 1. Superposición fluida en el Graph View nativo y modo Enfoque
+
+- **Qué hace**: Se superpone directamente al gráfico global y al gráfico local (Local Graph) nativos de Obsidian sin sustituir el lienzo original, manteniendo intactos el zoom, desplazamiento, filtros y física. Incluye atenuación suave de enlaces, ajuste automático de vista y modo presentación Zen sin distracciones.
+- **Cómo se usa**:
+  1. Haz clic en el **ícono Orbit** de la barra lateral izquierda de Obsidian o ejecuta `Open Native Graph with Agent Pulse` desde la paleta de comandos.
+  2. Desde la paleta de comandos puedes activar/desactivar la superposición, centrar los nodos activos o suavizar los enlaces de fondo en cualquier momento.
+  3. Pulsa `Shift+P` con el gráfico activo (o usa el comando) para entrar o salir del **modo presentación Zen**; pulsa `Esc` para salir de Zen, limpiar el enfoque de Bot o cerrar popovers.
+
+### 2. Riel flotante de avatares Bot y acoplamiento izquierda/derecha
+
+- **Qué hace**: Un riel flotante sin bordes con avatares de Bots junto a un orbe de control tipo vidrio líquido. Ordena dinámicamente los Bots activos en tiempo real con avatares reales, puntos de estado y conteo de tareas, con acoplamiento magnético a izquierda/derecha y modos Full/Mini.
+- **Cómo se usa**:
+  1. **Abrir controles rápidos**: Haz clic en el orbe de vidrio líquido para desplegar la barra de herramientas hacia el interior del lienzo (sin tapar el riel inferior).
+  2. **Arrastrar a izquierda o derecha**: Mantén presionado y arrastra el orbe o el riel horizontalmente hacia el borde izquierdo o derecho del gráfico y suelta para acoplarlo automáticamente.
+  3. **Enfocar un solo Bot**: Haz clic en cualquier avatar del riel para destacar únicamente sus haces y notas vinculadas; vuelve a hacer clic o pulsa `Esc` para quitar el filtro.
+  4. **Cambiar densidad**: Alterna `dockMode` (Full / Mini) desde la barra rápida o los ajustes del plugin.
+
+### 3. Ojo Cibernético de Codex y monitor local sin configuración
+
+- **Qué hace**: Una entidad animada de ojo cibernético dedicada a tus sesiones locales de Codex. Vigila por defecto en modo solo lectura `~/.codex/sessions/*.jsonl` (o una carpeta `codexSessionsDir` personalizada), mostrando lecturas, escrituras, comandos shell, razonamiento y esperas de aprobación en tiempo real.
+- **Cómo se usa**:
+  1. **Inicio sin configuración**: `enableCodexWatcher` viene activado por defecto; en cuanto corre una sesión local de Codex, el ojo aparece y rastrea las notas activas automáticamente.
+  2. **Doble clic para inspeccionar**: Haz **doble clic en el ojo cibernético** para abrir la tarjeta de inspección en vivo con estado, rutas y actividad.
+  3. **Menú contextual con clic derecho**: Haz **clic derecho en el ojo** para inspeccionar detalles, iniciar la repetición de Codex, encuadrar el ojo y sus objetivos (Best Fit) o alternar el bloqueo de seguimiento.
+  4. **Restablecer cámara**: Arrastrar manualmente el gráfico libera el seguimiento; ejecuta `Reset Eyeball View` en la paleta de comandos para volver a centrar.
+
+### 4. Interacción directa en el gráfico: tarjetas al pasar el cursor, menús contextuales, envío `Shift+Arrastrar`, relevo tripartito y escudo de conflicto
+
+- **Qué hace**: Convierte el Graph View de un monitor pasivo en un tablero de mando interactivo con telemetría al pasar el cursor, menú derecho en nodos, envío de tareas por arrastre, arcos de relevo tripartito con chispas direccionales y un anillo escudo rojo/ámbar ante escrituras simultáneas en la misma nota.
+- **Cómo se usa**:
+  1. **Tarjeta rápida al pasar el cursor**: Sitúa el cursor sobre cualquier nodo o Bot para ver métricas en vivo y los agentes recientes.
+  2. **Menú derecho en nodos**: Haz **clic derecho en cualquier nodo** para enviarlo a tus Bots principales, invocar el ojo de Codex, ver el historial de accesos o abrir la nota.
+  3. **Envío con `Shift+Arrastrar` (clic izquierdo)**: Mantén `Shift`, arrastra un nodo sobre un avatar Bot o el ojo de Codex y suelta. El plugin copia el contexto, lo añade a `.obsidian/plugins/bigbboy-agent-pulse-ui/dispatch-queue.jsonl` y lanza un pulso de envío.
+  4. **Arcos de relevo y escudo de conflicto**: Los relevos entre Bots y Codex dibujan arcos con chispas; las escrituras concurrentes sobre el mismo archivo encienden de inmediato el anillo escudo rojo/ámbar.
+
+### 5. Telemetría de nodo en 6 dimensiones, cronómetro en vivo y repetición unificada 5x
+
+- **Qué hace**: Recopila 6 dimensiones por nota (tamaño y deltas, topología de enlaces y huérfanas, frontmatter y tareas, focos de lectura/escritura/errores, conflictos simultáneos/rutas protegidas/riesgo de secretos, antigüedad/exceso de tamaño y fuente humano/Bot), con reloj 1Hz, alerta de bloqueo a los 90 s, repetición unificada 5x y exportación de reporte diario.
+- **Cómo se usa**:
+  1. **Reloj y alerta de bloqueo**: Consulta la duración activa en el orbe y el riel; tras 90 segundos sin avance (ajustable con `stalledAfterSec`) aparece una alerta automática.
+  2. **Barra de repetición unificada**: Pulsa **Replay** en el orbe o ejecuta `Replay Recent Agent Pulse` para abrir la barra inferior con **Pausa/Reanudar**, **deslizador de línea de tiempo** y **Detener**.
+  3. **Exportar reporte diario**: Usa la paleta de comandos para copiar el reporte diario al portapapeles o guardarlo en Markdown dentro de `Agent-Pulse-Reports`.
+
+### 6. Auditoría de salud de la bóveda, mapa de calor y reparación de wikienlaces en un clic (deshacer en varias rondas)
+
+- **Qué hace**: Motor integrado de diagnóstico y reparación que superpone un mapa de calor de 7 días, notas huérfanas, enlaces faltantes sugeridos y alertas de enlaces rotos/antiguos/extensos/conflictos, con reparación `[[wikienlace]]` en un clic y deshacer persistente por rondas.
+- **Cómo se usa**:
+  1. **Activar capas de auditoría**: Abre el **Health Center** desde el orbe y activa individualmente Mapa de calor, Huérfanas, Enlaces faltantes, Rotos/Antiguos, Conflictos o Notas extensas.
+  2. **Reparación en un clic**: Revisa los enlaces faltantes sugeridos y pulsa reparar para insertar wikienlaces de forma segura con un pulso verde.
+  3. **Deshacer por rondas**: Cada ronda guarda una instantánea en la carpeta del plugin; revisa el contador y pulsa Deshacer para revertir ronda por ronda.
+  4. **Configurar límites de protección**: Define `protectedPaths` y `exemptFolders` (por defecto `templates`, `drafts`, `模板`, `草稿`) en ajustes.
+
+### 7. Modo Demo continuo verdaderamente aleatorio (aislamiento estricto real/demo)
+
+- **Qué hace**: Simulación continua integrada para probar toda la experiencia visual e interactiva sin conectar nada externo. Los eventos de demostración viven en un contenedor aislado y nunca contaminan la telemetría real, el historial ni tus notas.
+- **Cómo se usa**:
+  1. Haz clic en **Demo** en la barra rápida del orbe o ejecuta `Toggle Continuous Demo` en la paleta de comandos.
+  2. Mientras corre la demo, prueba libremente el acoplamiento lateral, enfoque de Bot, `Shift+Arrastrar`, tarjetas al pasar el cursor y repetición; pulsa de nuevo para salir limpiamente.
+
+### 8. Integración local en 30 segundos (HTTP API + JSONL sin puerto) y cambio en caliente de 8 idiomas
+
+- **Qué hace**: Dos rutas locales inmediatas (API HTTP local y lectura continua de archivo JSONL sin puerto) para cualquier script o agente externo, junto con 8 idiomas integrados (chino simplificado `zh` por defecto) que cambian al instante sin reiniciar Obsidian.
+- **Cómo se usa**:
+  1. **HTTP API (por defecto `127.0.0.1:18923`)**: Expone `GET /health`, `GET /agents`, `GET /telemetry`, `GET /graph/context`, `GET /stream` (SSE) y `POST /event`, `POST /events/batch`, `POST /agents/sync`. Si configuras `authToken`, envía `X-Pulse-Token: <token>` o `?token=<token>`.
+  2. **JSONL sin puerto**: Configura `jsonlPath` apuntando a cualquier archivo `.jsonl` y añade un JSON de evento por línea.
+  3. **Cambio en caliente de 8 idiomas**: Haz clic en el botón de idioma del orbe o cambia el idioma en ajustes (`zh`, `en`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`) para actualizar toda la interfaz al momento.
+
+```bash
+# Prueba rápida de 30 segundos: enviar un pulso de lectura local
+curl -X POST http://127.0.0.1:18923/event \
+  -H "Content-Type: application/json" \
+  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Revisando la estructura de documentación"}'
+```
+
+---
+
+## Tabla rápida de controles
+
+| Punto de entrada / Disparador | Acción | Resultado |
+| --- | --- | --- |
+| Barra izquierda **Ícono Orbit** | Clic | Abrir el Graph View nativo con la superposición Agent Pulse |
+| **Orbe de control Liquid-Glass** | Clic | Desplegar / ocultar la barra lateral de acciones rápidas |
+| **Orbe / Riel Bot** | Arrastrar al borde izquierdo o derecho | Acoplar el riel flotante a la izquierda o derecha |
+| **Avatar Bot** | Clic | Activar / desactivar el enfoque exclusivo de ese Bot |
+| **`Shift + Arrastrar` (clic izquierdo)** | Soltar nota sobre Bot u ojo | Copiar contexto y añadir tarea a `dispatch-queue.jsonl` |
+| **Nodo del gráfico** | Clic derecho | Enviar a Bot / Invocar ojo Codex / Ver historial / Abrir nota |
+| **Ojo Cibernético de Codex** | Doble clic / Clic derecho | Doble clic: inspeccionar; clic derecho: inspeccionar, replay, encuadre, bloqueo |
+| **`Shift + P`** | Atajo de teclado | Activar / desactivar el modo presentación Zen |
+| **`Esc`** | Atajo de teclado | Salir de Zen, limpiar enfoque de Bot o cerrar popovers |
+
+---
+
+## Instalación y primeros pasos
+
+> **Requisitos**: Solo **Obsidian de escritorio** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
+
+### Opción 1: Instalación manual mediante GitHub Release (recomendada)
+
+1. Entra a la [página de GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) y descarga `main.js`, `manifest.json` y `styles.css` de la última versión (`v0.14.0`).
+2. Crea `<TuBóveda>/.obsidian/plugins/bigbboy-agent-pulse-ui/` y copia los 3 archivos dentro.
+3. Abre Obsidian → **Ajustes → Plugins de la comunidad**, recarga la lista y activa **BigBBoy Agent Pulse UI**.
+
+### Opción 2: Tienda oficial de plugins de la comunidad de Obsidian (en revisión)
+
+La solicitud para el directorio oficial de Obsidian Community Plugins está actualmente en revisión. Cuando sea aprobada podrás buscar `BigBBoy Agent Pulse UI` directamente dentro de Obsidian; mientras tanto usa la Opción 1.
+
+### Guía inicial en 3 pasos
+
+1. **Abre la superposición**: Haz clic en el ícono Orbit de la barra izquierda y comprueba que aparece el orbe de vidrio líquido en el Graph View.
+2. **Prueba el modo Demo**: Pulsa el orbe → activa **Demo** y experimenta arrastrando el panel, haciendo clic derecho en un nodo, usando `Shift+Arrastrar` y moviendo la barra de repetición.
+3. **Conecta agentes reales**: Las sesiones locales de Codex (`~/.codex/sessions/*.jsonl`) se detectan solas; para scripts propios, envía POST a `http://127.0.0.1:18923/event` o configura `jsonlPath`.
+
+---
+
+## Licencia y derechos de autor (All Rights Reserved)
+
+Copyright (c) 2026 `orchidboy92jerry` (Brand: **BigBBoy**). All rights reserved.
+
+- **Uso personal gratuito**: Instalación y uso gratuitos dentro de Obsidian únicamente para fines personales y no comerciales.
+- **Restricciones**: Se prohíbe el uso comercial, distribución de pago, redistribución/espejo/reempaquetado, sublicencia o publicación de obras derivadas sin permiso escrito previo del titular.
+- **Visibilidad del código fuente**: El código se publica únicamente por transparencia y revisión de seguridad de Obsidian Community Plugins; no otorga ninguna licencia de código abierto. Consulta [LICENSE](./LICENSE).

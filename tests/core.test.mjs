@@ -155,7 +155,7 @@ test("6. 8-language parity gate: SUPPORTED_LANGS strictly matches 8 READMEs (no 
 test("7. Full-repo zero hardcoded CJK gate across all runtime src/*.ts files", () => {
   const srcDir = path.join(root, "src");
   const tsFiles = fs.readdirSync(srcDir).filter((f) => f.endsWith(".ts"));
-  const skipFiles = new Set(["i18n.ts", "featureI18n.ts"]);
+  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts"]);
   const violations = [];
 
   for (const f of tsFiles) {

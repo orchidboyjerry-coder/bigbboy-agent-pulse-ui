@@ -478,8 +478,7 @@ export class CrossEnginePulseLayer {
         ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(220, 38, 38, ${(0.62 + pulse * 0.34).toFixed(2)})`;
         ctx.lineWidth = 2.1;
-        ctx.setLineDash([4, 3]);
-        ctx.lineDashOffset = -(perfNow * 0.045);
+        ctx.setLineDash([]);
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -1146,9 +1145,8 @@ export class NodePhysicalFeedbackLayer {
         const r = 9.0 + Math.sin(t * Math.PI) * 3.0;
         ctx.globalAlpha = 0.58 * fade;
         ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([3, 3]);
-        ctx.lineDashOffset = -(perfNow * 0.035);
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([]);
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.stroke();

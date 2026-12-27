@@ -67,6 +67,8 @@ export interface ConstellationSettings {
   stalledAfterSec?: number;
   enableHandoffArcs: boolean;
   enableOffscreenRadar: boolean;
+  enableIdlePatrol?: boolean;
+  enableNodeHealthMarkers?: boolean;
   showHeatmap?: boolean;
   showOrphans?: boolean;
   showMissingLinks?: boolean;
@@ -130,6 +132,10 @@ export interface ConstellationEvent {
   process_label?: string;
   action_text?: string;
   status_text?: string;
+  summary?: string;
+  detail?: string;
+  action?: string;
+  task_summary?: string;
   tool_name?: string;
   retry_count?: number;
   model?: string;
@@ -169,6 +175,7 @@ export interface NormalizedEvent {
   handoffTo?: string;
   processLabel: string;
   statusText: string;
+  workSummary: string;
   toolName?: string;
   startedAt?: number;
   ttlMs?: number;
@@ -190,6 +197,7 @@ export interface BotSession {
   outputLabel: string;
   outputPath: string;
   statusText: string;
+  workSummary?: string;
   isTest: boolean;
   taskId?: string;
   toolName?: string;
@@ -238,7 +246,7 @@ export const COLOR_PALETTE: Array<{ color: string; rgb: string }> = [
   { color: "#0284c7", rgb: "2, 132, 199" },
   { color: "#10b981", rgb: "16, 185, 129" },
   { color: "#d97706", rgb: "217, 119, 6" },
-  { color: "#e11d48", rgb: "225, 29, 72" },
+  { color: "#e07a8f", rgb: "224, 122, 143" },
   { color: "#0891b2", rgb: "8, 145, 178" },
   { color: "#0d9488", rgb: "13, 148, 136" },
   { color: "#2563eb", rgb: "37, 99, 235" },
@@ -265,6 +273,8 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   stalledAfterSec: 90,
   enableHandoffArcs: true,
   enableOffscreenRadar: true,
+  enableIdlePatrol: true,
+  enableNodeHealthMarkers: true,
   showHeatmap: false,
   showOrphans: false,
   showMissingLinks: false,
@@ -461,12 +471,26 @@ export function normalizeEvent(raw: ConstellationEvent): NormalizedEvent {
     handoffTo: raw.handoff_to,
     processLabel: (raw.process_label || raw.action_text || raw.status_text || "").trim(),
     statusText: (raw.status_text || raw.action_text || raw.process_label || "").trim(),
+    workSummary: pickWorkSummary(raw),
     toolName: raw.tool_name,
     startedAt,
     ttlMs: raw.ttl_ms ?? raw.duration_ms,
     metrics: raw.metrics,
     raw,
   };
+}
+
+/** Concrete work description carried by an event payload (summary / detail / task_summary / action). */
+export function pickWorkSummary(raw: ConstellationEvent): string {
+  const cands: unknown[] = [raw.summary, raw.detail, raw.task_summary, raw.action];
+  for (const c of cands) {
+    if (typeof c !== "string") continue;
+    const t = c.trim();
+    if (!t) continue;
+    if (/^(read|write|think|error|edit|modify|create)$/i.test(t)) continue;
+    return t;
+  }
+  return "";
 }
 
 export function extractFallbackGlyph(name: string, id: string): string {
