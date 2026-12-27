@@ -1,9 +1,38 @@
-# BigBBoy Agent Pulse UI · v0.14.0 发布说明
+<p align="center">
+  <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/icon.png" alt="BigBBoy Agent Pulse UI Logo" width="88" />
+</p>
 
-> 作者：`orchidboy92jerry` · 品牌：`BigBBoy Agent Pulse UI`
-> 默认语言：简体中文。以下 8 国语言按同一结构 1:1 对齐，点击下方语言可直达对应文档，或展开对应语言版本说明。
+<h1 align="center">BigBBoy Agent Pulse UI · v0.14.0</h1>
 
-**8 国语言文档 / Languages**：[简体中文](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.md) · [English](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.en.md) · [日本語](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ja.md) · [한국어](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ko.md) · [Deutsch](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.de.md) · [Français](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.fr.md) · [Español](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.es.md) · [Português (BR)](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.pt-BR.md)
+<p align="center">
+  <strong>让 Codex 赛博眼球在空闲时自动巡检原生关系图谱，只标异常、只点亮真实双链，真实任务一到瞬时接管。</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.md"><strong>简体中文</strong></a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.en.md">English</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ja.md">日本語</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.ko.md">한국어</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.de.md">Deutsch</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.fr.md">Français</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.es.md">Español</a> · <a href="https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/blob/main/README.pt-BR.md">Português (BR)</a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>细节特写（宽幅）</b> · 赛博眼球近景、暗红有机微血管与 1:1 点亮的原生真实双链</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① 自主巡检 & 智能避让</b><br/>停靠在留白处零遮挡 · 右侧 10 Bot 静默</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② 滑行零拖尾 & 仅标异常</b><br/>健康节点不留常驻圈 · 仅异常留琥珀环</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ 真实 Codex 任务接管</b><br/>高能任务光脉瞬切 · 两套连线一眼分清</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -20,13 +49,6 @@
 5. **全图缓慢漂浮的生命感**：原生图谱节点以很慢的幅度轻轻漂浮，悬停或拖动某个节点时，该节点会平稳停住，不影响你原来的缩放、拖拽和物理手感。
 6. **真实 Codex 任务瞬时接管**：真实 Codex 任务一到，巡检控制立刻让出；闲置巡检的细血管只保留约 180ms 的收回淡出，不和真实任务抢画面。闲置的 Bot 头像保持静默，不会自己拉出巡检线。
 
-### 最新实机效果截图
-
-![眼球自主巡检与智能避让](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![只标异常节点](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![原生真实双链点亮](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![缓慢漂浮与真实任务接管](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### 说明
 
 - 巡检只读取笔记与双链，不会因为巡检向 Vault 写入内容。
@@ -35,7 +57,7 @@
 ---
 
 <details>
-<summary><strong>English</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>English</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — When you are not driving it, the Codex cyber eyeball quietly patrols the native relationship graph for you.
 
@@ -48,13 +70,6 @@
 5. **Slow full-graph floating**: Native graph nodes drift very gently. Hovering or dragging a node settles that node in place, without changing the usual zoom, drag, or physics feel.
 6. **Instant takeover by a real Codex task**: As soon as a real Codex task arrives, patrol control yields. The idle patrol vessels only keep a retract-and-fade of about 180ms, so they do not compete with the real task. Idle Bot avatars stay silent and do not draw patrol lines on their own.
 
-### Latest live screenshots
-
-![Autonomous patrol and smart avoidance](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![Only anomaly nodes are marked](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![Real native links lit](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![Slow floating and real-task takeover](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### Notes
 
 - Patrol only reads notes and links. Patrol itself does not write to the Vault.
@@ -65,7 +80,7 @@
 ---
 
 <details>
-<summary><strong>日本語</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>日本語</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** —— 操作していないあいだ、Codex サイバーアイがネイティブの関係グラフを静かに巡回します。
 
@@ -78,13 +93,6 @@
 5. **グラフ全体のゆっくりした浮遊感**：ネイティブグラフのノードがごく小さくゆっくり漂います。ノードにホバーまたはドラッグすると、そのノードは穏やかに止まり、従来のズーム、ドラッグ、物理の操作感は変わりません。
 6. **実際の Codex タスクによる即時引き継ぎ**：実際の Codex タスクが来ると、巡回の制御はすぐに譲ります。待機中の巡回の細い血管は約 180ms の収納フェードだけ残り、実際のタスクと画面を奪い合いません。待機中の Bot アバターは静かなままで、自分から巡回線を引きません。
 
-### 最新の実機スクリーンショット
-
-![自律巡回とスマート回避](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![異常ノードだけを表示](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![ネイティブの実在リンク点灯](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![ゆっくりした浮遊と実タスク引き継ぎ](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### 補足
 
 - 巡回はノートとリンクを読むだけで、巡回のために保管庫へ書き込みません。
@@ -95,7 +103,7 @@
 ---
 
 <details>
-<summary><strong>한국어</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>한국어</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — 직접 조작하지 않는 동안 Codex 사이버 안구가 네이티브 관계 그래프를 조용히 순찰합니다.
 
@@ -108,13 +116,6 @@
 5. **그래프 전체의 느린 부유감**: 네이티브 그래프 노드가 아주 작은 폭으로 천천히 떠다닙니다. 노드에 마우스를 올리거나 끌면 그 노드는 부드럽게 멈추며, 기존의 확대, 드래그, 물리 조작감은 바뀌지 않습니다.
 6. **실제 Codex 작업의 즉시 인수**: 실제 Codex 작업이 오면 순찰 제어는 바로 넘어갑니다. 대기 순찰의 가는 혈관은 약 180ms 동안 거두어지며 사라질 뿐이고, 실제 작업과 화면을 다투지 않습니다. 대기 중인 Bot 아바타는 조용히 있으며 스스로 순찰선을 긋지 않습니다.
 
-### 최신 실제 화면 스크린샷
-
-![자율 순찰과 스마트 회피](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![이상 노드만 표시](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![네이티브 실제 링크 점등](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![느린 부유와 실제 작업 인수](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### 안내
 
 - 순찰은 노트와 링크를 읽기만 하며, 순찰 때문에 보관함에 쓰지 않습니다.
@@ -125,7 +126,7 @@
 ---
 
 <details>
-<summary><strong>Deutsch</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>Deutsch</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Wenn Sie es nicht selbst steuern, patrouilliert das Codex-Cyber-Auge den nativen Beziehungsgraphen ruhig für Sie.
 
@@ -138,13 +139,6 @@
 5. **Langsames Schweben über den ganzen Graphen**: Die Knoten des nativen Graphen treiben sehr sanft. Beim Überfahren oder Ziehen bleibt genau dieser Knoten ruhig stehen, ohne Zoom, Ziehen oder das gewohnte Physikgefühl zu verändern.
 6. **Sofortige Übernahme durch eine echte Codex-Aufgabe**: Sobald eine echte Codex-Aufgabe eintrifft, gibt die Patrouillensteuerung sofort ab. Die feinen Gefäße der Leerlauf-Patrouille behalten nur ein Zurückziehen und Ausblenden von etwa 180 ms und konkurrieren nicht mit der echten Aufgabe. Untätige Bot-Avatare bleiben still und ziehen von sich aus keine Patrouillenlinien.
 
-### Neueste Live-Screenshots
-
-![Selbstständige Patrouille und intelligentes Ausweichen](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![Nur auffällige Knoten sind markiert](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![Echte native Verknüpfungen leuchten](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![Langsames Schweben und Übernahme durch echte Aufgabe](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### Hinweise
 
 - Die Patrouille liest nur Notizen und Verknüpfungen. Sie schreibt dabei nichts in den Vault.
@@ -155,7 +149,7 @@
 ---
 
 <details>
-<summary><strong>Français</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>Français</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Lorsque vous ne le pilotez pas, l’œil cyber Codex parcourt calmement le graphe de relations natif pour vous.
 
@@ -168,13 +162,6 @@
 5. **Flottement lent sur tout le graphe** : Les nœuds du graphe natif dérivent très doucement. Survoler ou faire glisser un nœud immobilise ce nœud, sans changer le zoom, le glisser-déposer ni la sensation physique habituelle.
 6. **Prise en main immédiate par une vraie tâche Codex** : Dès qu’une vraie tâche Codex arrive, le contrôle de patrouille cède aussitôt. Les fins vaisseaux de la patrouille au repos ne gardent qu’un retrait en fondu d’environ 180 ms, sans disputer l’écran à la vraie tâche. Les avatars Bot au repos restent silencieux et ne tracent pas de lignes de patrouille d’eux-mêmes.
 
-### Dernières captures réelles
-
-![Patrouille autonome et évitement intelligent](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![Seuls les nœuds en anomalie sont marqués](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![Vrais liens natifs allumés](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![Flottement lent et prise en main par une vraie tâche](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### Notes
 
 - La patrouille lit seulement les notes et les liens. Elle n’écrit rien dans le coffre.
@@ -185,7 +172,7 @@
 ---
 
 <details>
-<summary><strong>Español</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>Español</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Cuando no lo estás manejando, el ojo cibernético de Codex recorre en silencio el grafo de relaciones nativo por ti.
 
@@ -198,13 +185,6 @@
 5. **Flotación lenta en todo el grafo**: Los nodos del grafo nativo se desplazan con mucha suavidad. Al pasar el cursor o arrastrar un nodo, ese nodo se queda quieto, sin cambiar el zoom, el arrastre ni la sensación física habitual.
 6. **Toma de control inmediata por una tarea real de Codex**: En cuanto llega una tarea real de Codex, el control de la patrulla cede al instante. Los vasos finos de la patrulla en reposo solo conservan una recogida con desvanecimiento de unos 180 ms, sin competir con la tarea real. Los avatares de Bot en reposo permanecen en silencio y no trazan líneas de patrulla por su cuenta.
 
-### Capturas reales más recientes
-
-![Patrulla autónoma y evasión inteligente](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![Solo se marcan los nodos con anomalía](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![Enlaces nativos reales encendidos](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![Flotación lenta y toma de control por una tarea real](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
-
 ### Notas
 
 - La patrulla solo lee notas y enlaces. No escribe nada en el almacén.
@@ -215,7 +195,7 @@
 ---
 
 <details>
-<summary><strong>Português (BR)</strong>（点击展开完整说明与截图）</summary>
+<summary><strong>Português (BR)</strong></summary>
 
 **BigBBoy Agent Pulse UI v0.14.0** — Quando você não está no controle, o olho cibernético do Codex percorre em silêncio o grafo de relações nativo por você.
 
@@ -227,13 +207,6 @@
 4. **Acender só os links nativos reais**: Depois da inspeção, só acendem os links que existem de fato no Obsidian entre esses nós. Se não houver link real, nada é desenhado. Nenhuma linha sintética é acrescentada pela ordem de conclusão.
 5. **Flutuação lenta no grafo inteiro**: Os nós do grafo nativo derivam bem de leve. Passar o cursor ou arrastar um nó faz esse nó ficar parado, sem mudar o zoom, o arrasto nem a sensação física de sempre.
 6. **Assunção imediata por uma tarefa real do Codex**: Assim que chega uma tarefa real do Codex, o controle da patrulha cede na hora. Os vasos finos da patrulha ociosa só mantêm um recolhimento com fade de cerca de 180 ms, sem disputar a tela com a tarefa real. Avatares de Bot ociosos ficam em silêncio e não traçam linhas de patrulha por conta própria.
-
-### Capturas reais mais recentes
-
-![Patrulha autônoma e desvio inteligente](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png)
-![Só nós com anomalia são marcados](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png)
-![Links nativos reais acesos](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-links.png)
-![Flutuação lenta e assunção por tarefa real](https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png)
 
 ### Notas
 

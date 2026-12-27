@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md"><strong>Français</strong></a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### Dernières captures réelles
 
-![Patrouille autonome et évitement intelligent](assets/v0.14.0-patrol.png)
-![Seuls les nœuds en anomalie sont marqués](assets/v0.14.0-anomaly.png)
-![Vrais liens natifs allumés](assets/v0.14.0-links.png)
-![Flottement lent et prise en main par une vraie tâche](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>Gros plan Hero (Large)</b> · Macro œil cyber, capillaires organiques & liens natifs réels éclairés 1:1</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① Patrouille autonome & évitement</b><br/>Stationne hors des nœuds · 10 bots inactifs restent silencieux</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② Zéro traînée & anomalies uniquement</b><br/>Aucun halo sur les nœuds sains · anneau ambre sur anomalies</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ Reprise instantanée Codex</b><br/>Impulsion réelle prioritaire · séparation visuelle nette</sub>
+    </td>
+  </tr>
+</table>
 
 ### Notes
 

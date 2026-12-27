@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md"><strong>简体中文</strong></a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### 最新实机效果截图
 
-![眼球自主巡检与智能避让](assets/v0.14.0-patrol.png)
-![只标异常节点](assets/v0.14.0-anomaly.png)
-![原生真实双链点亮](assets/v0.14.0-links.png)
-![缓慢漂浮与真实任务接管](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>细节特写（宽幅）</b> · 赛博眼球近景、暗红有机微血管与 1:1 点亮的原生真实双链</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① 自主巡检 & 智能避让</b><br/>停靠在留白处零遮挡 · 右侧 10 Bot 静默</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② 滑行零拖尾 & 仅标异常</b><br/>健康节点不留常驻圈 · 仅异常留琥珀环</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ 真实 Codex 任务接管</b><br/>高能任务光脉瞬切 · 两套连线一眼分清</sub>
+    </td>
+  </tr>
+</table>
 
 ### 说明
 

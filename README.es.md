@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md"><strong>Español</strong></a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### Capturas reales más recientes
 
-![Patrulla autónoma y evasión inteligente](assets/v0.14.0-patrol.png)
-![Solo se marcan los nodos con anomalía](assets/v0.14.0-anomaly.png)
-![Enlaces nativos reales encendidos](assets/v0.14.0-links.png)
-![Flotación lenta y toma de control por una tarea real](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>Héroe en primer plano (Panorámico)</b> · Macro del ojo cíber, capilares orgánicos y enlaces nativos reales 1:1</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① Patrulla autónoma y evasión</b><br/>Estaciona sin tapar nodos · 10 bots en reposo en silencio</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② Sin estela y solo anomalías</b><br/>Nodos sanos sin anillos fijos · aro ámbar solo en alertas</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ Toma instantánea de Codex</b><br/>Pulso real de tarea al instante · capas visuales claras</sub>
+    </td>
+  </tr>
+</table>
 
 ### Notas
 

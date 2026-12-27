@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md"><strong>한국어</strong></a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### 최신 실제 화면 스크린샷
 
-![자율 순찰과 스마트 회피](assets/v0.14.0-patrol.png)
-![이상 노드만 표시](assets/v0.14.0-anomaly.png)
-![네이티브 실제 링크 점등](assets/v0.14.0-links.png)
-![느린 부유와 실제 작업 인수](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>클로즈업 히어로 (와이드)</b> · 사이버 아이볼 매크로 · 유기적 모세혈관 · 1:1 네이티브 실제 링크 점등</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① 자율 순찰 & 자동 회피</b><br/>빈 공간 정차로 가림 제로 · 우측 10 Bot 정숙 유지</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② 잔상 제로 & 이상 노드만 표시</b><br/>정상 노드 상시 링 없음 · 이상 노드만 앰버 링 유지</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ 실제 Codex 작업 즉시 인계</b><br/>실제 작업 펄스 즉시 전환 · 두 계층의 선 명확 구분</sub>
+    </td>
+  </tr>
+</table>
 
 ### 안내
 

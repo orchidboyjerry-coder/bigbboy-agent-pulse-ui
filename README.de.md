@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md"><strong>Deutsch</strong></a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### Neueste Live-Screenshots
 
-![Selbstständige Patrouille und intelligentes Ausweichen](assets/v0.14.0-patrol.png)
-![Nur auffällige Knoten sind markiert](assets/v0.14.0-anomaly.png)
-![Echte native Verknüpfungen leuchten](assets/v0.14.0-links.png)
-![Langsames Schweben und Übernahme durch echte Aufgabe](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>Nahaufnahme-Hero (Breitbild)</b> · Cyber-Augapfel-Makro, organische Kapillaren & 1:1 echte native Links</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① Autonome Patrouille & Ausweichen</b><br/>Parkt im Freiraum ohne Überdeckung · 10 Bots bleiben ruhig</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② Keine Spur & nur Anomalien markiert</b><br/>Gesunde Knoten ohne Dauerring · Bernsteinring nur bei Fehlern</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ Sofortige Codex-Übernahme</b><br/>Echter Task-Puls übernimmt sauber · klare Linientrennung</sub>
+    </td>
+  </tr>
+</table>
 
 ### Hinweise
 

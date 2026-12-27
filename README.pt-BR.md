@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md"><strong>Português (BR)</strong></a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### Capturas reais mais recentes
 
-![Patrulha autônoma e desvio inteligente](assets/v0.14.0-patrol.png)
-![Só nós com anomalia são marcados](assets/v0.14.0-anomaly.png)
-![Links nativos reais acesos](assets/v0.14.0-links.png)
-![Flutuação lenta e assunção por tarefa real](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>Destaque em Close (Widescreen)</b> · Macro do olho cibernético, capilares orgânicos e links nativos reais 1:1</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① Patrulha autônoma e desvio</b><br/>Estaciona sem cobrir notas · 10 bots ociosos em silêncio</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② Sem rastro e só anomalias</b><br/>Nós saudáveis sem anéis fixos · anel âmbar só em alertas</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ Assunção imediata do Codex</b><br/>Pulso real assume na hora · camadas visuais bem distintas</sub>
+    </td>
+  </tr>
+</table>
 
 ### Notas
 

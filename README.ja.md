@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
+  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md"><strong>日本語</strong></a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
 > [!NOTE]
@@ -33,10 +33,27 @@
 
 ### 最新の実機スクリーンショット
 
-![自律巡回とスマート回避](assets/v0.14.0-patrol.png)
-![異常ノードだけを表示](assets/v0.14.0-anomaly.png)
-![ネイティブの実在リンク点灯](assets/v0.14.0-links.png)
-![ゆっくりした浮遊と実タスク引き継ぎ](assets/v0.14.0-takeover.png)
+<p align="center">
+  <img src="./assets/v0.14.0-links.png" alt="v0.14.0 Close-up" width="780" /><br/>
+  <sub><b>クローズアップ主視覚（ワイド）</b> · サイバー眼球マクロ・有機毛細血管・1:1 ネイティブ実双方向リンク点灯</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
+      <sub><b>① 自律巡回 & 自動回避</b><br/>空白に停止しノードを遮らない · 右側 10 Bot は静寂維持</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
+      <sub><b>② 残像ゼロ & 異常のみマーキング</b><br/>正常ノードは常駐枠なし · 異常のみアンバーリング表示</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
+      <sub><b>③ 実 Codex タスク即時引継ぎ</b><br/>実タスク光脈へ瞬時切替 · 2 系統の線を明確分離</sub>
+    </td>
+  </tr>
+</table>
 
 ### 補足
 
