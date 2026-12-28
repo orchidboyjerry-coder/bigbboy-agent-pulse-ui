@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Real-time Multi-Agent Pulse Beams, Codex Cyber Eyeball & 6-Dimension Vault Telemetry Directly on Obsidian's Native Graph View (<code>v0.14.1</code>)</strong>
+  <strong>Real-time Multi-Agent Pulse Beams, Codex Cyber Eyeball & 6-Dimension Vault Telemetry Directly on Obsidian's Native Graph View (<code>v0.15.0</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,43 +14,46 @@
 
 > [!NOTE]
 > **Official Live Walkthrough Video Showcase (In Production)**
-> This showcase slot is reserved for the official `v0.14.1` walkthrough video (covering concurrent multi-bot beams, live Codex cyber eyeball tracking, `Shift+Drag` dispatch, tri-party relay arcs, and 5x unified replay). Once finalized, the video will be embedded directly here instead of outdated static screenshots.
+> This showcase slot is reserved for the official `v0.15.0` walkthrough video (covering concurrent multi-bot beams, live Codex cyber eyeball tracking, `Shift+Drag` dispatch, tri-party relay arcs, and 5x unified replay). Once finalized, the video will be embedded directly here instead of outdated static screenshots.
 
 ---
 
-## v0.14.1 Release Notes
+## v0.15.0 Release Notes
 
-**BigBBoy Agent Pulse UI v0.14.1** — When you are not driving it, the Codex cyber eyeball quietly patrols the native relationship graph for you.
+**BigBBoy Agent Pulse UI v0.15.0** — The native relationship graph becomes a galaxy orbiting a central black hole, the Codex cyber eyeball patrols it, and node health is visible at a glance.
 
 ### Highlights
 
-1. **Autonomous eyeball patrol**: With no real Codex task running, the eyeball inspects about 5 real note nodes at a time, in the order of recent changes, then anomalies and blind spots, then knowledge clusters, then a full-vault rotation, and reports a health result for each.
-2. **Smart node avoidance**: The eyeball parks in open space beside the inspection targets and stays clear of those nodes, so the notes themselves are not covered.
-3. **Mark only anomalies, leave healthy nodes quiet**: Healthy nodes keep no standing ring or badge. Only warning and error nodes stay marked, and the mark clears when a node recovers. When every inspected node is healthy, the eyeball briefly shows “Health check passed ×5”.
-4. **Light up only real native links**: After an inspection, only links that actually exist in Obsidian between those nodes are lit. If there is no real link, nothing is drawn. No synthetic line is added in completion order.
-5. **Slow full-graph floating**: Native graph nodes drift very gently. Hovering or dragging a node settles that node in place, without changing the usual zoom, drag, or physics feel.
-6. **Instant takeover by a real Codex task**: As soon as a real Codex task arrives, patrol control yields. The idle patrol vessels only keep a retract-and-fade of about 180ms, so they do not compete with the real task. Idle Bot avatars stay silent and do not draw patrol lines on their own.
+1. **Galaxy layout**: Note nodes form galaxies by knowledge cluster and slowly orbit the black hole at the center of the view. Large nodes act as galaxy cores, and the layout stays outside the black hole.
+2. **Node health states**: Nodes show health-check results such as healthy, warning, error, and conflict with state rings and marks. Healthy nodes stay quiet; only nodes that need attention keep a mark.
+3. **Eyeball patrol and self-healing**: When no real Codex task is running, the eyeball inspects note nodes in order and reports a health result. L1 automatic repair is off by default and only repairs safely fixable issues after you turn it on in settings.
+4. **Living vessels**: Read and write vessels between the eyeball and nodes grow out from the root and retract along the same path when the task ends or the state changes. Vessels are thinner than before. Thinking, waiting, errors, and summoning are shown only through the eyeball's own colors and shape.
+5. **Circuit-style avatar links**: Links between Bot avatars use a circuit-trace style with 45-degree bends, and links from avatars to nodes are thinner.
+6. **War room**: Click the central black hole to open the war room, which gathers vault health, repair history, and status in one place.
+7. **Follow lock**: When locked, the camera smoothly follows the eyeball while the eyeball keeps patrolling and wandering and the galaxy keeps moving.
+8. **Redacted exports**: Copied or saved reports and diagnostics automatically hide secrets, tokens, and local absolute paths.
+9. **Built-in read-only lock**: Built-in project folders and locked files are always read-only and cannot be turned off in settings.
 
 ### Latest live screenshots
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
-  <sub><b>Close-up Hero (Wide)</b> · Cyber eyeball macro, organic capillaries & 1:1 real native wikilinks</sub>
+  <img src="./assets/v0.15.0-hero.png" alt="v0.15.0 Galaxy" width="780" /><br/>
+  <sub><b>Galaxy overview</b> · Central black hole, node galaxies orbiting it, and the Bot avatar rail on the right</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
-      <sub><b>① Autonomous Patrol & Avoidance</b><br/>Parks in open space · 10 idle bots stay quiet</sub>
+      <img src="./assets/v0.15.0-write.png" alt="Living vessels" width="290" /><br/>
+      <sub><b>① Living vessels</b><br/>While writing, a thin vessel reaches from the eyeball to the target node</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
-      <sub><b>② Zero Trail & Anomaly-Only Marks</b><br/>No standing rings on healthy nodes · amber ring on anomalies</sub>
+      <img src="./assets/v0.15.0-wait.png" alt="Waiting" width="290" /><br/>
+      <sub><b>② Waiting</b><br/>While waiting, the eyeball itself turns amber</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
-      <sub><b>③ Instant Real Codex Takeover</b><br/>Real task pulse takes over cleanly · distinct visual layers</sub>
+      <img src="./assets/v0.15.0-error.png" alt="Error" width="290" /><br/>
+      <sub><b>③ Error</b><br/>On error, the eyeball itself lights up in warning red</sub>
     </td>
   </tr>
 </table>
@@ -135,7 +138,7 @@
 # 30-second smoke test: push a live file-read pulse to the local event server
 curl -X POST http://127.0.0.1:18923/event \
   -H "Content-Type: application/json" \
-  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Inspecting documentation structure"}'
+  -d '{"bot_id":"demo","bot_name":"Demo Bot","state":"reading","input_path":"README.md","summary":"Inspecting documentation structure"}'
 ```
 
 ---
@@ -160,15 +163,15 @@ curl -X POST http://127.0.0.1:18923/event \
 
 > **Requirements**: **Obsidian Desktop only** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
 
-### Option 1: Manual Installation via GitHub Release (Recommended Now)
+### Option 1: Manual Installation via GitHub Release
 
-1. Go to the [GitHub Releases page](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) and download `main.js`, `manifest.json`, and `styles.css` from the latest release (`v0.14.1`).
+1. Go to the [GitHub Releases page](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) and download `main.js`, `manifest.json`, and `styles.css` from the latest release (`v0.15.0`).
 2. Create `<YourVault>/.obsidian/plugins/bigbboy-agent-pulse-ui/` and copy all three files into that folder.
 3. Open Obsidian → **Settings → Community Plugins**, reload installed plugins, and enable **BigBBoy Agent Pulse UI**.
 
-### Option 2: Obsidian Official Community Plugins Store (Under Review)
+### Option 2: Obsidian Official Community Plugins Store (Recommended)
 
-Submission to the official Obsidian Community Plugins directory is currently under review. Once approved, you will be able to search `BigBBoy Agent Pulse UI` directly inside Obsidian for one-click install and updates; until then, use Option 1 above.
+Open the community plugin browser in Obsidian settings and search for `BigBBoy Agent Pulse UI` to install it. You can check for updates in settings later, or visit the [community plugin page](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui).
 
 ### First-Time 3-Step Walkthrough
 

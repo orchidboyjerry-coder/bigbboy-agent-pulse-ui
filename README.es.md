@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Haces de pulso multiagente en tiempo real, Ojo Cibernético de Codex y telemetría de bóveda en 6 dimensiones directamente sobre el Graph View nativo de Obsidian (<code>v0.14.1</code>)</strong>
+  <strong>Haces de pulso multiagente en tiempo real, Ojo Cibernético de Codex y telemetría de bóveda en 6 dimensiones directamente sobre el Graph View nativo de Obsidian (<code>v0.15.0</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,43 +14,46 @@
 
 > [!NOTE]
 > **Escenario oficial del video demostrativo en vivo (en producción)**
-> Este espacio está reservado para el video oficial de `v0.14.1` (haces concurrentes multi-bot, seguimiento en vivo del Ojo Cibernético de Codex, envío con `Shift+Arrastrar`, arcos de relevo tripartito y repetición unificada 5x). Una vez listo, el video se incrustará aquí directamente en lugar de capturas estáticas antiguas.
+> Este espacio está reservado para el video oficial de `v0.15.0` (haces concurrentes multi-bot, seguimiento en vivo del Ojo Cibernético de Codex, envío con `Shift+Arrastrar`, arcos de relevo tripartito y repetición unificada 5x). Una vez listo, el video se incrustará aquí directamente en lugar de capturas estáticas antiguas.
 
 ---
 
-## v0.14.1 Notas de la versión
+## v0.15.0 Notas de la versión
 
-**BigBBoy Agent Pulse UI v0.14.1** — Cuando no lo estás manejando, el ojo cibernético de Codex recorre en silencio el grafo de relaciones nativo por ti.
+**BigBBoy Agent Pulse UI v0.15.0** — El grafo de relaciones nativo se convierte en una galaxia que orbita un agujero negro central, el ojo cibernético de Codex lo patrulla y el estado de salud de los nodos se ve de un vistazo.
 
 ### Destacados
 
-1. **Patrulla autónoma del ojo**: Si no hay una tarea real de Codex, el ojo revisa unos 5 nodos de notas reales cada vez, en este orden: cambios recientes, anomalías y puntos sin revisar, grupos de conocimiento y rotación por todo el almacén, y muestra un resultado de revisión para cada uno.
-2. **Evasión inteligente de nodos**: El ojo se detiene en un espacio libre junto a los objetivos de revisión y se mantiene apartado de esos nodos, para no tapar las notas.
-3. **Marcar solo anomalías, sin molestar a los nodos sanos**: Los nodos sanos no conservan un aro ni una insignia permanente. Solo los nodos con aviso o error siguen marcados, y la marca desaparece cuando el nodo vuelve a estar sano. Si todos los nodos revisados están sanos, el ojo muestra un momento «Revisión correcta ×5».
-4. **Encender solo los enlaces nativos reales**: Al terminar una revisión, solo se encienden los enlaces que existen de verdad en Obsidian entre esos nodos. Si no hay un enlace real, no se dibuja nada. No se añade una línea sintética según el orden de finalización.
-5. **Flotación lenta en todo el grafo**: Los nodos del grafo nativo se desplazan con mucha suavidad. Al pasar el cursor o arrastrar un nodo, ese nodo se queda quieto, sin cambiar el zoom, el arrastre ni la sensación física habitual.
-6. **Toma de control inmediata por una tarea real de Codex**: En cuanto llega una tarea real de Codex, el control de la patrulla cede al instante. Los vasos finos de la patrulla en reposo solo conservan una recogida con desvanecimiento de unos 180 ms, sin competir con la tarea real. Los avatares de Bot en reposo permanecen en silencio y no trazan líneas de patrulla por su cuenta.
+1. **Diseño de galaxia**: los nodos de notas forman galaxias por grupo de conocimiento y orbitan lentamente el agujero negro del centro de la vista. Los nodos grandes actúan como núcleo de galaxia, y el diseño se mantiene fuera del agujero negro.
+2. **Estados de salud de los nodos**: los nodos muestran resultados como sano, advertencia, error y conflicto mediante anillos de estado y marcas. Los nodos sanos se mantienen discretos; solo los que requieren atención conservan una marca.
+3. **Patrulla del ojo y autorreparación**: cuando no hay una tarea real de Codex, el ojo revisa los nodos de notas en orden y da un resultado. La reparación automática L1 está desactivada por defecto y solo repara problemas que se pueden corregir con seguridad después de activarla en los ajustes.
+4. **Vasos vivos**: los vasos de lectura y escritura entre el ojo y los nodos crecen desde la raíz y se retraen por el mismo trazado al terminar la tarea o cambiar de estado. Son más finos que antes. Pensar, esperar, error y llamada solo se expresan con los colores y la forma del propio ojo.
+5. **Enlaces de avatares estilo circuito**: los enlaces entre avatares Bot usan un trazado de circuito con codos de 45 grados, y los enlaces de los avatares a los nodos son más finos.
+6. **Sala de control**: al hacer clic en el agujero negro central se abre la sala de control, que reúne la revisión del almacén, el historial de reparaciones y los estados.
+7. **Bloqueo de seguimiento**: al bloquearlo, la cámara sigue al ojo con suavidad mientras el ojo sigue patrullando y moviéndose y la galaxia sigue girando.
+8. **Exportaciones censuradas**: los informes y diagnósticos copiados o guardados ocultan automáticamente secretos, tokens y rutas absolutas locales.
+9. **Bloqueo integrado de solo lectura**: las carpetas de proyecto y los archivos bloqueados integrados son siempre de solo lectura y no se pueden desactivar en los ajustes.
 
 ### Capturas reales más recientes
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
-  <sub><b>Héroe en primer plano (Panorámico)</b> · Macro del ojo cíber, capilares orgánicos y enlaces nativos reales 1:1</sub>
+  <img src="./assets/v0.15.0-hero.png" alt="v0.15.0 Galaxia" width="780" /><br/>
+  <sub><b>Vista general de la galaxia</b> · Agujero negro central, galaxias de nodos a su alrededor y riel de avatares Bot a la derecha</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
-      <sub><b>① Patrulla autónoma y evasión</b><br/>Estaciona sin tapar nodos · 10 bots en reposo en silencio</sub>
+      <img src="./assets/v0.15.0-write.png" alt="Vasos vivos" width="290" /><br/>
+      <sub><b>① Vasos vivos</b><br/>Al escribir, un vaso fino sale del ojo hacia el nodo de destino</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
-      <sub><b>② Sin estela y solo anomalías</b><br/>Nodos sanos sin anillos fijos · aro ámbar solo en alertas</sub>
+      <img src="./assets/v0.15.0-wait.png" alt="Espera" width="290" /><br/>
+      <sub><b>② Espera</b><br/>En espera, el propio ojo se vuelve ámbar</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
-      <sub><b>③ Toma instantánea de Codex</b><br/>Pulso real de tarea al instante · capas visuales claras</sub>
+      <img src="./assets/v0.15.0-error.png" alt="Error" width="290" /><br/>
+      <sub><b>③ Error</b><br/>Ante un error, el propio ojo se ilumina en rojo de aviso</sub>
     </td>
   </tr>
 </table>
@@ -135,7 +138,7 @@
 # Prueba rápida de 30 segundos: enviar un pulso de lectura local
 curl -X POST http://127.0.0.1:18923/event \
   -H "Content-Type: application/json" \
-  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Revisando la estructura de documentación"}'
+  -d '{"bot_id":"demo","bot_name":"Bot de prueba","state":"reading","input_path":"README.md","summary":"Revisando la estructura de documentación"}'
 ```
 
 ---
@@ -160,15 +163,15 @@ curl -X POST http://127.0.0.1:18923/event \
 
 > **Requisitos**: Solo **Obsidian de escritorio** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
 
-### Opción 1: Instalación manual mediante GitHub Release (recomendada)
+### Opción 1: Instalación manual mediante GitHub Release
 
-1. Entra a la [página de GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) y descarga `main.js`, `manifest.json` y `styles.css` de la última versión (`v0.14.1`).
+1. Entra a la [página de GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) y descarga `main.js`, `manifest.json` y `styles.css` de la última versión (`v0.15.0`).
 2. Crea `<TuBóveda>/.obsidian/plugins/bigbboy-agent-pulse-ui/` y copia los 3 archivos dentro.
 3. Abre Obsidian → **Ajustes → Plugins de la comunidad**, recarga la lista y activa **BigBBoy Agent Pulse UI**.
 
-### Opción 2: Tienda oficial de plugins de la comunidad de Obsidian (en revisión)
+### Opción 2: Tienda oficial de plugins de la comunidad de Obsidian (recomendada)
 
-La solicitud para el directorio oficial de Obsidian Community Plugins está actualmente en revisión. Cuando sea aprobada podrás buscar `BigBBoy Agent Pulse UI` directamente dentro de Obsidian; mientras tanto usa la Opción 1.
+Abre la lista de complementos de la comunidad en los ajustes de Obsidian y busca `BigBBoy Agent Pulse UI` para instalarlo. Las actualizaciones también se comprueban en los ajustes. También puedes abrir la [página del complemento](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui).
 
 ### Guía inicial en 3 pasos
 

@@ -106,7 +106,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       () => this.settings.language || "auto"
     );
     this.codexWatcher.configure(
-      this.settings.enableCodexWatcher !== false,
+      this.settings.enableCodexWatcher !== false && this.settings.localAgentEnabled?.codex !== false,
       this.settings.codexSessionsDir
     );
 
@@ -303,6 +303,18 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
           ? str.statusBarActive(activeCount)
           : str.statusBarIdle(totalCount),
     });
+  }
+
+  public reconfigurePhase3Radar(): void {
+    this.overlayManager?.phase3?.restart();
+  }
+
+  public reconfigurePhase1Watchers(): void {
+    this.overlayManager?.phase1?.configureWatchers();
+    this.codexWatcher?.configure(
+      this.settings.enableCodexWatcher !== false && (this.settings.localAgentEnabled?.codex ?? true) !== false,
+      this.settings.codexSessionsDir
+    );
   }
 
   public syncOverlaySettings(): void {

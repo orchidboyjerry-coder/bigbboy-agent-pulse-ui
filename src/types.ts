@@ -1,3 +1,4 @@
+import { isL3ProtectedPath } from "./v24Guard";
 export type BeamDirection = "read" | "write";
 export type DockMode = "full" | "mini" | "collapsed";
 export type DockSide = "right" | "left";
@@ -65,6 +66,8 @@ export interface ConstellationSettings {
   afterglowMinutes: number;
   liveTtlMs?: number;
   stalledAfterSec?: number;
+  /** v25: unattended L1 mechanical repairs. Default off. */
+  enableL1AutoRepair?: boolean;
   enableHandoffArcs: boolean;
   enableOffscreenRadar: boolean;
   enableIdlePatrol?: boolean;
@@ -89,6 +92,69 @@ export interface ConstellationSettings {
   enableCodexWatcher?: boolean;
   codexSessionsDir?: string;
   protectedPaths: string[];
+  // Phase 1: deep health inspection, multi-agent watchers, dual-core synergy
+  phase1Preset?: "minimal" | "standard" | "full" | "custom";
+  healthChecks?: Partial<Record<string, boolean>>;
+  healthRequiredFrontmatterKeys?: string[];
+  healthProtectedPrefixes?: string[];
+  localAgentEnabled?: Partial<Record<string, boolean>>;
+  localAgentDirs?: Partial<Record<string, string>>;
+  synergyPostEditInspect?: boolean;
+  synergyConflictAlert?: boolean;
+  synergyConflictWindowSec?: number;
+  synergyDispatch?: boolean;
+  // Phase 2: cross-platform avatar ecosystem, grouped bar, workflow visuals
+  phase2Preset?: "minimal" | "standard" | "full" | "custom";
+  phase2Sources?: Partial<Record<string, boolean>>;
+  phase2GroupedBar?: boolean;
+  phase2WorkflowBeams?: boolean;
+  phase2BeamAggregation?: boolean;
+  phase2DispatchArcs?: boolean;
+  phase2BlockedBadge?: boolean;
+  phase2LoadRing?: boolean;
+  // Phase 3: local engineering radar + platform/device/channel avatars
+  phase3Enabled?: boolean;
+  phase3PortMonitor?: boolean;
+  phase3Ports?: string[];
+  phase3GitTracker?: boolean;
+  phase3RepoPath?: string;
+  phase3TestSummaryFile?: string;
+  phase3ResourceRadar?: boolean;
+  phase3CpuWarnPct?: number;
+  phase3MemWarnPct?: number;
+  phase3DiskPath?: string;
+  phase3DiskWarnFreePct?: number;
+  phase3DiskAlertFreePct?: number;
+  phase3HotDirWatcher?: boolean;
+  phase3HotDirs?: string[];
+  phase3GithubAvatar?: boolean;
+  phase3GithubSnapshotFile?: string;
+  phase3HostAvatars?: boolean;
+  phase3HostsFile?: string;
+  phase3HostOfflineSec?: number;
+  phase3ProcessAvatars?: boolean;
+  phase3Processes?: string[];
+  phase3ChannelAvatars?: boolean;
+  phase3ChannelEventsFile?: string;
+  phase3PollSec?: number;
+  // Phase 4: unified operations center (alert center + cross-phase overview)
+  phase4Enabled?: boolean;
+  phase4AlertCenter?: boolean;
+  phase4IncludeHealth?: boolean;
+  phase4IncludeConflicts?: boolean;
+  phase4IncludeBlocked?: boolean;
+  phase4IncludeRadar?: boolean;
+  phase4IncludePlatform?: boolean;
+  phase4SnoozeMin?: number;
+  phase4Overview?: boolean;
+  phase4GotchaRadar?: boolean;
+  phase4GotchaMinNotes?: number;
+  phase4SimilarNotes?: boolean;
+  phase4SimilarThreshold?: number;
+  phase4ReadingHeat?: boolean;
+  phase4CoReadMin?: number;
+  phase4IncludeGotcha?: boolean;
+  phase4IncludeSimilar?: boolean;
   reportFolder?: string;
   graphBackup?: GraphBackupSnapshot;
   nodeHeat7d?: Record<string, NodeHeatEntry>;
@@ -271,6 +337,7 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   afterglowMinutes: 4,
   liveTtlMs: 60000,
   stalledAfterSec: 90,
+  enableL1AutoRepair: false,
   enableHandoffArcs: true,
   enableOffscreenRadar: true,
   enableIdlePatrol: true,
@@ -295,6 +362,52 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   enableCodexWatcher: true,
   codexSessionsDir: "",
   protectedPaths: [],
+  phase1Preset: "standard",
+  healthChecks: {},
+  healthRequiredFrontmatterKeys: [],
+  healthProtectedPrefixes: [],
+  localAgentEnabled: {},
+  localAgentDirs: {},
+  synergyPostEditInspect: true,
+  synergyConflictAlert: true,
+  synergyConflictWindowSec: 15,
+  synergyDispatch: true,
+  phase2Preset: "standard",
+  phase2Sources: {},
+  phase3Enabled: true,
+  phase3PortMonitor: true,
+  phase3Ports: [],
+  phase3GitTracker: true,
+  phase3RepoPath: "",
+  phase3TestSummaryFile: "",
+  phase3ResourceRadar: true,
+  phase3CpuWarnPct: 85,
+  phase3MemWarnPct: 90,
+  phase3DiskPath: "",
+  phase3DiskWarnFreePct: 15,
+  phase3DiskAlertFreePct: 5,
+  phase3HotDirWatcher: true,
+  phase3HotDirs: [],
+  phase3GithubAvatar: true,
+  phase3GithubSnapshotFile: "",
+  phase3HostAvatars: true,
+  phase3HostsFile: "",
+  phase3HostOfflineSec: 120,
+  phase3ProcessAvatars: true,
+  phase3Processes: [],
+  phase3ChannelAvatars: true,
+  phase3ChannelEventsFile: "",
+  phase3PollSec: 15,
+  phase4Enabled: true,
+  phase4AlertCenter: true,
+  phase4SnoozeMin: 30,
+  phase4Overview: true,
+  phase4GotchaRadar: true,
+  phase4GotchaMinNotes: 2,
+  phase4SimilarNotes: true,
+  phase4SimilarThreshold: 0.72,
+  phase4ReadingHeat: true,
+  phase4CoReadMin: 3,
   reportFolder: "Agent-Pulse-Reports",
   nodeHeat7d: {},
   agents: [],
@@ -561,6 +674,8 @@ export function getUnifiedVisualStyle(
  * collision bridge, node telemetry, watcher, and vault repair engine.
  */
 export function isPathProtected(filePath: string, protectedPaths: string[]): boolean {
+  // v2.4 built-in L3 hard lock: UUID-named project directories + built-in locked files (cannot be disabled).
+  if (filePath && isL3ProtectedPath(filePath)) return true;
   if (!filePath || !protectedPaths || protectedPaths.length === 0) return false;
   const norm = normalizePathSlash(filePath).toLowerCase();
   for (const raw of protectedPaths) {

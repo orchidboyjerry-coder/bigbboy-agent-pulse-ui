@@ -20,8 +20,8 @@ async function withPage(fn) {
   try {
     const harness = fs.readFileSync(path.join(fixtures, "dom-harness.js"), "utf8");
     const built = await esbuild.build({
-      stdin: { contents: harness + "\nwindow.__h = mount(document);", resolveDir: fixtures, loader: "js" },
-      bundle: true, write: false, format: "iife", platform: "browser",
+      stdin: { contents: harness + "\nwindow.__h = mount(document);", resolveDir: fixtures, loader: "js" } ,
+      bundle: true, loader: { ".png": "dataurl" }, write: false, format: "iife", platform: "browser",
       plugins: [{ name: "obsidian-stub", setup(b) { b.onResolve({ filter: /^obsidian$/ }, () => ({ path: path.join(fixtures, "obsidian-stub.js") })); } }],
     });
     fs.writeFileSync(path.join(dir, "bundle.js"), built.outputFiles[0].text);
@@ -68,8 +68,14 @@ const scenario = [
 "  host.dispatchEvent(new PointerEvent('pointerdown', o));",
 "  window.dispatchEvent(new PointerEvent('pointerup', o));",
 "  host.dispatchEvent(new MouseEvent('click', o));",
+"  const pop = host.querySelector('.t1p-jelly-inspect-pop');",
+"  const btn = pop && !pop.classList.contains('is-hidden') ? pop.querySelector('[data-v25=follow]') : null;",
+"  if (!btn) return false;",
+"  followOpened++;",
+"  btn.click();",
 "  return true;",
 "};",
+"let followOpened = 0;",
 "const early = [ov.lastNativeNodeCount, ov.lastCoordTier, ov.rafId, ov.idleQuietSinceMs, document.visibilityState, ov.destroyed].join('|');",
 "for (let i = 0; i < 60 && !(jelly.isIdlePatrolHolding() && jelly.getBrainScreenPoint()); i++) await sleep(500);",
 "await sleep(1500);",
@@ -85,7 +91,7 @@ const scenario = [
 "const t0 = performance.now();",
 "while (performance.now() - t0 < 16000) {",
 "  const b = jelly.getBrainScreenPoint();",
-"  samples.push({ t: performance.now() - t0, panX: renderer.panX, panY: renderer.panY, bx: b ? b.x : null, by: b ? b.y : null, locked: ov.isEyeballFollowLocked() });",
+"  samples.push({ t: performance.now() - t0, panX: renderer.panX, panY: renderer.panY, bx: b ? b.x : null, by: b ? b.y : null, locked: ov.isEyeballFollowLocked(), anchor: ov.patrolInspectAnchor, hold: ov.nodeFloat.galaxy.hold, nx: renderer.nodes[0].x, ny: renderer.nodes[0].y });",
 "  await sleep(100);",
 "}",
 "host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }));",
@@ -112,29 +118,51 @@ const scenario = [
 "const lockedAfterDrag = ov.isEyeballFollowLocked();",
 "const inspections = ov.patrolInspectLog.map(x => ({ anchor: x.anchor, n: x.nodes.length, results: x.results }));",
 "const ambient = ov.ambientHealth ? ov.ambientHealth.issues.length : -1;",
-"return { inspections, ambient, botsPatrolling, busy, early, late, dbg, visibleBefore, patrolHold, lockedAfterClick, samples, lockedAfterWheel, lockedAgain, lockedAfterReclick, lockedThird, lockedAfterEsc, lockedFourth, lockedAfterDrag };",
+"return { followOpened, inspections, ambient, botsPatrolling, busy, early, late, dbg, visibleBefore, patrolHold, lockedAfterClick, samples, lockedAfterWheel, lockedAgain, lockedAfterReclick, lockedThird, lockedAfterEsc, lockedFourth, lockedAfterDrag };",
 ].join("\n");
 
-test("52. Idle eyeball follow converges and never drifts; wheel/Escape/re-click/drag release it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
+test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol and galaxy keep moving; wheel/Escape/re-click/drag release it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
   const r = await withPage((evaluate) => evaluate("(async()=>{" + scenario + "\n})()"));
   console.log("DBG", r.dbg, r.early, r.late, "busy", r.busy);
   assert.ok(r.visibleBefore, "eyeball visible in idle");
   assert.ok(r.patrolHold, "idle patrol active");
-  assert.equal(r.lockedAfterClick, true, "click locks follow");
+  assert.equal(r.followOpened, 5, "eyeball click opens the inspection overlay with its follow button");
+  assert.equal(r.lockedAfterClick, true, "follow button locks follow");
   const s = r.samples;
   assert.ok(s.every((x) => x.locked), "follow stays locked during 12s");
   const tail = s.filter((x) => x.t >= 4000);
-  let moving = 0, total = 0, maxStep = 0;
-  for (let i = 1; i < tail.length; i++) {
-    const d = Math.hypot(tail[i].panX - tail[i - 1].panX, tail[i].panY - tail[i - 1].panY);
-    total += d; if (d > 0.5) moving++; maxStep = Math.max(maxStep, d);
+  // Section 21: follow lock only makes the camera track the eyeball. The eyeball keeps patrolling
+  // (advancing to new stops) and the galaxy keeps orbiting; the camera follows the eyeball.
+  const anchors = new Set(tail.map((x) => x.anchor).filter(Boolean));
+  assert.ok(anchors.size >= 2, "patrol advances to new stops while follow is locked: " + [...anchors].join(","));
+  assert.ok(tail.every((x) => x.hold === false), "galaxy is not held while follow is locked");
+  let nodeTravel = 0;
+  for (let i = 1; i < tail.length; i++) nodeTravel += Math.hypot(tail[i].nx - tail[i - 1].nx, tail[i].ny - tail[i - 1].ny);
+  assert.ok(nodeTravel > 20, "galaxy keeps moving while follow is locked: " + nodeTravel.toFixed(1));
+  const centered = tail.filter((x) => x.bx != null && Math.hypot(x.bx - 468, x.by - 400) < 170).length;
+  assert.ok(centered / tail.length >= 0.6, "eyeball stays near the viewport center in " + centered + "/" + tail.length + " samples");
+  // Camera follows the eyeball's actual movement: compare camera pan delta with the eyeball's
+  // graph-space delta (screen delta + pan delta) over ~0.5s windows.
+  let agree = 0, windows = 0;
+  for (let i = 5; i < tail.length; i++) {
+    const p0 = tail[i - 5], p1 = tail[i];
+    if (p0.bx == null || p1.bx == null) continue;
+    const camX = p1.panX - p0.panX, camY = p1.panY - p0.panY;
+    const eyeX = (p1.bx - p0.bx) + camX, eyeY = (p1.by - p0.by) + camY;
+    const cam = Math.hypot(camX, camY), eye = Math.hypot(eyeX, eyeY);
+    if (eye < 8) continue;
+    windows++;
+    if ((camX * eyeX + camY * eyeY) / (cam * eye || 1) > 0.3) agree++;
   }
+  assert.ok(windows >= 3, "eyeball moved while locked (" + windows + " windows)");
+  assert.ok(agree / windows >= 0.6, "camera follows the eyeball movement: " + agree + "/" + windows);
+  // No runaway: pan stays bounded by the graph extent the eyeball visits.
   const span = Math.max(...tail.map((x) => x.panX)) - Math.min(...tail.map((x) => x.panX)) + Math.max(...tail.map((x) => x.panY)) - Math.min(...tail.map((x) => x.panY));
-  console.log(JSON.stringify({ moving, n: tail.length, total: +total.toFixed(2), maxStep: +maxStep.toFixed(2), span: +span.toFixed(2), first: s[0], at4: tail[0], last: s[s.length - 1] }));
-  assert.ok(moving / (tail.length - 1) < 0.35, "camera keeps moving (drift) in " + moving + "/" + (tail.length - 1) + " samples");
-  assert.ok(span < 900, "camera pan unbounded: span " + span);
-  const last = s[s.length - 1];
-  assert.ok(last.bx != null && Math.hypot(last.bx - 468, last.by - 400) < 140, "eyeball not centered: " + last.bx + "," + last.by);
+  let maxStep = 0;
+  for (let i = 1; i < tail.length; i++) maxStep = Math.max(maxStep, Math.hypot(tail[i].panX - tail[i - 1].panX, tail[i].panY - tail[i - 1].panY));
+  console.log(JSON.stringify({ anchors: [...anchors], nodeTravel: +nodeTravel.toFixed(1), centered, n: tail.length, windows, agree, span: +span.toFixed(1), maxStep: +maxStep.toFixed(1) }));
+  assert.ok(span < 4000, "camera pan unbounded: span " + span);
+  assert.ok(maxStep < 250, "camera jump too large: " + maxStep);
   assert.equal(r.lockedAfterWheel, false, "wheel releases follow");
   assert.equal(r.lockedAgain, true);
   assert.equal(r.lockedAfterReclick, false, "re-click releases follow");

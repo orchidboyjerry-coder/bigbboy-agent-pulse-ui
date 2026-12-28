@@ -155,7 +155,7 @@ test("6. 8-language parity gate: SUPPORTED_LANGS strictly matches 8 READMEs (no 
 test("7. Full-repo zero hardcoded CJK gate across all runtime src/*.ts files", () => {
   const srcDir = path.join(root, "src");
   const tsFiles = fs.readdirSync(srcDir).filter((f) => f.endsWith(".ts"));
-  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts"]);
+  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts", "v24I18n.ts"]);
   const violations = [];
 
   for (const f of tsFiles) {
@@ -628,7 +628,7 @@ test("27. PCB outer buses get non-overlapping lanes per Y interval, distinct por
   assert.ok(Math.abs(g.busX - xs[1]) < 1e-6);
 
   const beamSrc = fs.readFileSync(path.join(root, "src/beamRenderer.ts"), "utf8");
-  assert.ok(/assignNestedPcbLanes\(/.test(beamSrc) && /assignPortSlotOffsets\(/.test(beamSrc), "renderer uses nested lane + port slot routing");
+  assert.ok(/allocateInnermostPcbLane\(/.test(beamSrc) && /allocatePortSlot\(/.test(beamSrc), "renderer uses fixed innermost lane + port slot routing");
   assert.ok(/Same unordered Bot pair already has an active PCB trace/.test(beamSrc), "same bot pair reuses active trace");
   const css = fs.readFileSync(path.join(root, "styles.css"), "utf8");
   assert.ok(/\.t1p-dock\.is-right \{\s*right: 36px;/.test(css) && /\.t1p-dock\.is-left \{\s*left: 36px;/.test(css), "dock outer corridor widened to 36px");
@@ -883,18 +883,18 @@ test("38. camera shift estimation recovers pan/zoom rigidly and vessel retractio
 test("39. Wave 1: extractVaultNotes matches Emoji and Chinese-punctuation relative .md notes", async () => {
   const { extractVaultNotes } = await loadTsModule("src/codexWatcher.ts");
   const vaultPaths = [
-    "brain/🧠 公司大脑索引.md",
-    "brain/🧠 核心工程铁律（最新版）.md",
+    "brain/🧠 项目索引示例.md",
+    "brain/🧠 规则说明（最新版）.md",
     "notes/normal-note.md",
   ];
-  const r1 = extractVaultNotes('cat "brain/🧠 公司大脑索引.md"', "", vaultPaths);
-  assert.deepEqual(r1, ["brain/🧠 公司大脑索引.md"]);
+  const r1 = extractVaultNotes('cat "brain/🧠 项目索引示例.md"', "", vaultPaths);
+  assert.deepEqual(r1, ["brain/🧠 项目索引示例.md"]);
 
-  const r2 = extractVaultNotes("rg -n foo brain/🧠 核心工程铁律（最新版）.md", "", vaultPaths);
-  assert.deepEqual(r2, ["brain/🧠 核心工程铁律（最新版）.md"]);
+  const r2 = extractVaultNotes("rg -n foo brain/🧠 规则说明（最新版）.md", "", vaultPaths);
+  assert.deepEqual(r2, ["brain/🧠 规则说明（最新版）.md"]);
 
-  const r3 = extractVaultNotes("inspect 🧠 公司大脑索引.md and normal-note.md", "", vaultPaths);
-  assert.ok(r3.includes("brain/🧠 公司大脑索引.md"));
+  const r3 = extractVaultNotes("inspect 🧠 项目索引示例.md and normal-note.md", "", vaultPaths);
+  assert.ok(r3.includes("brain/🧠 项目索引示例.md"));
   assert.ok(r3.includes("notes/normal-note.md"));
 });
 

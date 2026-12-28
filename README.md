@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian 原生关系图谱上的多 Agent 实况脉冲、Codex 赛博眼球与 6 维知识库遥测控制台（<code>v0.14.1</code>）</strong>
+  <strong>Obsidian 原生关系图谱上的多 Agent 实况脉冲、Codex 赛博眼球与 6 维知识库遥测控制台（<code>v0.15.0</code>）</strong>
 </p>
 
 <p align="center">
@@ -14,43 +14,46 @@
 
 > [!NOTE]
 > **官方实机演示视频主舞台（筹备中）**
-> 本位置已预留用于嵌入 `v0.14.1` 官方实机演示视频（展示多 Bot 并发光束、Codex 赛博眼球实时追踪、`Shift+拖拽` 派单、三方接力与 5 倍速回放）。视频定稿后将直接替换此处，不再使用旧版静态截图。
+> 本位置已预留用于嵌入 `v0.15.0` 官方实机演示视频（展示多 Bot 并发光束、Codex 赛博眼球实时追踪、`Shift+拖拽` 派单、三方接力与 5 倍速回放）。视频定稿后将直接替换此处，不再使用旧版静态截图。
 
 ---
 
-## v0.14.1 版本说明
+## v0.15.0 版本说明
 
-**BigBBoy Agent Pulse UI v0.14.1** —— 让 Codex 赛博眼球在你不操作时，安静地替你巡看整张原生关系图谱。
+**BigBBoy Agent Pulse UI v0.15.0** —— 原生关系图谱变成围绕中心黑洞运转的星系，Codex 赛博眼球负责巡检，节点健康状态一眼可见。
 
 ### 本版亮点
 
-1. **眼球自主巡检**：没有真实 Codex 任务时，眼球会按「最近改动 → 异常与盲区 → 知识簇 → 全库轮转」的顺序，一次巡看约 5 个真实笔记节点，并逐个给出体检结果。
-2. **智能避让节点**：眼球停靠在巡检目标旁边的空位，自动避开这批节点，不挡住笔记本身。
-3. **只标异常，不扰健康**：健康节点不会留下常驻圈或徽章；只有警告和异常节点保持标记，恢复健康后标记自动消失。体检通过时，眼球下方只短暂显示「体检通过 ×5」。
-4. **只点亮原生真实双链**：巡检完成后，只点亮这批节点之间在 Obsidian 里真实存在的双链。没有真实连线就不画线，绝不补画按完成顺序串起来的合成连线。
-5. **全图缓慢漂浮的生命感**：原生图谱节点以很慢的幅度轻轻漂浮，悬停或拖动某个节点时，该节点会平稳停住，不影响你原来的缩放、拖拽和物理手感。
-6. **真实 Codex 任务瞬时接管**：真实 Codex 任务一到，巡检控制立刻让出；闲置巡检的细血管只保留约 180ms 的收回淡出，不和真实任务抢画面。闲置的 Bot 头像保持静默，不会自己拉出巡检线。
+1. **星系布局**：笔记节点按知识簇组成星系，围绕画面中央的黑洞缓慢公转，大节点作为星系核心，整体布局保持在黑洞外围。
+2. **节点健康状态**：节点以状态圈和标记显示健康、警告、异常、冲突等体检结果，健康节点保持安静，只有需要注意的节点留下标记。
+3. **眼球巡检与自愈**：没有真实 Codex 任务时，眼球按顺序巡看笔记节点并给出体检结果；L1 自动修复默认关闭，只有在设置里打开后才会自动修复可安全修复的问题。
+4. **生命血管**：眼球与节点之间的读写血管会从根部伸出，任务结束或状态切换时沿原路径收回，血管比之前更细。思考、等待、报错和召唤只通过眼球本身的颜色与形态表达。
+5. **电路风格头像连线**：Bot 头像之间的连线采用 45 度折线的电路走线风格，头像到节点的连线也变得更细。
+6. **作战室**：点击中心黑洞打开作战室，集中查看知识库体检、修复记录与各项状态。
+7. **视角跟随锁定**：锁定后镜头平滑跟随眼球，眼球照常巡检和游走，星系继续运转。
+8. **导出强制脱敏**：复制或保存的报告与诊断内容会自动隐去密钥、令牌和本机绝对路径。
+9. **内置只读锁**：内置的项目目录与锁定文件始终只读，不能在设置中关闭。
 
 ### 最新实机效果截图
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
-  <sub><b>细节特写（宽幅）</b> · 赛博眼球近景、暗红有机微血管与 1:1 点亮的原生真实双链</sub>
+  <img src="./assets/v0.15.0-hero.png" alt="v0.15.0 星系" width="780" /><br/>
+  <sub><b>星系全景</b> · 中心黑洞、围绕它运转的节点星系与右侧 Bot 头像轨</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
-      <sub><b>① 自主巡检 & 智能避让</b><br/>停靠在留白处零遮挡 · 右侧 10 Bot 静默</sub>
+      <img src="./assets/v0.15.0-write.png" alt="生命血管" width="290" /><br/>
+      <sub><b>① 生命血管</b><br/>写入时，细血管从眼球伸向目标节点</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
-      <sub><b>② 滑行零拖尾 & 仅标异常</b><br/>健康节点不留常驻圈 · 仅异常留琥珀环</sub>
+      <img src="./assets/v0.15.0-wait.png" alt="等待状态" width="290" /><br/>
+      <sub><b>② 等待状态</b><br/>等待时，眼球本身换成琥珀色</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
-      <sub><b>③ 真实 Codex 任务接管</b><br/>高能任务光脉瞬切 · 两套连线一眼分清</sub>
+      <img src="./assets/v0.15.0-error.png" alt="报错状态" width="290" /><br/>
+      <sub><b>③ 报错状态</b><br/>报错时，眼球本身亮起红色警示</sub>
     </td>
   </tr>
 </table>
@@ -135,7 +138,7 @@
 # 30 秒连通性测试：向本地事件服务推送一条读文件脉冲
 curl -X POST http://127.0.0.1:18923/event \
   -H "Content-Type: application/json" \
-  -d '{"agentId":"e01","agentName":"E01 工程执行","type":"read","path":"README.md","summary":"检查文档结构"}'
+  -d '{"bot_id":"demo","bot_name":"示例助手","state":"reading","input_path":"README.md","summary":"检查文档结构"}'
 ```
 
 ---
@@ -160,15 +163,15 @@ curl -X POST http://127.0.0.1:18923/event \
 
 > **环境要求**：仅支持 **Obsidian 桌面端**（Windows / macOS / Linux），最低版本要求 `Obsidian >= 1.7.2`。
 
-### 方式一：GitHub Release 手动安装（当前推荐）
+### 方式一：GitHub Release 手动安装
 
-1. 前往本仓库 [Releases 页面](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) 下载最新正式版（`v0.14.1`）附件中的 3 个文件：`main.js`、`manifest.json`、`styles.css`。
+1. 前往本仓库 [Releases 页面](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) 下载最新正式版（`v0.15.0`）附件中的 3 个文件：`main.js`、`manifest.json`、`styles.css`。
 2. 在你的 Obsidian 知识库目录中新建文件夹：`<你的知识库>/.obsidian/plugins/bigbboy-agent-pulse-ui/`，将上述 3 个文件放入其中。
 3. 打开 Obsidian → **设置 → 第三方插件**，刷新已安装插件列表并开启 **BigBBoy Agent Pulse UI**。
 
-### 方式二：Obsidian 官方社区插件市场（审核中）
+### 方式二：Obsidian 官方社区插件市场（推荐）
 
-Obsidian 官方社区插件市场（Community Plugins）上架申请正在审核中。审核通过后即可在 Obsidian 内直接搜索 `BigBBoy Agent Pulse UI` 一键安装与自动更新；在此之前请使用上方「方式一」安装。
+打开 Obsidian 设置里的第三方插件市场，搜索 `BigBBoy Agent Pulse UI` 即可一键安装，之后也能在设置里检查更新。也可以打开 [社区插件页面](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)。
 
 ### 首次上手 3 步走
 

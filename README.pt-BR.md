@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Feixes de pulso multiagente em tempo real, Olho Cibernético do Codex e telemetria de cofre em 6 dimensões diretamente no Graph View nativo do Obsidian (<code>v0.14.1</code>)</strong>
+  <strong>Feixes de pulso multiagente em tempo real, Olho Cibernético do Codex e telemetria de cofre em 6 dimensões diretamente no Graph View nativo do Obsidian (<code>v0.15.0</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,43 +14,46 @@
 
 > [!NOTE]
 > **Palco oficial do vídeo demonstrativo ao vivo (em produção)**
-> Este espaço está reservado para o vídeo oficial da `v0.14.1` (feixes concorrentes multi-bot, rastreamento ao vivo do Olho Cibernético do Codex, envio com `Shift+Arrastar`, arcos de revezamento tripartido e replay unificado 5x). Assim que finalizado, o vídeo será incorporado diretamente aqui no lugar de capturas estáticas antigas.
+> Este espaço está reservado para o vídeo oficial da `v0.15.0` (feixes concorrentes multi-bot, rastreamento ao vivo do Olho Cibernético do Codex, envio com `Shift+Arrastar`, arcos de revezamento tripartido e replay unificado 5x). Assim que finalizado, o vídeo será incorporado diretamente aqui no lugar de capturas estáticas antigas.
 
 ---
 
-## v0.14.1 Notas da versão
+## v0.15.0 Notas da versão
 
-**BigBBoy Agent Pulse UI v0.14.1** — Quando você não está no controle, o olho cibernético do Codex percorre em silêncio o grafo de relações nativo por você.
+**BigBBoy Agent Pulse UI v0.15.0** — O grafo de relações nativo vira uma galáxia orbitando um buraco negro central, o olho cibernético do Codex faz a patrulha, e o estado de saúde dos nós fica visível de relance.
 
 ### Destaques
 
-1. **Patrulha autônoma do olho**: Sem uma tarefa real do Codex, o olho inspeciona cerca de 5 nós de notas reais por vez, nesta ordem: alterações recentes, anomalias e pontos ainda não vistos, grupos de conhecimento e rodízio pelo cofre inteiro, e mostra um resultado de verificação para cada um.
-2. **Desvio inteligente dos nós**: O olho para em um espaço livre ao lado dos alvos da inspeção e fica afastado desses nós, para não cobrir as notas.
-3. **Marcar só anomalias, sem incomodar nós saudáveis**: Nós saudáveis não mantêm anel nem selo permanente. Só nós com aviso ou erro continuam marcados, e a marca some quando o nó volta a ficar saudável. Se todos os nós inspecionados estiverem saudáveis, o olho mostra por um instante “Verificação aprovada ×5”.
-4. **Acender só os links nativos reais**: Depois da inspeção, só acendem os links que existem de fato no Obsidian entre esses nós. Se não houver link real, nada é desenhado. Nenhuma linha sintética é acrescentada pela ordem de conclusão.
-5. **Flutuação lenta no grafo inteiro**: Os nós do grafo nativo derivam bem de leve. Passar o cursor ou arrastar um nó faz esse nó ficar parado, sem mudar o zoom, o arrasto nem a sensação física de sempre.
-6. **Assunção imediata por uma tarefa real do Codex**: Assim que chega uma tarefa real do Codex, o controle da patrulha cede na hora. Os vasos finos da patrulha ociosa só mantêm um recolhimento com fade de cerca de 180 ms, sem disputar a tela com a tarefa real. Avatares de Bot ociosos ficam em silêncio e não traçam linhas de patrulha por conta própria.
+1. **Layout de galáxia**: os nós de notas formam galáxias por grupo de conhecimento e orbitam lentamente o buraco negro no centro da visão. Nós grandes funcionam como núcleo da galáxia, e o layout fica fora do buraco negro.
+2. **Estados de saúde dos nós**: os nós mostram resultados como saudável, aviso, erro e conflito com anéis de estado e marcas. Nós saudáveis ficam discretos; só os que precisam de atenção mantêm uma marca.
+3. **Patrulha do olho e autorreparo**: quando não há tarefa real do Codex, o olho inspeciona os nós de notas em ordem e informa o resultado. O reparo automático L1 vem desligado e só corrige problemas seguros de reparar depois de ser ativado nas configurações.
+4. **Vasos vivos**: os vasos de leitura e escrita entre o olho e os nós crescem a partir da raiz e se retraem pelo mesmo caminho quando a tarefa termina ou o estado muda. Eles ficaram mais finos. Pensamento, espera, erro e chamada aparecem apenas pelas cores e pela forma do próprio olho.
+5. **Ligações de avatares em estilo circuito**: as ligações entre avatares Bot usam um traçado de circuito com dobras de 45 graus, e as ligações dos avatares até os nós ficaram mais finas.
+6. **Sala de controle**: clicar no buraco negro central abre a sala de controle, que reúne a verificação do cofre, o histórico de reparos e os estados.
+7. **Trava de acompanhamento**: quando travada, a câmera segue o olho suavemente enquanto o olho continua patrulhando e se movendo e a galáxia continua girando.
+8. **Exportações com dados ocultos**: relatórios e diagnósticos copiados ou salvos ocultam automaticamente segredos, tokens e caminhos absolutos locais.
+9. **Trava integrada somente leitura**: pastas de projeto e arquivos travados integrados são sempre somente leitura e não podem ser desativados nas configurações.
 
 ### Capturas reais mais recentes
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
-  <sub><b>Destaque em Close (Widescreen)</b> · Macro do olho cibernético, capilares orgânicos e links nativos reais 1:1</sub>
+  <img src="./assets/v0.15.0-hero.png" alt="v0.15.0 Galáxia" width="780" /><br/>
+  <sub><b>Visão geral da galáxia</b> · Buraco negro central, galáxias de nós ao redor e trilho de avatares Bot à direita</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
-      <sub><b>① Patrulha autônoma e desvio</b><br/>Estaciona sem cobrir notas · 10 bots ociosos em silêncio</sub>
+      <img src="./assets/v0.15.0-write.png" alt="Vasos vivos" width="290" /><br/>
+      <sub><b>① Vasos vivos</b><br/>Durante a escrita, um vaso fino sai do olho até o nó de destino</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
-      <sub><b>② Sem rastro e só anomalias</b><br/>Nós saudáveis sem anéis fixos · anel âmbar só em alertas</sub>
+      <img src="./assets/v0.15.0-wait.png" alt="Espera" width="290" /><br/>
+      <sub><b>② Espera</b><br/>Em espera, o próprio olho fica âmbar</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
-      <sub><b>③ Assunção imediata do Codex</b><br/>Pulso real assume na hora · camadas visuais bem distintas</sub>
+      <img src="./assets/v0.15.0-error.png" alt="Erro" width="290" /><br/>
+      <sub><b>③ Erro</b><br/>Em caso de erro, o próprio olho acende em vermelho de alerta</sub>
     </td>
   </tr>
 </table>
@@ -135,7 +138,7 @@
 # Teste rápido de 30 segundos: enviar um pulso de leitura local
 curl -X POST http://127.0.0.1:18923/event \
   -H "Content-Type: application/json" \
-  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Verificando estrutura da documentação"}'
+  -d '{"bot_id":"demo","bot_name":"Bot demo","state":"reading","input_path":"README.md","summary":"Verificando estrutura da documentação"}'
 ```
 
 ---
@@ -160,15 +163,15 @@ curl -X POST http://127.0.0.1:18923/event \
 
 > **Requisitos**: Somente **Obsidian Desktop** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
 
-### Opção 1: Instalação manual via GitHub Release (recomendada)
+### Opção 1: Instalação manual via GitHub Release
 
-1. Acesse a [página de GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) e baixe `main.js`, `manifest.json` e `styles.css` da versão mais recente (`v0.14.1`).
+1. Acesse a [página de GitHub Releases](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) e baixe `main.js`, `manifest.json` e `styles.css` da versão mais recente (`v0.15.0`).
 2. Crie `<SeuCofre>/.obsidian/plugins/bigbboy-agent-pulse-ui/` e copie os 3 arquivos para essa pasta.
 3. Abra o Obsidian → **Configurações → Plugins da comunidade**, recarregue a lista e ative **BigBBoy Agent Pulse UI**.
 
-### Opção 2: Loja oficial de plugins da comunidade do Obsidian (em análise)
+### Opção 2: Loja oficial de plugins da comunidade do Obsidian (recomendada)
 
-O envio para o diretório oficial Obsidian Community Plugins está atualmente em análise. Após aprovação, será possível pesquisar `BigBBoy Agent Pulse UI` diretamente no Obsidian; até lá, use a Opção 1 acima.
+Abra a lista de plugins da comunidade nas configurações do Obsidian e pesquise `BigBBoy Agent Pulse UI` para instalar. As atualizações também são verificadas nas configurações. Você também pode abrir a [página do plugin](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui).
 
 ### Guia inicial em 3 passos
 

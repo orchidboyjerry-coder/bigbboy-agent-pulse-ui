@@ -23,6 +23,24 @@ import {
   extractFallbackGlyph,
 } from "./types";
 import { patrolPhrase, resolveCapsuleWorkLine } from "./capsuleWork";
+import { getPhase2Strings } from "./featureI18n";
+import {
+  AVATAR_GROUPS,
+  classifyActorSource,
+  computeLoadRatio,
+  effectiveFlags,
+  effectiveSources,
+  groupOfSource,
+  isBlockedOrAwaiting,
+  layoutGroups,
+  sourceVisible,
+  type ActorStatus,
+  type AvatarGroup,
+  type GroupLayoutItem,
+} from "./phase2Ecosystem";
+import type { Phase3Avatar } from "./phase3Radar";
+import { activityBars } from "./v25Model";
+import { getV24Strings, resolveV24Lang } from "./v24I18n";
 
 export interface HealthInfo {
   listening: boolean;
@@ -37,6 +55,7 @@ export interface HealthInfo {
 }
 
 export interface DockPanelCallbacks {
+  getOfflineBotIds?: () => Set<string>;
   getVersion: () => string;
   getSettings: () => ConstellationSettings;
   getAgents: () => AgentProfile[];
@@ -80,6 +99,10 @@ export interface DockPanelCallbacks {
   onToggleIdlePatrol?: () => void;
   onToggleNodeHealthMarkers?: () => void;
   onSelectLanguage?: (lang: LangCode) => void;
+  /** Phase 2: top-level vault folders, used for non-AI domain avatars when the roster is empty. */
+  getDomainFolders?: () => string[];
+  /** Phase 3: platform / device / channel avatars from the local engineering radar. */
+  getPhase3Avatars?: () => Phase3Avatar[];
 }
 
 type OrbAction = "test" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "audit" | "repair" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
@@ -181,6 +204,10 @@ export class DockPanel {
   private dockMode: DockMode = "mini";
   private trailOpen = false;
   private lastRosterSignature = "";
+  private p2GroupHeaders = new Map<AvatarGroup, HTMLElement>();
+  private p2Expanded: Partial<Record<AvatarGroup, boolean>> = {};
+  private p2DomainAgents: AgentProfile[] = [];
+  private p3AvatarById = new Map<string, Phase3Avatar>();
   private lastTrailSignature: string | null = null;
   private legendEl: HTMLElement | null = null;
   private replayBarEl: HTMLElement | null = null;
@@ -1304,6 +1331,43 @@ export class DockPanel {
     return null;
   }
 
+  private handoffBots = new Set<string>();
+
+  /** Expand idle avatars that are endpoints of a live handoff trace. */
+  public setHandoffBots(next: Set<string>): void {
+    if (next.size === 0 && this.handoffBots.size === 0) return;
+    for (const [id, card] of this.cardEls) {
+      const on = next.has(id);
+      if (card.hasClass("is-handoff") !== on) card.toggleClass("is-handoff", on);
+    }
+    this.handoffBots = new Set(next);
+  }
+
+  private layoutHold = false;
+  private layoutDeferred = false;
+
+  /** Keep avatar order still while a circuit trace is live; deferred reordering runs on release. */
+  public setLayoutHold(hold: boolean): void {
+    if (hold === this.layoutHold) return;
+    this.layoutHold = hold;
+    if (hold) {
+      for (const [id, t] of this.flipTimers) {
+        window.clearTimeout(t);
+        const el = this.cardEls.get(id);
+        if (!el) continue;
+        el.removeClass("t1p-flip-animate");
+        el.addClass("t1p-flip-no-transition");
+        el.style.removeProperty("transform");
+        void el.offsetHeight;
+        el.removeClass("t1p-flip-no-transition");
+      }
+      this.flipTimers.clear();
+    } else if (this.layoutDeferred) {
+      this.layoutDeferred = false;
+      this.syncDomState();
+    }
+  }
+
   public getBotHandoffAnchorPoint(botId: string): { x: number; y: number } | null {
     const hostRect = this.hostEl.getBoundingClientRect();
     const rightAnchor = this.handoffAnchorEls.get(botId);
@@ -1362,6 +1426,7 @@ export class DockPanel {
       const card = this.cardEls.get(id);
       if (card) {
         card.toggleClass("is-stalled", sess.isStalled);
+        this.syncActivityBars(card, id, sess, this.cb.getActivityTrail(), now);
         if (sess.isStalled) {
           const badge = this.badgeEls.get(id);
           if (badge) badge.setText(s.stalledLabel);
@@ -1375,7 +1440,7 @@ export class DockPanel {
   public syncDomState(): void {
     const s = this.str();
     const settings = this.cb.getSettings();
-    const agents = this.cb.getAgents();
+    const agents = this.phase2DisplayAgents(this.cb.getAgents());
     const sessions = this.cb.getActiveSessions();
     const testing = this.cb.isTestLoopRunning();
     const health = this.cb.getHealthInfo();
@@ -1469,7 +1534,7 @@ export class DockPanel {
             const bar = this.replayWaveBars[bi];
             const ratio = trail.length >= 2
               ? buckets[bi] / maxB
-              : 0.22 + 0.58 * Math.abs(Math.sin(bi * 0.65 + 0.4));
+              : 0;
             const hPx = Math.max(4, Math.round(4 + ratio * 14));
             bar.style.height = `${hPx}px`;
             bar.toggleClass("is-played", bi < playedIdx);
@@ -1556,9 +1621,220 @@ export class DockPanel {
 
     this.rebuildCardsIfNeeded(agents, s, health.port);
     this.updateCardsState(agents, sessions, s);
+    this.applyPhase2Layout(agents, sessions);
     if (this.trailOpen) this.rebuildTrailIfNeeded(s);
     this.updateBottomStrip(sessions, s);
     if (this.healthOpen) this.renderHealthPopover();
+  }
+
+  /** Phase 2: hide disabled avatar sources; with zero AI agents, fall back to non-AI domain/folder avatars. */
+  private phase2DisplayAgents(agents: AgentProfile[]): AgentProfile[] {
+    const st = this.cb.getSettings();
+    const srcs = effectiveSources(st);
+    let base = agents;
+    if (agents.length === 0 && srcs.domain !== false && this.cb.getDomainFolders) {
+      const folders = this.cb.getDomainFolders().slice(0, 12);
+      const key = folders.join("|");
+      if (key !== this.p2DomainAgents.map((a) => a.name).join("|")) {
+        this.p2DomainAgents = folders.map((f) => ({
+          id: "domain:" + f,
+          name: f,
+          duty: "",
+          avatarUrl: "",
+          color: "#0891b2",
+          accentRgb: "8, 145, 178",
+        }));
+      }
+      base = this.p2DomainAgents;
+    }
+    const list = base.filter((a) => sourceVisible({ id: a.id, name: a.name, duty: a.duty }, st));
+    const p3 = this.cb.getPhase3Avatars ? this.cb.getPhase3Avatars() : [];
+    this.p3AvatarById = new Map(p3.map((a) => [a.id, a]));
+    for (const a of p3) {
+      if (!sourceVisible({ id: a.id, name: a.name }, st)) continue;
+      if (list.some((x) => x.id === a.id)) continue;
+      const color = a.kind === "github" ? "#334155" : a.kind === "host" ? "#0891b2" : a.kind === "process" ? "#059669" : "#d97706";
+      const rgb = a.kind === "github" ? "51, 65, 85" : a.kind === "host" ? "8, 145, 178" : a.kind === "process" ? "5, 150, 105" : "217, 119, 6";
+      list.push({ id: a.id, name: a.name, duty: a.detail, avatarUrl: "", color, accentRgb: rgb });
+    }
+    return list;
+  }
+
+  private phase2StatusOf(agent: AgentProfile, sess: BotSession | undefined): ActorStatus {
+    const p3 = this.p3AvatarById.get(agent.id);
+    if (p3) return p3.status;
+    if (sess) {
+      if (sess.isError) return "alert";
+      if (isBlockedOrAwaiting({ state: sess.state, status_text: sess.statusText, process_label: sess.processLabel }) || sess.isStalled) return "blocked";
+      return "active";
+    }
+    if (this.patrolByBot.has(agent.id)) return "active";
+    return "dormant";
+  }
+
+  /** Phase 2 grouped collapsible avatar bar + blocked badge + load ring. Uses CSS order so FLIP reordering stays intact. */
+  private applyPhase2Layout(agents: AgentProfile[], sessions: Map<string, BotSession>): void {
+    const st = this.cb.getSettings();
+    const flags = effectiveFlags(st);
+    const Q = getPhase2Strings(st.language);
+    const items: GroupLayoutItem[] = [];
+    const byId = new Map<string, AgentProfile>();
+    for (const a of agents) {
+      byId.set(a.id, a);
+      items.push({ id: a.id, source: classifyActorSource({ id: a.id, name: a.name, duty: a.duty }), status: this.phase2StatusOf(a, sessions.get(a.id)) });
+    }
+    // v25: dormant avatars stay visible as a compact row unless the group is folded.
+    const shown: Partial<Record<AvatarGroup, boolean>> = {};
+    for (const g of AVATAR_GROUPS) shown[g] = this.p2Expanded[g] !== false;
+    const groups = layoutGroups(items, shown, flags.groupedBar);
+    const V = getV24Strings(resolveV24Lang(st.language, document.documentElement.lang || ""));
+    const offline = this.cb.getOfflineBotIds?.() || new Set<string>();
+    const trail = this.cb.getActivityTrail();
+    const now = Date.now();
+    const visible = new Set<string>();
+    for (const g of groups) for (const it of g.visible) visible.add(it.id);
+
+    // Group headers (siblings of cards, positioned with CSS order)
+    for (const g of AVATAR_GROUPS) {
+      const layout = groups.find((x) => x.group === g);
+      let h = this.p2GroupHeaders.get(g);
+      if (!flags.groupedBar || !layout) {
+        if (h) { h.remove(); this.p2GroupHeaders.delete(g); }
+        continue;
+      }
+      if (!h) {
+        h = this.cardsContainerEl.createDiv({ cls: "t1p-p2-group", attr: { "data-group": g, role: "button", tabindex: "0" } });
+        const ico = h.createSpan({ cls: "t1p-v25-group-ico" });
+        setIcon(ico, g === "aiTeam" ? "users" : g === "localTools" ? "wrench" : g === "external" ? "plug" : "monitor");
+        h.createSpan({ cls: "t1p-p2-group-name" });
+        h.createSpan({ cls: "t1p-p2-group-count" });
+        const toggle = () => {
+          this.p2Expanded[g] = this.p2Expanded[g] === false;
+          this.syncDomState();
+        };
+        h.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+        h.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+        this.p2GroupHeaders.set(g, h);
+      }
+      const gi = AVATAR_GROUPS.indexOf(g);
+      h.style.order = String(gi * 1000);
+      h.toggleClass("has-alert", layout.hasAlert);
+      const expanded = this.p2Expanded[g] !== false;
+      h.toggleClass("is-expanded", expanded);
+      const nameEl = h.querySelector<HTMLElement>(".t1p-p2-group-name");
+      const countEl = h.querySelector<HTMLElement>(".t1p-p2-group-count");
+      const gkey = ("g_" + g) as "g_aiTeam" | "g_localTools" | "g_external" | "g_devices";
+      if (nameEl) nameEl.setText(Q[gkey]);
+      if (countEl) {
+        countEl.setText(layout.collapsedCount > 0 ? Q.dormant(layout.collapsedCount) : String(layout.items.length));
+      }
+      h.setAttribute("title", expanded ? Q.collapse : Q.expand);
+      h.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
+
+    for (const it of items) {
+      const card = this.cardEls.get(it.id);
+      if (!card) continue;
+      const gi = AVATAR_GROUPS.indexOf(groupOfSource(it.source));
+      const rank = it.status === "alert" || it.status === "blocked" ? 0 : it.status === "active" ? 1 : 2;
+      const cs = sessions.get(it.id);
+      const awaitingDecision = Boolean(cs && !cs.isError && isBlockedOrAwaiting({ state: cs.state, status_text: cs.statusText, process_label: cs.processLabel }));
+      const nextOrder = awaitingDecision ? "-1" : flags.groupedBar ? String(gi * 1000 + 1 + rank) : String(rank);
+      if (this.layoutHold && card.style.order) {
+        if (card.style.order !== nextOrder) this.layoutDeferred = true;
+      } else {
+        card.style.order = nextOrder;
+      }
+      card.toggleClass("is-awaiting", awaitingDecision);
+      const hostOff = Boolean(this.p3AvatarById.get(it.id)?.detail.startsWith("offline"));
+      const isOff = !cs && (offline.has(it.id) || hostOff);
+      card.toggleClass("is-offline", isOff);
+      if (isOff) card.setAttribute("title", V.offline);
+      else if (card.dataset.v25off) card.removeAttribute("title");
+      if (isOff) card.dataset.v25off = "1"; else delete card.dataset.v25off;
+      this.syncActivityBars(card, it.id, cs, trail, now);
+      card.setAttribute("data-source", it.source);
+      card.setAttribute("data-group", groupOfSource(it.source));
+      card.toggleClass("t1p-p2-hidden", !visible.has(it.id));
+      card.toggleClass("t1p-p2-dormant", it.status === "dormant");
+
+      // Phase 3: version / status badge and health ring on platform avatars
+      const p3 = this.p3AvatarById.get(it.id);
+      let p3Badge = card.querySelector<HTMLElement>(":scope > .t1p-p3-badge");
+      if (p3 && !p3Badge) p3Badge = card.createSpan({ cls: "t1p-p3-badge" });
+      if (p3Badge) {
+        p3Badge.toggleClass("is-hidden", !p3);
+        if (p3) {
+          p3Badge.setText(p3.badge);
+          p3Badge.setAttribute("title", p3.name + " \u00b7 " + p3.detail);
+          p3Badge.toggleClass("is-alert", p3.status === "alert");
+          p3Badge.toggleClass("is-dormant", p3.status === "dormant");
+        }
+      }
+      if (p3) {
+        const wrap = card.querySelector<HTMLElement>(":scope > .t1p-p2-avatar-wrap");
+        let hr = wrap?.querySelector<HTMLElement>(":scope > .t1p-p3-health") || null;
+        if (wrap && p3.health !== null && !hr) hr = wrap.createSpan({ cls: "t1p-p3-health" });
+        if (hr) {
+          hr.toggleClass("is-hidden", p3.health === null);
+          hr.toggleClass("is-bad", p3.health === 0);
+        }
+      }
+
+      const sess = sessions.get(it.id);
+      // Blocked / awaiting-decision pulsing badge
+      let badge = card.querySelector<HTMLElement>(".t1p-p2-blocked");
+      const showBlocked = flags.blockedBadge && awaitingDecision;
+      if (showBlocked && !badge) {
+        const host = card.querySelector<HTMLElement>(":scope > .t1p-p2-avatar-wrap") || card;
+        badge = host.createSpan({ cls: "t1p-p2-blocked" });
+      }
+      if (badge) {
+        badge.toggleClass("is-hidden", !showBlocked);
+        if (showBlocked) {
+          const awaiting = sess?.state === "waiting";
+          badge.setText("?");
+          badge.setAttribute("title", awaiting ? Q.awaiting : Q.blocked);
+          badge.setAttribute("aria-label", awaiting ? Q.awaiting : Q.blocked);
+        }
+      }
+
+      // Outer load / quota ring
+      const avatar = card.querySelector<HTMLElement>(":scope > .t1p-p2-avatar-wrap");
+      if (avatar) {
+        let ring = avatar.querySelector<HTMLElement>(":scope > .t1p-p2-load");
+        const targets = sess ? new Set([...(sess.readTargets || []), ...(sess.writeTargets || []), ...(sess.targetQueries || [])]).size : 0;
+        const showRing = flags.loadRing && Boolean(sess);
+        if (showRing && !ring) ring = avatar.createSpan({ cls: "t1p-p2-load" });
+        if (ring) {
+          ring.toggleClass("is-hidden", !showRing);
+          if (showRing) {
+            const ratio = computeLoadRatio({ activeTargets: Math.max(1, targets) });
+            ring.style.setProperty("--p2-load", String(Math.round(ratio * 360)));
+            ring.style.setProperty("--p2-load-color", sess?.isError ? "var(--v25-err)" : sess?.direction === "write" ? "var(--v25-write)" : "var(--v25-read)");
+            ring.setAttribute("title", Q.load(Math.round(ratio * 100)));
+          }
+        }
+      }
+    }
+    void byId;
+  }
+
+  private syncActivityBars(card: HTMLElement, id: string, sess: BotSession | undefined, trail: ActivityRecord[], now: number): void {
+    let bars = card.querySelector<HTMLElement>(":scope > .t1p-v25-bars");
+    if (!sess) {
+      bars?.remove();
+      return;
+    }
+    if (!bars) {
+      bars = card.createDiv({ cls: "t1p-v25-bars", attr: { "aria-hidden": "true" } });
+      for (let i = 0; i < 8; i++) bars.createSpan({ cls: "t1p-v25-bar" });
+    }
+    bars.toggleClass("is-write", sess.direction === "write");
+    const vals = activityBars(trail, id, now);
+    Array.from(bars.children).forEach((c, i) => {
+      (c as HTMLElement).style.height = (sess.isStalled ? 2 : 2 + Math.round(vals[i] * 14)) + "px";
+    });
   }
 
   private rebuildCardsIfNeeded(agents: AgentProfile[], s: I18nStrings, port: number): void {
@@ -1567,6 +1843,7 @@ export class DockPanel {
     this.lastRosterSignature = sig;
 
     this.cardsContainerEl.empty();
+    this.p2GroupHeaders.clear();
     this.cardEls.clear();
     this.anchorEls.clear();
     this.handoffAnchorEls.clear();
@@ -1610,7 +1887,8 @@ export class DockPanel {
 
       const anchor = card.createSpan({ cls: "t1p-anchor" });
       const rightAnchor = card.createSpan({ cls: "t1p-anchor-right" });
-      const avatarWrap = card.createDiv({ cls: "t1p-avatar" });
+      const p2AvatarWrap = card.createDiv({ cls: "t1p-p2-avatar-wrap" });
+      const avatarWrap = p2AvatarWrap.createDiv({ cls: "t1p-avatar" });
       if (agent.avatarUrl) {
         const img = avatarWrap.createEl("img", {
           cls: "t1p-avatar-img",
@@ -1657,10 +1935,6 @@ export class DockPanel {
         const targetNote = sess?.outputPath || sess?.inputPath || sess?.targetQueries[0] || "";
         if ((e.ctrlKey || e.metaKey) && targetNote) {
           this.cb.onOpenNote(targetNote);
-          return;
-        }
-        if (sess && (sess.isError || sess.state === "waiting" || sess.isStalled) && targetNote) {
-          this.cb.onFlyToNote(targetNote);
           return;
         }
         this.cb.onToggleSoloBot(agent.id);
@@ -1801,7 +2075,9 @@ export class DockPanel {
       const st = sessions.get(a.id);
       return Boolean(st && (st.isError || st.state === "waiting" || st.isStalled));
     });
-    if (orderKey !== this.lastCardOrderKey) {
+    if (orderKey !== this.lastCardOrderKey && this.layoutHold && this.lastCardOrderKey) {
+      this.layoutDeferred = true;
+    } else if (orderKey !== this.lastCardOrderKey) {
       const orderedIds = ranked.map((a) => a.id);
       const elapsed = now - this.lastRankAt;
       if (elapsed > 180 || hasUrgent || !this.lastCardOrderKey) {
@@ -1820,7 +2096,11 @@ export class DockPanel {
         if (this.rankFlushTimer === null) {
           this.rankFlushTimer = window.setTimeout(() => {
             this.rankFlushTimer = null;
-            if (this.pendingRankIds && this.pendingRankOrderKey !== this.lastCardOrderKey) {
+            if (this.layoutHold) {
+              this.pendingRankIds = null;
+              this.pendingRankOrderKey = "";
+              this.layoutDeferred = true;
+            } else if (this.pendingRankIds && this.pendingRankOrderKey !== this.lastCardOrderKey) {
               this.lastCardOrderKey = this.pendingRankOrderKey;
               this.lastRankAt = Date.now();
               const ids = this.pendingRankIds;

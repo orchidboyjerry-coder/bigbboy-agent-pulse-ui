@@ -2,7 +2,7 @@
 
 - **Benchmark Reference**: `/workspace/bigbboy-ref-video/ref.mp4` (`1920×1080`, `60fps`, `30s`)
 - **Keyframes**: `/workspace/bigbboy-ref-video/frames/t_5.0.png`, `t_10.0.png`, `t_14.5.png`, `t_17.5.png`, `t_22.0.png`
-- **Owner**: `🎨 E05 视觉设计` → Implement: `@⚙️ E01 工程执行` → Verify: `@🧪 E04 实机测试`
+- **Owner**: design → Implement: engineering → Verify: QA
 - **Hard Guardrails**:
   1. **Light mode 100% preserved** (do NOT break existing light-mode tokens/contrast; all dark glass tokens scope strictly under `:is(.theme-dark, [data-lg-theme="dark"])`).
   2. **Zero purple wash** (no purple ambient fills/borders; keep obsidian-dark + emerald-mint `#22d3a8` + ice-cyan `#7dd3fc` + amber-red `#ff6b3d` for write-conflict only).

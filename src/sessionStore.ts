@@ -1,3 +1,4 @@
+import { isOfflineEvent } from "./v25Model";
 import { App, Notice, TFile } from "obsidian";
 import { getStrings } from "./i18n";
 import {
@@ -273,6 +274,11 @@ export class SessionStore {
     return this.cb.isTestLoopRunning() ? this.testTrail : this.realTrail;
   }
 
+  private offlineIds = new Set<string>();
+  public getOfflineBotIds(): Set<string> {
+    return this.offlineIds;
+  }
+
   public getRealTrail(): ActivityRecord[] {
     return this.realTrail;
   }
@@ -518,6 +524,15 @@ export class SessionStore {
     const now = Date.now();
     const bucket = norm.isTest ? this.testSessions : this.realSessions;
 
+    if (!norm.isTest && !fromReplay) {
+      if (isOfflineEvent(raw)) {
+        this.offlineIds.add(bot.id);
+        bucket.delete(bot.id);
+        this.cb.onStateChanged();
+        return;
+      }
+      this.offlineIds.delete(bot.id);
+    }
     if (norm.state === "idle") {
       bucket.delete(bot.id);
       this.cb.onStateChanged();

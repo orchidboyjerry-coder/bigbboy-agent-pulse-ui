@@ -245,6 +245,8 @@ export interface PatrolStationInput {
   others: PatrolPoint[];
   eyeballRadius: number;
   viewport: { width: number; height: number };
+  /** Section 21: follow lock lets stations sit outside the current viewport (camera follows). */
+  unbounded?: boolean;
   /** Extra clearance beyond the eyeball radius for the inspected targets (default 56). */
   targetClearance?: number;
   /** Previous station offset from the target centroid (graph-anchored, so camera follow stays stable). */
@@ -290,7 +292,7 @@ export function choosePatrolStation(input: PatrolStationInput): PatrolStation | 
   const margin = R + 32;
   const vw = input.viewport.width, vh = input.viewport.height;
   const minX = margin, maxX = vw - margin, minY = margin, maxY = vh - margin;
-  const inside = (x: number, y: number) => maxX >= minX && maxY >= minY && x >= minX && x <= maxX && y >= minY && y <= maxY;
+  const inside = (x: number, y: number) => Boolean(input.unbounded) || (maxX >= minX && maxY >= minY && x >= minX && x <= maxX && y >= minY && y <= maxY);
   const clampX = (x: number) => Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), x));
   const clampY = (y: number) => Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), y));
 
@@ -426,7 +428,7 @@ export function buildPatrolActivationLinks(
   return out;
 }
 
-export const PATROL_VISUAL_STAGGER_MS = 240;
+export const PATROL_VISUAL_STAGGER_MS = 140;
 
 /**
  * Visual reveal start for each completion, in completion order. Real timestamps are preserved by

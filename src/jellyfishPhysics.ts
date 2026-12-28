@@ -699,6 +699,67 @@ export function computePcbLaneBusX(
 }
 
 
+/** Innermost lane no overlapping live trace holds. Existing traces keep their own lane. */
+export function allocateInnermostPcbLane(
+  held: Array<{ lane: number; y1: number; y2: number }>,
+  y1: number,
+  y2: number,
+  padding = 6,
+  maxLanes = PCB_MAX_LANES
+): number {
+  const lo = Math.min(y1, y2) - padding;
+  const hi = Math.max(y1, y2) + padding;
+  const used = new Set(held.filter((h) => !(hi < Math.min(h.y1, h.y2) - padding || lo > Math.max(h.y1, h.y2) + padding)).map((h) => h.lane));
+  for (let l = 0; l < maxLanes; l++) if (!used.has(l)) return l;
+  return maxLanes - 1;
+}
+
+/** Fixed lane positions: lane 0 hugs the avatar, later lanes step outward, independent of how many are live. */
+export function computeFixedPcbLaneBusX(portOuterX: number, laneIdx: number, isLeftDock: boolean, width: number): number {
+  const edgePad = 4;
+  const dir = isLeftDock ? -1 : 1;
+  const limit = isLeftDock ? edgePad : width - edgePad;
+  const avail = Math.max(0, (limit - portOuterX) * dir);
+  const first = Math.min(9, avail * 0.3);
+  const gap = Math.max(0, Math.min(7, (avail - first) / (PCB_MAX_LANES - 1)));
+  const lane = Math.max(0, Math.min(PCB_MAX_LANES - 1, laneIdx));
+  return Math.max(edgePad, Math.min(width - edgePad, portOuterX + dir * (first + gap * lane)));
+}
+
+/** First free port slot: 0, then alternating above and below. */
+export function allocatePortSlot(held: number[], step = PCB_PORT_SLOT_STEP): number {
+  for (let i = 0; i < 16; i++) {
+    const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+    const v = k * step || 0;
+    if (!held.includes(v)) return v;
+  }
+  return 0;
+}
+
+/** Lift a trace colour for dark backgrounds: keep hue, lightness >= 64%, saturation >= 85% unless grey. */
+export function liftDarkTraceRgb(rgb: string): string {
+  const [r, g, b] = rgb.split(",").map((v) => Number(v) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let l = (mx + mn) / 2;
+  let s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  const h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  l = Math.max(l, 0.64);
+  if (s >= 0.3) s = Math.max(s, 0.85);
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2;
+  const seg = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h) % 6];
+  return seg.map((v) => Math.round((v + m) * 255)).join(", ");
+}
+
+/** Transfer packet reaches the destination early and the trace holds until it has arrived. */
+export function pcbTransferFrame(elapsed: number, durationMs: number, travelMs = 400, renewed = false): { alpha: number; progress: number; arrival: number } {
+  const fadeIn = renewed ? 1 : Math.min(1, elapsed / 90);
+  const fadeOut = Math.min(1, Math.max(0, (durationMs - elapsed) / 420));
+  const t = Math.max(0, Math.min(1, (elapsed - 60) / travelMs));
+  const progress = t * (1.35 - 0.35 * t);
+  const arrival = elapsed - 60 - travelMs;
+  return { alpha: Math.min(fadeIn, fadeOut), progress: t >= 1 ? 1 : progress, arrival: arrival < 0 ? -1 : Math.min(1, arrival / 450) };
+}
+
 // ---- Pupil dilation driven by workload ----
 
 export const PUPIL_RATIO_IDLE = 0.17;

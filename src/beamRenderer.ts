@@ -1,3 +1,4 @@
+import { drawVessel, vesselCurve, vesselWidth, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS } from "./livingVessel";
 import {
   AgentActivityState,
   AgentProfile,
@@ -9,8 +10,9 @@ import {
   hexToRgbString,
 } from "./types";
 import { ScreenPoint } from "./graphLayout";
-import { allocateStableLane, assignNestedPcbLanes, assignPortSlotOffsets, computePcbLaneBusX, computePcbTraceGeometry } from "./jellyfishPhysics";
+import { allocateInnermostPcbLane, allocatePortSlot, computeFixedPcbLaneBusX, computePcbTraceGeometry, liftDarkTraceRgb, pcbTransferFrame } from "./jellyfishPhysics";
 import { NodeTelemetrySnapshot } from "./nodeTelemetry";
+import { BeamBudget, rgbOf, v25Palette } from "./v25Model";
 
 const GROW_MS = 280;
 const EXIT_MS = 380;
@@ -67,6 +69,10 @@ interface HandoffArc {
   durationMs: number;
   isTest: boolean;
   laneIdx: number;
+  routed: boolean;
+  renewed?: boolean;
+  fromDy: number;
+  toDy: number;
 }
 
 export interface ClickablePill {
@@ -121,8 +127,10 @@ export interface RenderContextInput {
   graphScale?: number;
   conflictLabel?: string;
   codexScreenPt?: ScreenPoint | null;
+  codexEyeR?: number;
   codexWriteNodeIds?: string[];
   nativeLinks?: Array<[string, string]>;
+  beamBudget?: BeamBudget;
 }
 
 function easeOutCubic(t: number): number {
@@ -153,7 +161,7 @@ export class BeamRenderer {
   private veilAlpha = 0;
   private smoothAnchors: Map<string, { x: number; y: number }> = new Map();
   private activeWriteSourceKeys: Set<string> = new Set();
-  private writeZapPulses: Array<{ originId: string; rgb: string; startedAt: number; seed: number }> = [];
+  private writeZapPulses: Array<{ originId: string; rgb: string; startedAt: number; seed: number; eye?: boolean }> = [];
   private nodeBounceUntil: Map<string, number> = new Map();
   private ripples: NodeRipple[] = [];
 
@@ -173,7 +181,6 @@ export class BeamRenderer {
   }
   private afterglows = new Map<string, NodeAfterglow>();
   private handoffArcs: HandoffArc[] = [];
-  private handoffLaneSeq = 0;
 
   public clickablePills: ClickablePill[] = [];
   public clickableRadars: ClickableRadar[] = [];
@@ -193,16 +200,14 @@ export class BeamRenderer {
         (a.fromBotId === toBotId && a.toBotId === fromBotId)
     );
     if (existing) {
-      existing.startedAt = performance.now();
+      const now = performance.now();
+      // Let an in-flight packet finish; only restart once it has arrived.
+      if (now - existing.startedAt > 700) { existing.startedAt = now; existing.renewed = true; }
       existing.color = color;
       existing.rgb = rgb;
       existing.isTest = isTest;
       return;
     }
-    const laneIdx = allocateStableLane(
-      this.handoffArcs.map((a) => a.laneIdx),
-      this.handoffLaneSeq++
-    );
     this.handoffArcs.push({
       fromBotId,
       toBotId,
@@ -211,9 +216,35 @@ export class BeamRenderer {
       startedAt: performance.now(),
       durationMs: HANDOFF_MS,
       isTest,
-      laneIdx,
+      laneIdx: 0,
+      routed: false,
+      fromDy: 0,
+      toDy: 0,
     });
     if (this.handoffArcs.length > 16) this.handoffArcs.shift();
+  }
+
+  /** Dispatch/handoff from the Phase 2 tracker shares the same PCB trace; a live pair is not duplicated or restarted. */
+  public addDispatchTrace(fromBotId: string, toBotId: string, color: string, rgb: string, isTest = false): void {
+    const now = performance.now();
+    const live = this.handoffArcs.some((a) => now - a.startedAt < a.durationMs &&
+      ((a.fromBotId === fromBotId && a.toBotId === toBotId) || (a.fromBotId === toBotId && a.toBotId === fromBotId)));
+    if (!live) this.addHandoffArc(fromBotId, toBotId, color, rgb, isTest);
+  }
+
+  /** Avatars keep their order for as long as any circuit trace is live. */
+  public shouldHoldAvatarLayout(perfNow: number): boolean {
+    return this.handoffArcs.some((a) => perfNow - a.startedAt < a.durationMs);
+  }
+
+  public getHandoffEndpoints(perfNow: number): Set<string> {
+    const out = new Set<string>();
+    for (const a of this.handoffArcs) {
+      if (perfNow - a.startedAt >= a.durationMs) continue;
+      out.add(a.fromBotId);
+      out.add(a.toBotId);
+    }
+    return out;
   }
 
   public clearTestVisuals(): void {
@@ -278,117 +309,40 @@ export class BeamRenderer {
       missingLinks,
     } = input;
 
+    ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
     this.clickablePills = [];
     this.clickableRadars = [];
     this.clickableMissingLinks = [];
 
-    // 0. Dark-Mode Deep-Space Galaxy Base Layer (100% real Vault node coords & real Vault edges; Light Mode untouched)
-    if (isDarkTheme && width > 0 && height > 0) {
-      ctx.save();
-      const nebula = ctx.createRadialGradient(
-        width * 0.48,
-        height * 0.46,
-        Math.min(width, height) * 0.04,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.72
-      );
-      nebula.addColorStop(0, "rgba(7, 20, 32, 0.34)");
-      nebula.addColorStop(0.58, "rgba(5, 11, 20, 0.42)");
-      nebula.addColorStop(1, "rgba(4, 7, 13, 0.58)");
-      ctx.fillStyle = nebula;
-      ctx.fillRect(0, 0, width, height);
+    const P25 = v25Palette(isDarkTheme);
+    const budget = input.beamBudget || new BeamBudget();
+    const bodyR = (id: string) => Math.max(3, input.nodeRadii?.get(id) ?? 6);
 
-      // 0.6px ultra-fine cold-silver constellation silk lines from real Vault edges
-      const links = input.nativeLinks || [];
-      if (links.length > 0) {
-        ctx.beginPath();
-        ctx.strokeStyle = "rgba(140, 200, 225, 0.16)";
-        ctx.lineWidth = 0.6;
-        for (let i = 0; i < links.length; i++) {
-          const a = coords.get(links[i][0]);
-          const b = coords.get(links[i][1]);
-          if (!a || !b) continue;
-          if (
-            (a.x < -30 && b.x < -30) ||
-            (a.x > width + 30 && b.x > width + 30) ||
-            (a.y < -30 && b.y < -30) ||
-            (a.y > height + 30 && b.y > height + 30)
-          ) {
-            continue;
-          }
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-        }
-        ctx.stroke();
-      }
-
-      // 1.5px-2.5px crisp white / ice-cyan stardust dots for ordinary Vault nodes
-      for (const [nodeId, pt] of coords.entries()) {
-        if (pt.x < -12 || pt.x > width + 12 || pt.y < -12 || pt.y > height + 12) continue;
-        let h = 2166136261;
-        for (let j = 0; j < nodeId.length; j++) {
-          h ^= nodeId.charCodeAt(j);
-          h = Math.imul(h, 16777619);
-        }
-        const u = ((h >>> 0) % 1000) / 1000;
-        const r = 1.5 + u * 1.0;
-        const isCyanStar = (h & 3) === 0;
-        const starAlpha = 0.52 + u * 0.34;
-
-        // Subtle soft halo (no shadowBlur)
-        ctx.beginPath();
-        ctx.fillStyle = isCyanStar
-          ? `rgba(145, 225, 245, ${(starAlpha * 0.22).toFixed(3)})`
-          : `rgba(220, 238, 250, ${(starAlpha * 0.18).toFixed(3)})`;
-        ctx.arc(pt.x, pt.y, r * 2.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Crisp stardust core
-        ctx.beginPath();
-        ctx.fillStyle = isCyanStar
-          ? `rgba(190, 242, 255, ${starAlpha.toFixed(3)})`
-          : `rgba(244, 249, 255, ${starAlpha.toFixed(3)})`;
-        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // 1. Optional Node Heatmap: vibrant green/teal gradient halo + rings
+    // 1. Optional Node Heatmap: warm halo outside the native node body
     if (settings.showHeatmap && heatMap.size > 0) {
       let maxHeat = 1;
       for (const v of heatMap.values()) {
         if (v > maxHeat) maxHeat = v;
       }
+      const warm = rgbOf(P25.warn);
+      ctx.save();
       for (const [nodeId, score] of heatMap.entries()) {
         const pt = coords.get(nodeId);
         if (!pt || score <= 0 || pt.x < -30 || pt.x > width + 30 || pt.y < -30 || pt.y > height + 30) continue;
-        const norm = Math.max(0.25, Math.min(1, score / Math.max(2, maxHeat)));
-        const ringCount = norm >= 0.7 ? 3 : norm >= 0.4 ? 2 : 1;
-        const baseRgb = norm >= 0.7 ? "16, 185, 129" : norm >= 0.4 ? "20, 184, 166" : "45, 212, 191";
-        const haloR = 14 + norm * 12;
-        ctx.save();
-        const halo = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, haloR);
-        halo.addColorStop(0, `rgba(${baseRgb}, ${(0.42 + norm * 0.3).toFixed(3)})`);
-        halo.addColorStop(0.55, `rgba(${baseRgb}, ${(0.2 + norm * 0.18).toFixed(3)})`);
-        halo.addColorStop(1, `rgba(${baseRgb}, 0)`);
+        const norm = Math.max(0.2, Math.min(1, score / Math.max(2, maxHeat)));
+        const r0 = bodyR(nodeId);
+        const haloR = r0 + 6 + norm * 14;
+        const halo = ctx.createRadialGradient(pt.x, pt.y, r0, pt.x, pt.y, haloR);
+        halo.addColorStop(0, `rgba(${warm}, ${(0.25 + norm * 0.45).toFixed(3)})`);
+        halo.addColorStop(1, `rgba(${warm}, 0)`);
         ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, haloR, 0, Math.PI * 2);
-        ctx.fill();
-        for (let rIdx = 0; rIdx < ringCount; rIdx++) {
-          const radius = 9 + rIdx * 4;
-          const alpha = (isDarkTheme ? 0.95 : 0.9) - rIdx * 0.18;
-          ctx.beginPath();
-          ctx.strokeStyle = `rgba(${baseRgb}, ${Math.max(0.45, alpha).toFixed(3)})`;
-          ctx.lineWidth = rIdx === 0 ? 2 : 1.4;
-          ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
+        ctx.arc(pt.x, pt.y, r0, 0, Math.PI * 2, true);
+        ctx.fill("evenodd");
       }
+      ctx.restore();
     }
 
     // 2. Optional Orphan Note Highlight: high-contrast coral dashed outer ring, outside repair/health rings
@@ -401,9 +355,7 @@ export class BeamRenderer {
         const nodeR = input.nodeRadii?.get(nodeId) ?? 0;
         const r = Math.max(22, nodeR + 10);
         ctx.beginPath();
-        ctx.fillStyle = isDarkTheme ? "rgba(255, 90, 54, 0.14)" : "rgba(232, 65, 28, 0.10)";
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.fill();
         ctx.setLineDash([]);
         ctx.lineWidth = 4.5;
         ctx.strokeStyle = isDarkTheme ? "rgba(9, 15, 24, 0.75)" : "rgba(255, 255, 255, 0.85)";
@@ -553,9 +505,9 @@ export class BeamRenderer {
 
         ctx.save();
         ctx.beginPath();
-        ctx.setLineDash([]);
-        ctx.lineWidth = 1.1;
-        ctx.strokeStyle = isDarkTheme ? "rgba(56, 189, 248, 0.62)" : "rgba(2, 132, 199, 0.62)";
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = `rgba(${rgbOf(P25.ok)}, 0.5)`;
         ctx.moveTo(pFrom.x, pFrom.y);
         ctx.quadraticCurveTo(ctrlX, ctrlY, pTo.x, pTo.y);
         ctx.stroke();
@@ -571,14 +523,14 @@ export class BeamRenderer {
 
         ctx.setLineDash([]);
         ctx.fillStyle = isDarkTheme ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
-        ctx.strokeStyle = isDarkTheme ? "rgba(56, 189, 248, 0.55)" : "rgba(2, 132, 199, 0.45)";
+        ctx.strokeStyle = `rgba(${rgbOf(P25.ok)}, 0.5)`;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(px, py, pw, ph, 9);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = isDarkTheme ? "#7dd3fc" : "#0369a1";
+        ctx.fillStyle = P25.ok;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(label, px + pw * 0.5, py + ph * 0.5 + 0.5);
@@ -606,9 +558,7 @@ export class BeamRenderer {
         const nodeR = input.nodeRadii?.get(nodeId) ?? 0;
         const r = Math.max(19, nodeR + 8);
         ctx.beginPath();
-        ctx.fillStyle = isDarkTheme ? "rgba(34, 211, 238, 0.14)" : "rgba(2, 132, 199, 0.10)";
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.fill();
         ctx.setLineDash([]);
         ctx.lineWidth = 4;
         ctx.strokeStyle = isDarkTheme ? "rgba(9, 15, 24, 0.7)" : "rgba(255, 255, 255, 0.85)";
@@ -826,7 +776,7 @@ export class BeamRenderer {
       const pA = coords.get(beam.nodeId);
       if (!pA || beam.tributaryNodeIds.length === 0) continue;
       const isDimmed = Boolean(repairModeOpen) || (spotlightBotId !== null && spotlightBotId !== beam.botId);
-      let fade = isDimmed ? 0.14 : 1;
+      let fade = isDimmed ? 0.32 : 1;
       if (beam.phase === "exiting") {
         fade *= Math.max(0, 1 - (perfNow - beam.exitedAt) / EXIT_MS);
       } else if (beam.phase === "growing") {
@@ -834,7 +784,7 @@ export class BeamRenderer {
       }
       if (fade <= 0.02) continue;
 
-      const rgb = beam.isError || beam.isProtectedAlert ? "239, 68, 68" : hexToRgbString(beam.bot.color);
+      const rgb = rgbOf(beam.isError || beam.isProtectedAlert ? P25.err : beam.direction === "write" ? P25.write : P25.read);
       let drawnTributaries = 0;
       for (let ti = 0; ti < beam.tributaryNodeIds.length; ti++) {
         const pB = coords.get(beam.tributaryNodeIds[ti]);
@@ -859,7 +809,7 @@ export class BeamRenderer {
         ctx.moveTo(pB.x, pB.y);
         ctx.lineTo(pA.x, pA.y);
         ctx.strokeStyle = `rgba(${rgb}, ${((isDarkTheme ? 0.30 : 0.12) * fade).toFixed(3)})`;
-        ctx.lineWidth = isDarkTheme ? 4.6 : 2.6;
+        ctx.lineWidth = isDarkTheme ? 2.6 : 1.7;
         ctx.stroke();
 
         // Crisp luminous pulse right on top of Obsidian's native straight link
@@ -867,37 +817,14 @@ export class BeamRenderer {
         ctx.moveTo(pB.x, pB.y);
         ctx.lineTo(pA.x, pA.y);
         ctx.strokeStyle = grad;
-        ctx.lineWidth = isDarkTheme ? 2.15 : 1.65;
+        ctx.lineWidth = isDarkTheme ? 1.2 : 1.0;
         ctx.stroke();
 
-        // Tight breathing node dot at linked node B (zero wide halo spilling onto neighbors)
-        const bPulse = 1 + Math.sin(perfNow * 0.0046 + ti * 1.1) * 0.14;
         ctx.beginPath();
-        ctx.arc(pB.x, pB.y, 4.4 * bPulse, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${rgb}, ${(0.94 * fade).toFixed(3)})`;
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(pB.x, pB.y, 1.8 * bPulse, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.85 * fade).toFixed(3)})`;
-        ctx.fill();
-
-        // Traveling micro-photon gliding strictly along Obsidian's straight edge from B into A
-        const t = ((perfNow * 0.00078) + ti * 0.29) % 1;
-        const pt: ScreenPoint = { x: pB.x + dx * t, y: pB.y + dy * t };
-        const beadHalo = ctx.createRadialGradient(pt.x, pt.y, 0.4, pt.x, pt.y, 5.5);
-        beadHalo.addColorStop(0, `rgba(${rgb}, ${(0.85 * fade).toFixed(3)})`);
-        beadHalo.addColorStop(1, `rgba(${rgb}, 0)`);
-        ctx.fillStyle = beadHalo;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
-        ctx.fillStyle = isDarkTheme
-          ? `rgba(255, 255, 255, ${(0.95 * fade).toFixed(3)})`
-          : `rgba(${rgb}, ${(0.95 * fade).toFixed(3)})`;
-        ctx.fill();
+        ctx.arc(pB.x, pB.y, bodyR(beam.tributaryNodeIds[ti]) + 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb}, ${(0.8 * fade).toFixed(3)})`;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
         ctx.restore();
       }
 
@@ -914,7 +841,7 @@ export class BeamRenderer {
       if (!pt) continue;
       const remain = Math.max(0, (glow.expiresAt - nowMs) / Math.max(1, glow.expiresAt - glow.startedAt));
       const alpha = remain * (isDarkTheme ? 0.62 : 0.54);
-      const r = glow.isProtectedAlert ? 9.5 : 8;
+      const r = bodyR(nodeId) + (glow.isProtectedAlert ? 4 : 3);
       ctx.save();
       ctx.beginPath();
       ctx.strokeStyle = `rgba(${glow.rgb}, ${alpha.toFixed(3)})`;
@@ -935,7 +862,7 @@ export class BeamRenderer {
       const pt = coords.get(rip.nodeId);
       if (!pt) continue;
       const p = easeOutCubic(elapsed / rip.durationMs);
-      const radius = 6 + p * rip.maxRadius;
+      const radius = bodyR(rip.nodeId) + 1 + p * rip.maxRadius;
       const alpha = (1 - p) * (isDarkTheme ? 0.65 : 0.55);
       ctx.save();
       ctx.beginPath();
@@ -987,7 +914,7 @@ export class BeamRenderer {
       if (!target) continue;
 
       const isDimmed = Boolean(repairModeOpen) || Boolean(spotlightBotId && spotlightBotId !== beam.botId);
-      const dimMult = isDimmed ? 0.14 : 1;
+      const dimMult = isDimmed ? 0.32 : 1;
 
       const onScreen =
         target.x >= 8 && target.x <= width - 8 && target.y >= 8 && target.y <= height - 8;
@@ -1012,8 +939,8 @@ export class BeamRenderer {
             const isWriteFlash = beam.direction === "write" || beam.state === "writing";
             this.ripples.push({
               nodeId: beam.nodeId,
-              color: beam.isProtectedAlert || beam.isError ? "#dc2626" : isWriteFlash ? "#059669" : beam.bot.color,
-              rgb: beam.isProtectedAlert || beam.isError ? "220, 38, 38" : isWriteFlash ? "5, 150, 105" : beam.bot.accentRgb,
+              color: beam.isProtectedAlert || beam.isError ? P25.err : isWriteFlash ? P25.write : P25.read,
+              rgb: rgbOf(beam.isProtectedAlert || beam.isError ? P25.err : isWriteFlash ? P25.write : P25.read),
               startedAt: perfNow,
               maxRadius: beam.isProtectedAlert ? 20 : isWriteFlash ? 16 : 12,
               durationMs: RIPPLE_MS,
@@ -1033,25 +960,16 @@ export class BeamRenderer {
       const alertPulse = isAlertError || isAlertWarn ? 0.58 + 0.42 * Math.sin(perfNow * 0.0055) : 1;
       const effAlpha = alpha * dimMult * alertPulse;
 
-      // Deeper high-contrast palette in light theme; vivid luminous palette in dark theme
-      const colorRgb = isAlertError
-        ? (isDarkTheme ? "248, 113, 113" : "220, 38, 38")
-        : isAlertWarn
-          ? (isDarkTheme ? "251, 191, 36" : "217, 119, 6")
-          : isWriting
-            ? (isDarkTheme ? "52, 211, 153" : "5, 150, 105")
-            : isThinking
-              ? beam.bot.accentRgb
-              : (isDarkTheme ? "103, 232, 249" : "2, 132, 199");
       const colorHex = isAlertError
-        ? (isDarkTheme ? "#f87171" : "#dc2626")
+        ? P25.err
         : isAlertWarn
-          ? (isDarkTheme ? "#fbbf24" : "#d97706")
+          ? P25.warn
           : isWriting
-            ? (isDarkTheme ? "#34d399" : "#059669")
+            ? P25.write
             : isThinking
-              ? beam.bot.color
-              : (isDarkTheme ? "#67e8f9" : "#0284c7");
+              ? P25.write
+              : P25.read;
+      const colorRgb = rgbOf(colorHex);
 
       const flowsFromNode = !isWriting && beam.direction === "read";
       routed.push({
@@ -1151,8 +1069,20 @@ export class BeamRenderer {
     // Step 4: Draw Routed Beams bottom-to-top by avatar rank so higher-ranked (topmost) avatars ALWAYS layer above lower ones
     const casingStroke = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(214, 224, 235, 0.9)";
 
+    const animated = new Set<RoutedBeam>();
+    const mergedBots = new Set<string>();
+    for (const rb of routed) {
+      if (rb.beam.phase === "exiting" || rb.isDimmed) continue;
+      if (budget.take()) animated.add(rb);
+    }
     for (let ri = routed.length - 1; ri >= 0; ri--) {
       const rb = routed[ri];
+      const isAnimated = animated.has(rb);
+      if (!isAnimated && rb.beam.phase !== "exiting" && !rb.isDimmed) {
+        if (mergedBots.has(rb.beam.botId)) continue;
+        mergedBots.add(rb.beam.botId);
+        rb.effAlpha *= 0.4;
+      }
       const {
         beam,
         target,
@@ -1179,9 +1109,9 @@ export class BeamRenderer {
       const beamGrad = flowsFromNode
         ? ctx.createLinearGradient(p3.x, p3.y, p0.x, p0.y)
         : ctx.createLinearGradient(p0.x, p0.y, p3.x, p3.y);
-      beamGrad.addColorStop(0, `rgba(${colorRgb}, ${((isDarkTheme ? 0.72 : 0.38) * effAlpha).toFixed(3)})`);
-      beamGrad.addColorStop(0.5, `rgba(${colorRgb}, ${((isDarkTheme ? 0.88 : 0.52) * effAlpha).toFixed(3)})`);
-      beamGrad.addColorStop(1, `rgba(${colorRgb}, ${((isDarkTheme ? 0.98 : 0.56) * effAlpha).toFixed(3)})`);
+      beamGrad.addColorStop(0, `rgba(${colorRgb}, ${((isDarkTheme ? 0.88 : 0.76) * effAlpha).toFixed(3)})`);
+      beamGrad.addColorStop(0.5, `rgba(${colorRgb}, ${((isDarkTheme ? 0.95 : 0.91) * effAlpha).toFixed(3)})`);
+      beamGrad.addColorStop(1, `rgba(${colorRgb}, ${((isDarkTheme ? 1.0 : 0.95) * effAlpha).toFixed(3)})`);
 
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
@@ -1196,45 +1126,48 @@ export class BeamRenderer {
       if (effAlpha > 0.25) {
         ctx.strokeStyle = casingStroke;
         ctx.lineWidth = isDarkTheme
-          ? (isAlertError || isAlertWarn ? 4.8 : isWriting ? 4.4 : 4.0)
-          : (isAlertError || isAlertWarn ? 3.8 : isWriting ? 3.6 : 3.2);
+          ? (isAlertError || isAlertWarn ? 2.6 : isWriting ? 2.4 : 2.2)
+          : (isAlertError || isAlertWarn ? 2.2 : isWriting ? 2.1 : 1.9);
         ctx.stroke();
       }
 
-      // All active main beams strictly smooth luminous SOLID Bezier curves (1.5px-1.8px, zero dashed lines, zero shadowBlur)
+      // All active main beams strictly smooth luminous SOLID Bezier curves (dark 2.4px-2.8px, light 2.0px-2.4px, zero dashed lines, zero shadowBlur)
       const beamBreath = isThinking ? 0.86 + 0.14 * Math.sin(perfNow * 0.0038) : 1;
-      ctx.setLineDash([]);
+      const dashed = !isWriting && !isThinking && !isAlertError && !isAlertWarn;
+      ctx.setLineDash(dashed ? [6, 5] : []);
+      if (dashed) ctx.lineDashOffset = isAnimated ? perfNow * 0.02 : 0;
 
       // Soft outer luminous glow trail
-      ctx.strokeStyle = `rgba(${colorRgb}, ${((isDarkTheme ? 0.22 : 0.085) * effAlpha * beamBreath).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${colorRgb}, ${((isDarkTheme ? 0.28 : 0.085) * effAlpha * beamBreath).toFixed(3)})`;
       ctx.lineWidth = isDarkTheme
-        ? (isAlertError || isAlertWarn ? 4.2 : 3.6)
-        : (isAlertError || isAlertWarn ? 3.2 : isWriting ? 3.0 : 2.6);
+        ? (isAlertError || isAlertWarn ? 4.0 : 3.2)
+        : (isAlertError || isAlertWarn ? 2.0 : isWriting ? 1.9 : 1.7);
       ctx.stroke();
 
-      // Primary 1.5px-1.8px smooth luminous solid Bezier arc
+      // Primary 2.4px-2.8px (dark) / 2.0px-2.4px (light) smooth luminous solid Bezier arc
       ctx.strokeStyle = beamGrad;
       ctx.lineWidth = isDarkTheme
-        ? (isAlertError || isAlertWarn ? 1.8 : isWriting ? 1.65 : 1.5)
-        : (isAlertError || isAlertWarn ? 1.5 : isWriting ? 1.35 : 1.2);
+        ? (isAlertError || isAlertWarn ? 1.5 : isWriting ? 1.4 : 1.25)
+        : (isAlertError || isAlertWarn ? 1.4 : isWriting ? 1.3 : 1.15);
       ctx.stroke();
 
       // Fine bright specular inner core
       if (isDarkTheme) {
-        ctx.strokeStyle = `rgba(240, 249, 255, ${(0.48 * effAlpha * beamBreath).toFixed(3)})`;
-        ctx.lineWidth = 0.65;
+        ctx.strokeStyle = `rgba(240, 249, 255, ${(0.6 * effAlpha * beamBreath).toFixed(3)})`;
+        ctx.lineWidth = 0.5;
         ctx.stroke();
       }
 
       // Traveling semantic photon beads (direction respects read: node->Bot vs write: Bot->node)
-      if (progress > 0.45 && effAlpha > 0.12) {
+      ctx.setLineDash([]);
+      if (isAnimated && progress > 0.45 && effAlpha > 0.12) {
         const speed = isAlertError || isAlertWarn
-          ? 0.00062
+          ? 0.0011
           : isThinking
-            ? 0.00042
+            ? 0.0009
             : isWriting
-              ? 0.00112
-              : 0.00092;
+              ? 0.0022
+              : 0.0019;
         const beadOffsets = isAlertError || isAlertWarn
           ? [0, -0.28, -0.56]
           : isWriting
@@ -1247,7 +1180,7 @@ export class BeamRenderer {
           const frac = (rawT < 0 ? rawT + 1 : rawT) * progress;
           const beadT = flowsFromNode ? 1 - frac : frac;
           const bead = cubicPoint(p0, p1, p2, p3, beadT);
-          const beadRgb = isWriting && bIdx === 1 ? "255, 138, 92" : colorRgb;
+          const beadRgb = colorRgb;
 
           // Short fading comet tail along bezier path
           const tailStep = flowsFromNode ? 0.016 : -0.016;
@@ -1257,12 +1190,12 @@ export class BeamRenderer {
             const tAlpha = (0.42 - ti * 0.11) * effAlpha;
             ctx.beginPath();
             ctx.fillStyle = `rgba(${beadRgb}, ${Math.max(0, tAlpha).toFixed(3)})`;
-            ctx.arc(tp.x, tp.y, Math.max(0.8, 2.2 - ti * 0.45), 0, Math.PI * 2);
+            ctx.arc(tp.x, tp.y, Math.max(0.5, 1.3 - ti * 0.25), 0, Math.PI * 2);
             ctx.fill();
           }
 
-          const beadR = isDarkTheme ? 2.2 : (bIdx === 1 ? 2.2 : 2.8);
-          const haloR = isDarkTheme ? 5.2 : 6.0;
+          const beadR = isDarkTheme ? 1.8 : (bIdx === 1 ? 1.4 : 1.7);
+          const haloR = isDarkTheme ? 4.5 : 3.6;
           const bHalo = ctx.createRadialGradient(bead.x, bead.y, 0.4, bead.x, bead.y, haloR);
           bHalo.addColorStop(0, `rgba(${beadRgb}, ${((isDarkTheme ? 0.84 : 0.72) * effAlpha).toFixed(3)})`);
           bHalo.addColorStop(1, `rgba(${beadRgb}, 0)`);
@@ -1299,174 +1232,17 @@ export class BeamRenderer {
       const bounceEnd = this.nodeBounceUntil.get(nodeId) || 0;
       const bounceLeft = Math.max(0, bounceEnd - perfNow);
       const bounceScale = bounceLeft > 0 ? 1 + 0.18 * Math.sin((1 - bounceLeft / 220) * Math.PI) : 1;
-      const coreR = isDarkTheme ? (4.0 + breathe * 0.6) * bounceScale : (7.0 + breathe * 1.4) * bounceScale;
+      const coreR = (bodyR(nodeId) + 1) * bounceScale;
       const coreAlpha = primary.dim ? 0.25 : 1.0;
 
       ctx.save();
-      if (isDarkTheme) {
-        // Role-colored soft radial glow around star-grade active beacon (zero shadowBlur)
-        const glowR = 19 * bounceScale;
-        const starGlow = ctx.createRadialGradient(pt.x, pt.y, 1.5, pt.x, pt.y, glowR);
-        starGlow.addColorStop(0, `rgba(${primary.rgb}, ${(coreAlpha * 0.72).toFixed(3)})`);
-        starGlow.addColorStop(0.45, `rgba(${primary.rgb}, ${(coreAlpha * 0.26).toFixed(3)})`);
-        starGlow.addColorStop(1, `rgba(${primary.rgb}, 0)`);
-        ctx.fillStyle = starGlow;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, glowR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Role-colored outer corona
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, coreR + 1.4, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${primary.rgb}, ${(coreAlpha * 0.92).toFixed(3)})`;
-        ctx.fill();
-
-        // Crisp 4px bright-white star core
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, coreR, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${(primary.dim ? 0.28 : 0.98).toFixed(3)})`;
-        ctx.fill();
-      } else {
-        // Light mode preserved cleanly
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, coreR + 2.0, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${(primary.dim ? 0.3 : 0.98).toFixed(3)})`;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, coreR, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${primary.rgb}, ${coreAlpha.toFixed(3)})`;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, coreR * (0.38 + breathe * 0.1), 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${((primary.dim ? 0.18 : 0.82) + breathe * 0.16).toFixed(3)})`;
-        ctx.fill();
-      }
+      void breathe;
+      void coreAlpha;
 
       // Precision concentric rings (or Red-Amber Write-Conflict Shield Ring when concurrentConflict active)
       const nodeSnap = input.getNodeTelemetry ? input.getNodeTelemetry(nodeId) : null;
       if (nodeSnap?.concurrentConflict) {
-        const conflictRgb = "255, 107, 61";
-        const shieldR = Math.max(20, coreR + 11);
-        const outerR = shieldR + 5.5;
-        const tickR = outerR + 3.2;
-        const rot = perfNow * 0.00028;
-
-        const actorTargets: Array<{ pt: ScreenPoint; name: string }> = [];
-        const seenNames = new Set<string>();
-        for (const r of rings) {
-          if (!seenNames.has(r.botName)) {
-            seenNames.add(r.botName);
-            actorTargets.push({ pt: r.anchor, name: r.botName });
-          }
-          if (actorTargets.length >= 2) break;
-        }
-        if (actorTargets.length < 2 && input.codexScreenPt) {
-          actorTargets.push({ pt: input.codexScreenPt, name: "Codex" });
-        }
-        for (let ai = 0; ai < actorTargets.length; ai++) {
-          const ap = actorTargets[ai].pt;
-          const midX = (pt.x + ap.x) * 0.5;
-          const midY = (pt.y + ap.y) * 0.5 + (ai === 0 ? -24 : 24);
-          ctx.beginPath();
-          ctx.moveTo(pt.x, pt.y);
-          ctx.quadraticCurveTo(midX, midY, ap.x, ap.y);
-          ctx.strokeStyle = `rgba(${conflictRgb}, 0.24)`;
-          ctx.lineWidth = 4.2;
-          ctx.stroke();
-          ctx.strokeStyle = `rgba(${conflictRgb}, 0.88)`;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          const st = ((perfNow * 0.00075 + ai * 0.45) % 1);
-          const u = 1 - st;
-          const sx = u * u * pt.x + 2 * u * st * midX + st * st * ap.x;
-          const sy = u * u * pt.y + 2 * u * st * midY + st * st * ap.y;
-          ctx.beginPath();
-          ctx.fillStyle = "#ffffff";
-          ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.beginPath();
-        ctx.fillStyle = isDarkTheme ? "rgba(14, 16, 22, 0.88)" : "rgba(255, 250, 248, 0.94)";
-        ctx.arc(pt.x, pt.y, shieldR - 1, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.strokeStyle = "#ff6b3d";
-        ctx.lineWidth = 1.8;
-        ctx.arc(pt.x, pt.y, shieldR, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.strokeStyle = "rgba(255, 107, 61, 0.55)";
-        ctx.lineWidth = 1.0;
-        ctx.arc(pt.x, pt.y, outerR, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = "rgba(255, 138, 92, 0.62)";
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        for (let t = 0; t < 48; t++) {
-          const ang = rot + (t / 48) * Math.PI * 2;
-          const len = t % 4 === 0 ? 3.8 : 2.6;
-          ctx.moveTo(pt.x + Math.cos(ang) * tickR, pt.y + Math.sin(ang) * tickR);
-          ctx.lineTo(pt.x + Math.cos(ang) * (tickR + len), pt.y + Math.sin(ang) * (tickR + len));
-        }
-        ctx.stroke();
-
-        ctx.save();
-        ctx.translate(pt.x, pt.y);
-        ctx.strokeStyle = "#ff8a5c";
-        ctx.fillStyle = "#ff8a5c";
-        ctx.lineWidth = 1.5;
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        ctx.moveTo(0, -8.5);
-        ctx.lineTo(7.2, -5.2);
-        ctx.lineTo(6.4, 2.2);
-        ctx.quadraticCurveTo(4.2, 6.8, 0, 9.2);
-        ctx.quadraticCurveTo(-4.2, 6.8, -6.4, 2.2);
-        ctx.lineTo(-7.2, -5.2);
-        ctx.closePath();
-        ctx.stroke();
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(0, -3.6);
-        ctx.lineTo(0, 1.8);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 4.4, 1.0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        const drawConflictPill = (label: string, cy: number) => {
-          if (!label) return;
-          ctx.font = "600 11px var(--font-interface, sans-serif)";
-          const tw = ctx.measureText(label).width;
-          const pw = tw + 18;
-          const ph = 20;
-          const px = pt.x - pw * 0.5;
-          const py = cy - ph * 0.5;
-          ctx.fillStyle = isDarkTheme ? "rgba(14, 16, 22, 0.88)" : "rgba(255, 250, 248, 0.94)";
-          ctx.strokeStyle = "rgba(255, 107, 61, 0.45)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(px, py, pw, ph, ph * 0.5);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = isDarkTheme ? "#ff9e78" : "#c2410c";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(label, pt.x, cy + 0.5);
-        };
-        if (input.conflictLabel) {
-          drawConflictPill(input.conflictLabel, pt.y - tickR - 16);
-        }
-        if (actorTargets.length >= 2) {
-          drawConflictPill(`${actorTargets[0].name} + ${actorTargets[1].name}`, pt.y + tickR + 16);
-        }
+        // Drawn by the v25 counter-rotating conflict arcs.
       } else if (rings.length >= 2) {
         const ringPulse = 1 + Math.sin(perfNow * 0.0044) * 0.05;
         const rad1 = (coreR + 5) * ringPulse;
@@ -1499,8 +1275,8 @@ export class BeamRenderer {
         ctx.stroke();
       } else {
         const ringPulse = 1 + Math.sin(perfNow * 0.0044) * 0.035;
-        const ring1R = (isDarkTheme ? 12 : coreR + 5) * ringPulse;
-        const ring2R = (isDarkTheme ? 16 : coreR + 10) * ringPulse;
+        const ring1R = (coreR + 4) * ringPulse;
+        const ring2R = (coreR + 9) * ringPulse;
         ctx.beginPath();
         ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.16 : 0.82).toFixed(3)})`;
         ctx.lineWidth = primary.isAlert ? 1.4 : 1.0;
@@ -1543,6 +1319,7 @@ export class BeamRenderer {
           this.writeZapPulses.push({
             originId: cid,
             rgb: eyeZapRgb,
+            eye: true,
             startedAt: perfNow,
             seed: (Math.floor(perfNow * 1.3) ^ cid.length) & 0xffff,
           });
@@ -1617,12 +1394,7 @@ export class BeamRenderer {
           if (elapsed < 560) {
             const oCore = elapsed < 140 ? 1 - elapsed / 140 : 0;
             const oGlow = Math.pow(1 - elapsed / 560, 2.4);
-            if (oCore > 0.02) {
-              ctx.beginPath();
-              ctx.arc(originPt.x, originPt.y, 4.5, 0, Math.PI * 2);
-              ctx.fillStyle = `rgba(255, 255, 255, ${(0.96 * oCore).toFixed(3)})`;
-              ctx.fill();
-            }
+            void oCore;
             ctx.beginPath();
             ctx.arc(originPt.x, originPt.y, 7.8, 0, Math.PI * 2);
             ctx.strokeStyle = `rgba(${zap.rgb}, ${(0.72 * oGlow).toFixed(3)})`;
@@ -1665,8 +1437,23 @@ export class BeamRenderer {
               ctx.lineTo(endX, endY);
             };
 
-            // Layer 1: 4px electric halo -> 2.0px..1.0px phosphor afterglow (zero shadowBlur)
-            if (haloAlpha > 0.015) {
+            if (zap.eye) {
+              // Section 20: grow from the origin over 0.18s, retract along the same curve in the last 0.22s.
+              let reach = vesselExtendEase(elapsed / VESSEL_EXTEND_MS);
+              let capA = 1;
+              if (elapsed > ZAP_MS - VESSEL_RETRACT_MS) {
+                const ru = (elapsed - (ZAP_MS - VESSEL_RETRACT_MS)) / VESSEL_RETRACT_MS;
+                reach *= vesselRetractRemain(ru);
+                capA = vesselRetractAlpha(ru);
+              }
+              if (reach <= 0.005) continue;
+              drawVessel(ctx, {
+                pts: vesselCurve(originPt, nbPt, "capillary", perfNow, edgeIdx, reach, 10),
+                style: "capillary", dark: isDarkTheme, width: vesselWidth(input.codexEyeR ?? 14),
+                alpha: capA, now: perfNow, seed: edgeIdx, reach,
+                core: isDarkTheme ? "#ff9aa8" : "#ffc0cc",
+              });
+            } else if (haloAlpha > 0.015) {
               buildArcPath();
               ctx.strokeStyle = `rgba(${zap.rgb}, ${haloAlpha.toFixed(3)})`;
               ctx.lineWidth = haloWidth;
@@ -1674,7 +1461,7 @@ export class BeamRenderer {
             }
 
             // Layer 2: 1.8px pure-white high-voltage filament core
-            if (coreAlpha > 0.02) {
+            if (!zap.eye && coreAlpha > 0.02) {
               buildArcPath();
               ctx.strokeStyle = `rgba(255, 255, 255, ${coreAlpha.toFixed(3)})`;
               ctx.lineWidth = 1.8;
@@ -1686,12 +1473,7 @@ export class BeamRenderer {
               const nbElapsed = elapsed - 125;
               const nbCore = nbElapsed < 130 ? Math.min(1, 1 - nbElapsed / 130 + reflash) : 0;
               const nbGlow = Math.pow(Math.max(0, 1 - nbElapsed / (ZAP_MS - 125)), 3);
-              if (nbCore > 0.02) {
-                ctx.beginPath();
-                ctx.arc(nbPt.x, nbPt.y, 3.4, 0, Math.PI * 2);
-                ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * nbCore).toFixed(3)})`;
-                ctx.fill();
-              }
+              void nbCore;
               if (nbGlow > 0.02) {
                 ctx.beginPath();
                 ctx.arc(nbPt.x, nbPt.y, 5.8, 0, Math.PI * 2);
@@ -1707,7 +1489,7 @@ export class BeamRenderer {
       }
     }
 
-    // 8. Prune expired handoff arcs without drawing vertical rail-cutting PCB trunk lines across avatar faces
+    // 8. 45° PCB circuit traces between avatars, on the outer .t1p-anchor-right ports
     for (let i = this.handoffArcs.length - 1; i >= 0; i--) {
       if (perfNow - this.handoffArcs[i].startedAt >= this.handoffArcs[i].durationMs) {
         this.handoffArcs.splice(i, 1);
@@ -1726,31 +1508,31 @@ export class BeamRenderer {
         if (!f || !t) return;
         live.push({ arc, id: String(idx), from: f, to: t });
       });
-      const edgeInputs = live.map((e) => ({
-        id: e.id,
-        fromBotId: e.arc.fromBotId,
-        toBotId: e.arc.toBotId,
-        y1: e.from.y,
-        y2: e.to.y,
-      }));
-      const lanes = assignNestedPcbLanes(edgeInputs);
-      const slots = assignPortSlotOffsets(edgeInputs);
-      let laneCount = 1;
-      for (const l of lanes.values()) laneCount = Math.max(laneCount, l + 1);
       for (const e of live) {
-        const lane = lanes.get(e.id) ?? 0;
+        if (e.arc.routed) continue;
+        const held = live.filter((o) => o.arc.routed);
+        e.arc.laneIdx = allocateInnermostPcbLane(held.map((o) => ({ lane: o.arc.laneIdx, y1: o.from.y, y2: o.to.y })), e.from.y, e.to.y);
+        const portHeld = (id: string) => held.flatMap((o) => [
+          ...(o.arc.fromBotId === id ? [o.arc.fromDy] : []),
+          ...(o.arc.toBotId === id ? [o.arc.toDy] : []),
+        ]);
+        e.arc.fromDy = allocatePortSlot(portHeld(e.arc.fromBotId));
+        e.arc.toDy = allocatePortSlot(portHeld(e.arc.toBotId));
+        e.arc.routed = true;
+      }
+      for (const e of live) {
         const outerPortX = isLeftDockPlan ? Math.min(e.from.x, e.to.x) : Math.max(e.from.x, e.to.x);
         pcbPlan.set(e.arc, {
-          lane,
-          busX: computePcbLaneBusX(outerPortX, lane, laneCount, isLeftDockPlan, width),
-          fromDy: slots.get(e.id + "|from") ?? 0,
-          toDy: slots.get(e.id + "|to") ?? 0,
+          lane: e.arc.laneIdx,
+          busX: computeFixedPcbLaneBusX(outerPortX, e.arc.laneIdx, isLeftDockPlan, width),
+          fromDy: e.arc.fromDy,
+          toDy: e.arc.toDy,
         });
       }
     }
     for (let i = this.handoffArcs.length - 1; i >= 0; i--) {
       const arc = this.handoffArcs[i];
-      const elapsed = perfNow - arc.startedAt;
+      const elapsed = Math.max(0, perfNow - arc.startedAt);
       if (elapsed >= arc.durationMs) {
         this.handoffArcs.splice(i, 1);
         continue;
@@ -1759,12 +1541,14 @@ export class BeamRenderer {
       const pTo = input.getBotHandoffAnchorPoint(arc.toBotId);
       if (!pFrom || !pTo) continue;
 
-      const p = elapsed / arc.durationMs;
       const arcDim =
         repairModeOpen || (spotlightBotId && arc.fromBotId !== spotlightBotId && arc.toBotId !== spotlightBotId)
           ? 0.14
           : 1;
-      const alpha = Math.sin(p * Math.PI) * 0.92 * arcDim;
+      const frame = pcbTransferFrame(elapsed, arc.durationMs, 400, arc.renewed);
+      const dk = input.isDarkTheme;
+      const alpha = frame.alpha * (dk ? 1 : 0.92) * arcDim;
+      const rgb = dk ? liftDarkTraceRgb(arc.rgb) : arc.rgb;
       const isLeftDock = settings.dockSide === "left";
       const planned = pcbPlan.get(arc);
       const geom = computePcbTraceGeometry(
@@ -1777,94 +1561,100 @@ export class BeamRenderer {
       );
       const { pts, segLens, totalLen } = geom;
 
-      const samplePoly = (distAlong: number): { x: number; y: number } => {
-        const clamped = Math.max(0, Math.min(totalLen, distAlong));
-        let acc = 0;
-        for (let sIdx = 0; sIdx < segLens.length; sIdx++) {
-          const l = segLens[sIdx];
-          if (acc + l >= clamped || sIdx === segLens.length - 1) {
-            const frac = l > 0.001 ? (clamped - acc) / l : 0;
-            return {
-              x: pts[sIdx].x + (pts[sIdx + 1].x - pts[sIdx].x) * frac,
-              y: pts[sIdx].y + (pts[sIdx + 1].y - pts[sIdx].y) * frac,
-            };
-          }
-          acc += l;
-        }
-        return pts[pts.length - 1];
-      };
-
       ctx.save();
       ctx.setLineDash([]);
-      ctx.lineCap = "round";
+      ctx.lineCap = "butt";
       ctx.lineJoin = "miter";
 
-      // 1) Soft translucent copper glow rail (zero shadowBlur for 60fps perf)
+      // 1) Dim unpowered rail
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
-      ctx.strokeStyle = `rgba(${arc.rgb}, ${(alpha * 0.22).toFixed(3)})`;
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = `rgba(${rgb}, ${(alpha * (dk ? 0.45 : 0.25)).toFixed(3)})`;
+      ctx.lineWidth = dk ? 1.2 : 1;
       ctx.stroke();
 
-      // 2) Razor-sharp solid PCB circuit trace
-      ctx.strokeStyle = `rgba(${arc.rgb}, ${(alpha * 0.86).toFixed(3)})`;
-      ctx.lineWidth = 1.35;
-      ctx.stroke();
-
-      // 3) High-speed luminous electric signal packet racing along the 45° circuit trace
-      if (totalLen > 4) {
-        const pulseProg = (p * 1.45) % 1;
-        const headD = pulseProg * totalLen;
-        const tailD = Math.max(0, headD - Math.min(18, totalLen * 0.28));
-        const pTail = samplePoly(tailD);
-        const pHead = samplePoly(headD);
-        const steps = 6;
+      // 2) One continuous laser-like surge: bright front, smooth fading tail, the trace behind stays powered
+      const headD = frame.progress * totalLen;
+      const arrivedMs = elapsed - 460;
+      const flash = arrivedMs < 0 ? 0 : arrivedMs < 120 ? arrivedMs / 120 : Math.max(0, 1 - (arrivedMs - 120) / 600);
+      const surgeFade = arrivedMs < 0 ? 1 : Math.max(0, 1 - arrivedMs / 120);
+      const hot = input.isDarkTheme ? "255, 255, 255" : arc.rgb.split(",").map((c) => Math.round(Number(c) * 0.6)).join(", ");
+      if (totalLen > 4 && headD > 0) {
         ctx.beginPath();
-        ctx.moveTo(pTail.x, pTail.y);
-        for (let st = 1; st <= steps; st++) {
-          const pt = samplePoly(tailD + ((headD - tailD) * st) / steps);
-          ctx.lineTo(pt.x, pt.y);
+        ctx.moveTo(pts[0].x, pts[0].y);
+        let acc = 0;
+        for (let k = 0; k < segLens.length; k++) {
+          const l = segLens[k];
+          if (acc + l >= headD) {
+            const f = l > 0.001 ? (headD - acc) / l : 0;
+            ctx.lineTo(pts[k].x + (pts[k + 1].x - pts[k].x) * f, pts[k].y + (pts[k + 1].y - pts[k].y) * f);
+            break;
+          }
+          ctx.lineTo(pts[k + 1].x, pts[k + 1].y);
+          acc += l;
         }
-        const isEmerald = /059669|10b981|047857|34d399/i.test(arc.color);
-        const coreRgb = input.isDarkTheme ? "255, 255, 255" : isEmerald ? "4, 120, 87" : "3, 105, 161";
-        ctx.strokeStyle = `rgba(${coreRgb}, ${(alpha * 0.95).toFixed(3)})`;
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * ((dk ? 0.32 : 0.15) + 0.3 * flash)).toFixed(3)})`;
+        ctx.lineWidth = dk ? 4.5 + 1.5 * flash : 3 + 2.5 * flash;
         ctx.stroke();
+        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * (dk ? 1 : 0.8 + 0.2 * flash)).toFixed(3)})`;
+        ctx.lineWidth = dk ? 2 : 1.5;
+        ctx.stroke();
+        if (dk || flash > 0.02) {
+          ctx.strokeStyle = dk ? `rgba(240, 249, 255, ${(alpha * (0.5 + 0.3 * flash)).toFixed(3)})` : `rgba(${hot}, ${(alpha * 0.7 * flash).toFixed(3)})`;
+          ctx.lineWidth = dk ? 0.8 : 1;
+          ctx.stroke();
+        }
 
-        // Bright leading spark dot (white in dark theme, deep crisp cyan/emerald in light theme)
-        ctx.beginPath();
-        ctx.arc(pHead.x, pHead.y, 2.1, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${coreRgb}, ${alpha.toFixed(3)})`;
-        ctx.fill();
+        if (surgeFade > 0.02) {
+          const tailLen = Math.max(24, totalLen * 0.5);
+          const start = Math.max(0, headD - tailLen);
+          const energy = (d: number) => Math.max(0, 1 - (headD - d) / tailLen) * surgeFade;
+          acc = 0;
+          for (let k = 0; k < segLens.length; k++) {
+            const l = segLens[k];
+            const d0 = Math.max(acc, start);
+            const d1 = Math.min(acc + l, headD);
+            if (d1 - d0 > 0.05) {
+              const ux = (pts[k + 1].x - pts[k].x) / l;
+              const uy = (pts[k + 1].y - pts[k].y) / l;
+              const x0 = pts[k].x + ux * (d0 - acc), y0 = pts[k].y + uy * (d0 - acc);
+              const x1 = pts[k].x + ux * (d1 - acc), y1 = pts[k].y + uy * (d1 - acc);
+              const e0 = energy(d0), e1 = energy(d1);
+              ctx.beginPath();
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x1, y1);
+              const glow = ctx.createLinearGradient(x0, y0, x1, y1);
+              glow.addColorStop(0, `rgba(${rgb}, ${(alpha * (dk ? 0.6 : 0.35) * e0).toFixed(3)})`);
+              glow.addColorStop(1, `rgba(${rgb}, ${(alpha * (dk ? 0.6 : 0.35) * e1).toFixed(3)})`);
+              ctx.strokeStyle = glow;
+              ctx.lineWidth = dk ? 6 : 5;
+              ctx.stroke();
+              const core = ctx.createLinearGradient(x0, y0, x1, y1);
+              core.addColorStop(0, `rgba(${hot}, ${(alpha * e0).toFixed(3)})`);
+              core.addColorStop(1, `rgba(${hot}, ${(alpha * e1).toFixed(3)})`);
+              ctx.strokeStyle = core;
+              ctx.lineWidth = dk ? 2 : 1.5;
+              ctx.stroke();
+            }
+            acc += l;
+          }
+        }
       }
-
-      // 4) Micro corner via dots at the two 45° bus junctions
-      ctx.fillStyle = `rgba(${arc.rgb}, ${(alpha * 0.9).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(pts[2].x, pts[2].y, 1.45, 0, Math.PI * 2);
-      ctx.arc(pts[3].x, pts[3].y, 1.45, 0, Math.PI * 2);
-      ctx.fill();
 
       // 5) Hollow PCB via-ring pads at both Bot ports (outer ring + dark drill hole)
       const holeFill = input.isDarkTheme ? "#0f172a" : "#e2e8f0";
       for (const endPt of [pFrom, pTo]) {
         ctx.beginPath();
         ctx.arc(endPt.x, endPt.y, 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = holeFill;
+        ctx.fillStyle = dk ? `rgba(${rgb}, ${alpha.toFixed(3)})` : holeFill;
         ctx.fill();
-        ctx.strokeStyle = `rgba(${arc.rgb}, ${alpha.toFixed(3)})`;
+        if (endPt === pTo && flash > 0.02) {
+          ctx.fillStyle = `rgba(${hot}, ${(alpha * flash).toFixed(3)})`;
+          ctx.fill();
+        }
+        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
         ctx.lineWidth = 1.45;
-        ctx.stroke();
-      }
-
-      // 6) Crisp arrival flash ring at destination pad near pulse completion
-      if (p > 0.65) {
-        const rf = Math.min(1, (p - 0.65) / 0.35);
-        ctx.beginPath();
-        ctx.arc(pTo.x, pTo.y, 3.5 + rf * 5.5, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${arc.rgb}, ${((1 - rf) * alpha * 0.85).toFixed(3)})`;
-        ctx.lineWidth = 1.2;
         ctx.stroke();
       }
 

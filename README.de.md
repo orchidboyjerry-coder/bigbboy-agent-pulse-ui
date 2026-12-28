@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Echtzeit-Multi-Agenten-Pulsstrahlen, Codex-Cyber-Auge & 6-Dimensionen-Vault-Telemetrie direkt auf dem nativen Obsidian Graph View (<code>v0.14.1</code>)</strong>
+  <strong>Echtzeit-Multi-Agenten-Pulsstrahlen, Codex-Cyber-Auge & 6-Dimensionen-Vault-Telemetrie direkt auf dem nativen Obsidian Graph View (<code>v0.15.0</code>)</strong>
 </p>
 
 <p align="center">
@@ -14,43 +14,46 @@
 
 > [!NOTE]
 > **Offizielle Live-Demo-Videobühne (in Produktion)**
-> Dieser Platz ist für das offizielle `v0.14.1`-Demo-Video reserviert (parallele Multi-Bot-Strahlen, Live-Codex-Cyber-Auge, `Shift+Ziehen`-Auftragsvergabe, Drei-Parteien-Relay-Bögen und 5x-Replay). Nach Fertigstellung wird das Video direkt hier eingebettet – alte statische Screenshots werden nicht mehr verwendet.
+> Dieser Platz ist für das offizielle `v0.15.0`-Demo-Video reserviert (parallele Multi-Bot-Strahlen, Live-Codex-Cyber-Auge, `Shift+Ziehen`-Auftragsvergabe, Drei-Parteien-Relay-Bögen und 5x-Replay). Nach Fertigstellung wird das Video direkt hier eingebettet – alte statische Screenshots werden nicht mehr verwendet.
 
 ---
 
-## v0.14.1 Versionshinweise
+## v0.15.0 Versionshinweise
 
-**BigBBoy Agent Pulse UI v0.14.1** — Wenn Sie es nicht selbst steuern, patrouilliert das Codex-Cyber-Auge den nativen Beziehungsgraphen ruhig für Sie.
+**BigBBoy Agent Pulse UI v0.15.0** — Der native Beziehungsgraph wird zu einer Galaxie um ein zentrales Schwarzes Loch, das Codex-Cyber-Auge patrouilliert, und der Zustand der Knoten ist auf einen Blick sichtbar.
 
 ### Höhepunkte
 
-1. **Selbstständige Augen-Patrouille**: Ohne echte Codex-Aufgabe prüft das Auge jeweils etwa 5 echte Notizknoten, in der Reihenfolge letzte Änderungen, dann Auffälligkeiten und blinde Stellen, dann Wissenscluster, dann Rotation über den ganzen Vault, und zeigt für jeden ein Prüfergebnis.
-2. **Intelligentes Ausweichen vor Knoten**: Das Auge hält in freiem Raum neben den Prüfzielen und bleibt von diesen Knoten fern, damit die Notizen selbst nicht verdeckt werden.
-3. **Nur Auffälligkeiten markieren, gesunde Knoten in Ruhe lassen**: Gesunde Knoten behalten keinen dauerhaften Ring und kein Abzeichen. Nur Warn- und Fehlerknoten bleiben markiert, und die Markierung verschwindet, wenn ein Knoten wieder gesund ist. Sind alle geprüften Knoten gesund, zeigt das Auge kurz „Prüfung bestanden ×5“.
-4. **Nur echte native Verknüpfungen aufleuchten lassen**: Nach einer Prüfung leuchten nur Verknüpfungen auf, die zwischen diesen Knoten in Obsidian wirklich existieren. Gibt es keine echte Verknüpfung, wird nichts gezeichnet. Es wird keine synthetische Linie in der Reihenfolge der Fertigstellung ergänzt.
-5. **Langsames Schweben über den ganzen Graphen**: Die Knoten des nativen Graphen treiben sehr sanft. Beim Überfahren oder Ziehen bleibt genau dieser Knoten ruhig stehen, ohne Zoom, Ziehen oder das gewohnte Physikgefühl zu verändern.
-6. **Sofortige Übernahme durch eine echte Codex-Aufgabe**: Sobald eine echte Codex-Aufgabe eintrifft, gibt die Patrouillensteuerung sofort ab. Die feinen Gefäße der Leerlauf-Patrouille behalten nur ein Zurückziehen und Ausblenden von etwa 180 ms und konkurrieren nicht mit der echten Aufgabe. Untätige Bot-Avatare bleiben still und ziehen von sich aus keine Patrouillenlinien.
+1. **Galaxie-Layout**: Notizknoten bilden nach Wissenscluster Galaxien und kreisen langsam um das Schwarze Loch in der Mitte der Ansicht. Große Knoten bilden den Kern einer Galaxie, und das Layout bleibt außerhalb des Schwarzen Lochs.
+2. **Knotenzustände**: Knoten zeigen Prüfergebnisse wie gesund, Warnung, Fehler und Konflikt mit Zustandsringen und Markierungen. Gesunde Knoten bleiben ruhig; nur Knoten, die Aufmerksamkeit brauchen, behalten eine Markierung.
+3. **Augen-Patrouille und Selbstheilung**: Läuft keine echte Codex-Aufgabe, prüft das Auge die Notizknoten der Reihe nach und meldet ein Ergebnis. Die automatische L1-Reparatur ist standardmäßig aus und repariert erst nach dem Einschalten in den Einstellungen sicher behebbare Probleme.
+4. **Lebende Gefäße**: Lese- und Schreibgefäße zwischen Auge und Knoten wachsen von der Wurzel aus und ziehen sich bei Aufgabenende oder Zustandswechsel auf demselben Weg zurück. Die Gefäße sind dünner als zuvor. Denken, Warten, Fehler und Herbeirufen zeigt nur das Auge selbst über Farbe und Form.
+5. **Avatar-Verbindungen im Leiterbahn-Stil**: Verbindungen zwischen Bot-Avataren nutzen einen Leiterbahn-Stil mit 45-Grad-Knicken; Verbindungen von Avataren zu Knoten sind dünner.
+6. **Lagezentrum**: Ein Klick auf das zentrale Schwarze Loch öffnet das Lagezentrum mit Vault-Prüfung, Reparaturverlauf und Status an einem Ort.
+7. **Folgesperre**: Ist sie aktiv, folgt die Kamera dem Auge sanft, während das Auge weiter patrouilliert und umherzieht und die Galaxie sich weiterbewegt.
+8. **Geschwärzte Exporte**: Kopierte oder gespeicherte Berichte und Diagnosen verbergen automatisch Geheimnisse, Tokens und lokale absolute Pfade.
+9. **Eingebaute Schreibschutz-Sperre**: Eingebaute Projektordner und gesperrte Dateien sind immer schreibgeschützt und lassen sich in den Einstellungen nicht abschalten.
 
 ### Neueste Live-Screenshots
 
 <p align="center">
-  <img src="./assets/v0.14.0-links.png" alt="v0.14.1 Close-up" width="780" /><br/>
-  <sub><b>Nahaufnahme-Hero (Breitbild)</b> · Cyber-Augapfel-Makro, organische Kapillaren & 1:1 echte native Links</sub>
+  <img src="./assets/v0.15.0-hero.png" alt="v0.15.0 Galaxie" width="780" /><br/>
+  <sub><b>Galaxie-Überblick</b> · Zentrales Schwarzes Loch, darum kreisende Knotengalaxien und die Bot-Avatar-Leiste rechts</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
-      <sub><b>① Autonome Patrouille & Ausweichen</b><br/>Parkt im Freiraum ohne Überdeckung · 10 Bots bleiben ruhig</sub>
+      <img src="./assets/v0.15.0-write.png" alt="Lebendige Adern" width="290" /><br/>
+      <sub><b>① Lebendige Adern</b><br/>Beim Schreiben reicht eine dünne Ader vom Auge zum Zielknoten</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
-      <sub><b>② Keine Spur & nur Anomalien markiert</b><br/>Gesunde Knoten ohne Dauerring · Bernsteinring nur bei Fehlern</sub>
+      <img src="./assets/v0.15.0-wait.png" alt="Wartezustand" width="290" /><br/>
+      <sub><b>② Wartezustand</b><br/>Beim Warten färbt sich das Auge selbst bernsteinfarben</sub>
     </td>
     <td align="center" width="33%">
-      <img src="./assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
-      <sub><b>③ Sofortige Codex-Übernahme</b><br/>Echter Task-Puls übernimmt sauber · klare Linientrennung</sub>
+      <img src="./assets/v0.15.0-error.png" alt="Fehlerzustand" width="290" /><br/>
+      <sub><b>③ Fehlerzustand</b><br/>Bei einem Fehler leuchtet das Auge selbst in Warnrot</sub>
     </td>
   </tr>
 </table>
@@ -135,7 +138,7 @@
 # 30-Sekunden-Test: Einen Live-Lese-Puls an den lokalen Event-Server senden
 curl -X POST http://127.0.0.1:18923/event \
   -H "Content-Type: application/json" \
-  -d '{"agentId":"e01","agentName":"E01 Engineering","type":"read","path":"README.md","summary":"Dokumentationsstruktur wird geprüft"}'
+  -d '{"bot_id":"demo","bot_name":"Demo-Bot","state":"reading","input_path":"README.md","summary":"Dokumentationsstruktur wird geprüft"}'
 ```
 
 ---
@@ -160,15 +163,15 @@ curl -X POST http://127.0.0.1:18923/event \
 
 > **Voraussetzungen**: Nur **Obsidian Desktop** (Windows / macOS / Linux), `Obsidian >= 1.7.2`.
 
-### Option 1: Manuelle Installation über GitHub Release (derzeit empfohlen)
+### Option 1: Manuelle Installation über GitHub Release
 
-1. Lade von der [GitHub-Releases-Seite](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) die 3 Dateien `main.js`, `manifest.json` und `styles.css` der neuesten Version (`v0.14.1`) herunter.
+1. Lade von der [GitHub-Releases-Seite](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases) die 3 Dateien `main.js`, `manifest.json` und `styles.css` der neuesten Version (`v0.15.0`) herunter.
 2. Erstelle `<DeinVault>/.obsidian/plugins/bigbboy-agent-pulse-ui/` und kopiere alle drei Dateien hinein.
 3. Öffne Obsidian → **Einstellungen → Community-Plugins**, lade die Liste neu und aktiviere **BigBBoy Agent Pulse UI**.
 
-### Option 2: Offizieller Obsidian Community-Plugin-Store (in Prüfung)
+### Option 2: Offizieller Obsidian Community-Plugin-Store (empfohlen)
 
-Die Einreichung im offiziellen Obsidian Community-Plugin-Verzeichnis befindet sich derzeit in der Prüfung. Nach Freigabe ist die Installation direkt per Suche nach `BigBBoy Agent Pulse UI` möglich; bis dahin nutze bitte Option 1.
+Öffne in den Obsidian-Einstellungen die Übersicht der Community-Erweiterungen und suche nach `BigBBoy Agent Pulse UI`, um sie zu installieren. Updates findest du später ebenfalls in den Einstellungen. Alternativ: [Seite der Community-Erweiterung](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui).
 
 ### Erste Schritte in 3 Schritten
 

@@ -332,7 +332,7 @@ const ZH: I18nStrings = {
   setJsonl: "可选本地 JSONL 事件文件只读监听路径",
   setJsonlDesc: "留空关闭；填写本地 .jsonl 绝对路径后自动追尾读取新事件，不修改原文件。",
   setProtected: "受保护目录前缀（每行一条，仅真实写入触发红圈预警）",
-  setProtectedDesc: "精确路径前缀匹配（如 项目/1e82c2e2-），只读复核绝不误报。",
+  setProtectedDesc: "精确路径前缀匹配（如 projects/locked-folder/），只读复核绝不误报。",
   secQuickConnect: "30 秒一键接入脚本与实时诊断",
   quickConnectDesc: "自动填入当前端口与令牌，一键复制给 Grok Bot / Claude Code / Codex / Python / PowerShell / cURL。",
   btnSelfTest: "发送连通自检",

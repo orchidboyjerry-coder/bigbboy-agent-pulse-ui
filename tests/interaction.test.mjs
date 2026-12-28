@@ -24,8 +24,9 @@ async function runInChrome(chrome) {
   try {
     const harness = fs.readFileSync(path.join(fixtures, "dom-harness.js"), "utf8");
     const built = await esbuild.build({
-      stdin: { contents: harness + "\nwindow.__h = mount(document);", resolveDir: fixtures, loader: "js" },
+      stdin: { contents: harness + "\nwindow.__h = mount(document);", resolveDir: fixtures, loader: "js" } ,
       bundle: true,
+      loader: { ".png": "dataurl" },
       write: false,
       format: "iife",
       platform: "browser",
@@ -160,7 +161,7 @@ test("50. Headless Chrome DOM interactions: rescan, health modes, language and m
 });
 
 test("51. Interaction strings have 8-language parity and graph exclusions target real chrome", async () => {
-  const built = await esbuild.build({ entryPoints: [path.join(root, "src/interactionI18n.ts")], bundle: true, write: false, format: "esm", platform: "node" });
+  const built = await esbuild.build({ entryPoints: [path.join(root, "src/interactionI18n.ts")], bundle: true, loader: { ".png": "dataurl" }, write: false, format: "esm", platform: "node" });
   const mod = await import("data:text/javascript;base64," + Buffer.from(built.outputFiles[0].text).toString("base64"));
   const en = mod.getInteractionDict("en");
   const keys = Object.keys(en).sort();

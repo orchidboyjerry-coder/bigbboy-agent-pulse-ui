@@ -1,3 +1,5 @@
+import { drawVessel, vesselCurve, vesselWidth, trimEnds, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VesselStyle } from "./livingVessel";
+import { redactExportText } from "./v24Guard";
 import { App, Notice, TFile } from "obsidian";
 import type { CodexHistoryEntry, CodexJellyfishInspectSnapshot, ScreenPoint } from "./codexJellyfish";
 import { ActivityRecord, AgentProfile, BotSession, basenameOf, isPathProtected, normalizePathSlash } from "./types";
@@ -109,6 +111,7 @@ export class CrossEnginePulseLayer {
       perfNow: number;
       isDarkTheme: boolean;
       brainPt: ScreenPoint | null;
+      eyeR?: number;
       vesselTips?: VesselTips | null;
       onDropletFlow?: (send: boolean, receive: boolean, activeRgb?: string | null) => void;
       getBotAnchorPoint: (botId: string) => ScreenPoint | null;
@@ -121,6 +124,9 @@ export class CrossEnginePulseLayer {
       coords: Map<string, ScreenPoint>;
       spotlightBotId?: string | null;
       repairModeOpen?: boolean;
+      /** Unified pill collision boxes (node title labels etc.); capsule pills are shifted clear and registered here. */
+      avoidBoxes?: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+      takeBeam?: () => boolean;
     }
   ): boolean {
     const {
@@ -205,7 +211,10 @@ export class CrossEnginePulseLayer {
             ? 0.14
             : 1;
         const fade = (t < 0.08 ? t / 0.08 : t > 0.94 ? (1 - t) / 0.06 : 1) * dimMult;
-        if (fade <= 0.01) continue;
+        // Node-to-node capillaries retract instead of fading, so the end fade must not cut them off.
+        const capillaryPulse = !!opts.eyeR && !!(p.fromNodeId || p.fromWorld) && !(brainPt && from === brainPt);
+        if (capillaryPulse ? dimMult <= 0.01 : fade <= 0.01) continue;
+        if (opts.takeBeam && !opts.takeBeam()) continue;
 
         // Blood-droplet colors strictly follow arterial SEND (red) vs venous SUCK (blue)
         const isSuck = p.behavior === "suck";
@@ -267,6 +276,7 @@ export class CrossEnginePulseLayer {
           srcGrad.addColorStop(1, `rgba(${dropRgb}, 0)`);
           ctx.beginPath();
           ctx.arc(from.x, from.y, srcGlowR, 0, Math.PI * 2);
+          ctx.arc(from.x, from.y, srcGlowR * 0.6, 0, Math.PI * 2, true);
           ctx.fillStyle = srcGrad;
           ctx.fill();
 
@@ -287,6 +297,7 @@ export class CrossEnginePulseLayer {
           dstGrad.addColorStop(1, `rgba(${dropRgb}, 0)`);
           ctx.beginPath();
           ctx.arc(to.x, to.y, dstGlowR, 0, Math.PI * 2);
+          ctx.arc(to.x, to.y, dstGlowR * 0.6, 0, Math.PI * 2, true);
           ctx.fillStyle = dstGrad;
           ctx.fill();
 
@@ -304,7 +315,35 @@ export class CrossEnginePulseLayer {
         //    SEND = easeOut (gentle push -> glide & slow), born tiny (1.4px) -> grows plump (up to 7.8px)
         //    SUCK = easeIn  (float -> accelerate fast into intake), born plump (6.6px) -> stretches along tangent into teardrop & shrinks (2.0px)
         const bubbleCount = 18;
-        for (let bi = 0; bi < bubbleCount; bi++) {
+        const eyeR = opts.eyeR ?? 14;
+        const fromEye = !!brainPt && from === brainPt;
+        const useVessel = !!opts.eyeR && (fromEye || !!(p.fromNodeId || p.fromWorld));
+        // Section 17: from the eye only the heal vessel remains; summon / error pulses draw no vessel.
+        const style: VesselStyle = fromEye ? "heal" : "capillary";
+        const eyeVesselOk = !fromEye || p.kind === "heal";
+        const ends = fromEye ? trimEnds(brainPt!, from === brainPt ? to : from, eyeR * 0.8, 6) : trimEnds(from, to, 5, 5);
+        if (useVessel && ends && eyeVesselOk) {
+          const elapsedP = nowMs - p.createdAt;
+          let reach = Math.max(0.02, Math.min(1, t * 5));
+          let vesselAlpha = fade;
+          if (!fromEye) {
+            // Section 22: node-to-node capillaries extend over 0.18s and retract over the last 0.22s instead of fading.
+            reach = Math.max(0.001, vesselExtendEase(elapsedP / VESSEL_EXTEND_MS));
+            vesselAlpha = dimMult;
+            const rStart = p.durationMs - VESSEL_RETRACT_MS;
+            if (elapsedP > rStart) {
+              const ru = (elapsedP - rStart) / VESSEL_RETRACT_MS;
+              reach *= vesselRetractRemain(ru);
+              vesselAlpha *= vesselRetractAlpha(ru);
+            }
+          }
+          drawVessel(ctx, {
+            pts: vesselCurve(ends[0], ends[1], style, perfNow, p.botId.length, reach, fromEye ? 24 : 14),
+            style, dark: isDarkTheme, width: vesselWidth(eyeR), alpha: vesselAlpha, now: perfNow, seed: p.botId.length, reach,
+            core: fromEye ? undefined : route.core,
+          });
+        }
+        for (let bi = 0; bi < (useVessel ? 0 : bubbleCount); bi++) {
           // Staggered across 0..0.46, each bubble travels 0->1 in 0.52 of total duration so ALL 18 finish cleanly into destination!
           const lag = bi * 0.026;
           const rawU = (t - lag) / 0.52;
@@ -404,7 +443,6 @@ export class CrossEnginePulseLayer {
           ctx.fill();
           ctx.globalAlpha = 1;
           ctx.restore();
-          ctx.restore();
         }
 
         // 4) Arrival feedback at destination:
@@ -433,6 +471,7 @@ export class CrossEnginePulseLayer {
             fg.addColorStop(1, `rgba(${dropRgb}, 0)`);
             ctx.beginPath();
             ctx.arc(to.x, to.y, flashR, 0, Math.PI * 2);
+            ctx.arc(to.x, to.y, flashR * 0.6, 0, Math.PI * 2, true);
             ctx.fillStyle = fg;
             ctx.fill();
           }
@@ -441,11 +480,23 @@ export class CrossEnginePulseLayer {
         // Compact floating pill label near curve midpoint
         if (p.label) {
           const lx = cx;
-          const ly = cy;
+          let ly = cy;
           ctx.font = "600 11px var(--font-interface, system-ui, sans-serif)";
           const tw = ctx.measureText(p.label).width;
           const pw = tw + 14;
           const ph = 20;
+          if (opts.avoidBoxes) {
+            const avoid = opts.avoidBoxes;
+            const hits = (y: number) => avoid.some((b) => !(lx + pw / 2 < b.x1 - 4 || lx - pw / 2 > b.x2 + 4 || y + ph / 2 < b.y1 - 3 || y - ph / 2 > b.y2 + 3));
+            if (hits(ly)) {
+              const step = ph + 6;
+              for (let k = 1; k <= 6 && hits(ly); k++) {
+                if (!hits(cy - k * step)) ly = cy - k * step;
+                else if (!hits(cy + k * step)) ly = cy + k * step;
+              }
+            }
+            avoid.push({ x1: lx - pw / 2, y1: ly - ph / 2, x2: lx + pw / 2, y2: ly + ph / 2 });
+          }
           ctx.globalAlpha = 0.92 * fade;
           ctx.fillStyle = isDarkTheme ? "rgba(12, 18, 30, 0.88)" : "rgba(255, 255, 255, 0.92)";
           ctx.strokeStyle = route.wall;
@@ -848,27 +899,9 @@ export async function saveRoundBattleReportToVault(
       new Notice(rt.reportFailedNotice("protected path"), 4500);
       return null;
     }
-    const created = await app.vault.create(fullPath, markdown);
+    const created = await app.vault.create(fullPath, redactExportText(markdown));
 
-    // Anti-orphan index update: append [[stem]] to reportFolder/索引.md (respecting isPathProtected)
-    const indexPath = folder ? `${folder}/${rt.reportIndexFile}` : rt.reportIndexFile;
-    if (!isPathProtected(indexPath, protectedPaths)) {
-      try {
-        const entryLine = `- [[${stem}]]`;
-        const existingIdx = app.vault.getAbstractFileByPath(indexPath);
-        if (existingIdx instanceof TFile) {
-          const cur = await app.vault.read(existingIdx);
-          if (!cur.includes(entryLine)) {
-            const sepNl = cur.endsWith("\n") ? "" : "\n";
-            await app.vault.modify(existingIdx, `${cur}${sepNl}${entryLine}\n`);
-          }
-        } else {
-          await app.vault.create(indexPath, `---\ntype: agent-pulse-report-index\n---\n\n# Agent Pulse Reports\n\n${entryLine}\n`);
-        }
-      } catch {
-        // Non-fatal index append failure
-      }
-    }
+    // v2.4: automatic index generation removed.
 
     void app.workspace.getLeaf(false).openFile(created);
     new Notice(rt.reportCreatedNotice(fullPath), 4500);

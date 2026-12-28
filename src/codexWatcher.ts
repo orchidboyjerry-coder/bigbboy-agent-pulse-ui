@@ -115,7 +115,7 @@ export function extractVaultNotes(
         if (found.length >= 4) break;
         const trimmed = token.trim();
         if (matchCandidate(trimmed)) continue;
-        // If command prefixes precede a spaced filename (e.g. "rg foo brain/🧠 公司大脑索引.md"),
+        // If command prefixes precede a spaced filename (e.g. "rg foo notes/My Project Index.md"),
         // progressively trim leading space-delimited command words.
         let rest = trimmed;
         while (rest.includes(" ")) {

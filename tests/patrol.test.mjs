@@ -252,12 +252,12 @@ test("activation links: only real Obsidian edges between completed batch nodes, 
   }
   const same = seq.map((id) => ({ nodeId: id, finishedAt: 50.1 }));
   const rv = patrolVisualRevealTimes(same);
-  for (let i = 1; i < rv.length; i++) assert.ok(rv[i] - rv[i - 1] >= 200, "visual stagger");
+  for (let i = 1; i < rv.length; i++) assert.ok(rv[i] - rv[i - 1] >= 140, "visual stagger");
   assert.ok(same.every((o) => o.finishedAt === 50.1), "real timestamps untouched");
   const spreadReveal = patrolVisualRevealTimes(order);
   assert.equal(spreadReveal[0], 100.2);
   assert.ok(spreadReveal[4] >= 260, "never earlier than the real finish");
-  for (let i = 1; i < spreadReveal.length; i++) assert.ok(spreadReveal[i] - spreadReveal[i - 1] >= 200);
+  for (let i = 1; i < spreadReveal.length; i++) assert.ok(spreadReveal[i] - spreadReveal[i - 1] >= 140);
 });
 
 test("no real Obsidian link between the 5 inspected nodes => zero activation links, whatever the completion order", async () => {
@@ -298,17 +298,25 @@ test("no real Obsidian link between the 5 inspected nodes => zero activation lin
   assert.ok(!/kind === "chain"|kind: "chain"/.test(overlay), "overlay never draws chain links");
   const draw = overlay.slice(overlay.indexOf("private drawPatrolCompletionLinks("), overlay.indexOf("private renderRepairOverlayRings("));
   assert.ok(draw.includes("metadataCache.resolvedLinks"), "edges come from resolvedLinks");
-  assert.ok(draw.includes("ctx.lineTo(hx, hy)") && !draw.includes("quadraticCurveTo") && !draw.includes("bezierCurveTo"), "drawn straight along the native line");
+  assert.ok(draw.includes('vesselCurve(a, b, "capillary"'), "drawn as a capillary along the native link");
   assert.ok(!/shadowBlur\s*=\s*[1-9]/.test(draw), "no shadowBlur on activation links");
 });
 
-test("real Codex task preempts idle patrol: yield fade lasts ~180ms then idle vessels are gone", async () => {
-  const { patrolYieldFade, PATROL_YIELD_FADE_MS } = await load();
-  assert.equal(PATROL_YIELD_FADE_MS, 180);
-  assert.equal(patrolYieldFade(0), 1);
-  assert.ok(patrolYieldFade(90) > 0.4 && patrolYieldFade(90) < 0.6);
-  assert.equal(patrolYieldFade(180), 0);
-  assert.equal(patrolYieldFade(1000), 0);
+test("real Codex task preempts idle patrol: idle vessels retract over 0.22s (reverse order) instead of fading", async () => {
+  const V = await (async () => {
+    const res = await esbuild.build({ entryPoints: [path.join(root, "src/livingVessel.ts")], bundle: true, write: false, format: "esm", platform: "node" });
+    return import("data:text/javascript;base64," + Buffer.from(res.outputFiles[0].text, "utf8").toString("base64"));
+  })();
+  assert.equal(V.VESSEL_RETRACT_MS, 220);
+  // Retraction shrinks the reach along the same curve and stays opaque until the last 20%.
+  assert.equal(V.vesselGroupReach(0, 1, 0, 0).reach, 1);
+  const mid = V.vesselGroupReach(0, 1, 0, 110);
+  assert.ok(mid.reach > 0.4 && mid.reach < 0.6 && mid.alpha === 1, "half retracted, still opaque");
+  assert.ok(V.vesselGroupReach(0, 1, 0, 200).alpha < 1, "fades only in the last 20%");
+  assert.equal(V.vesselGroupReach(0, 1, 0, 220).reach, 0);
+  // Reverse order: the last vessel starts retracting later.
+  assert.equal(V.vesselGroupReach(0, 3, 0, 10).reach, 1);
+  assert.ok(V.vesselGroupReach(2, 3, 0, 10).reach < 1);
   const fs = await import("node:fs");
   const src = fs.readFileSync(root + "/src/nativeGraphOverlay.ts", "utf8");
   // Control yields on the same frame: hold, pin and avoidance station are released immediately.
@@ -318,6 +326,10 @@ test("real Codex task preempts idle patrol: yield fade lasts ~180ms then idle ve
   assert.ok(clear.includes("this.codexJellyfish.setIdlePatrolStation(null)"));
   assert.ok(clear.includes("this.patrolInspectGen++"), "in-flight idle inspection results are invalidated");
   assert.ok(src.includes("clearPatrol(realBusy)"));
+  // Interrupted patrol vessels are drawn retracting (yieldMs drives vesselGroupReach), not faded by patrolYieldFade.
+  assert.ok(!src.includes("patrolYieldFade("), "obsolete yield fade no longer drives interrupted patrol vessels");
+  assert.ok(src.includes("vesselGroupReach(i, nV, 0, yieldMs"), "interrupted patrol vessels retract");
+  assert.ok(src.includes("VESSEL_RETRACT_MS + 8 * VESSEL_STAGGER_MS"), "yield snapshot lives until the retraction ends");
 });
 
 test("optimization: unload blocks late layout-ready overlay reattach, and patrol label re-localizes", async () => {
