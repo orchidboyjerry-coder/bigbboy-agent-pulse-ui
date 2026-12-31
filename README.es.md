@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Sigue en el grafo de Obsidian qué notas leen o modifican tus agentes de IA · <code>0.16.0</code></strong>
+  <strong>Sigue en el grafo de Obsidian qué notas leen o modifican tus agentes de IA · <code>0.16.1</code></strong>
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@ Cada nota es una estrella. BigBBoy usa los enlaces visibles para agruparlas alre
 
 **Obsidian de escritorio 1.7.2 o posterior.** Abre los complementos de la comunidad en los ajustes. Busca [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui), instálalo y actívalo. Si ya lo tienes, busca actualizaciones en esa misma sección.
 
-Para instalarlo manualmente, cierra Obsidian y descarga `main.js`, `manifest.json` y `styles.css` desde **Assets** en la [versión 0.16.0](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.0). Coloca los tres archivos directamente en `.obsidian/plugins/bigbboy-agent-pulse-ui/` dentro de tu bóveda. Si actualizas, conserva `data.json`. Vuelve a abrir la bóveda y activa el complemento. El núcleo de Rust ya viene integrado como WebAssembly.
+Para instalarlo manualmente, cierra Obsidian y descarga `main.js`, `manifest.json` y `styles.css` desde **Assets** en la [versión 0.16.1](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1). Coloca los tres archivos directamente en `.obsidian/plugins/bigbboy-agent-pulse-ui/` dentro de tu bóveda. Si actualizas, conserva `data.json`. Vuelve a abrir la bóveda y activa el complemento. El núcleo de Rust ya viene integrado como WebAssembly.
 
-También puedes descargar y descomprimir el [ZIP con los tres archivos del complemento](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-v0.16.0-R16-Plugin.zip).
+También puedes descargar y descomprimir el [ZIP con los tres archivos del complemento](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip).
 
-**Prueba los sistemas del vídeo.** Descarga la [bóveda de demostración](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-Demo-Vault-0.16.0.zip), descomprime el ZIP y abre la carpeta en Obsidian como una bóveda independiente. Contiene 257 notas ficticias en chino, 236 enlaces internos y 14 notas aisladas. Instala y activa el complemento también en esta bóveda. Abre el grafo global y pulsa **Demo**.
+**Prueba los sistemas del vídeo.** Descarga la [bóveda de demostración](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip), descomprime el ZIP y abre la carpeta en Obsidian como una bóveda independiente. Contiene 257 notas ficticias en chino, 236 enlaces internos y 14 notas aisladas. Instala y activa el complemento también en esta bóveda. Abre el grafo global y pulsa **Demo**.
 
 ## Primer recorrido
 

@@ -1,5 +1,5 @@
 import { kernel, words, putText, eraseText } from "./pulseKernel";
-import { App, Modal, Notice, TFile, FuzzySuggestModal, Menu, Plugin, setIcon, type Editor } from "obsidian";
+import { App, Modal, Notice, TFile, FuzzySuggestModal, Menu, Plugin, requireApiVersion, setIcon, type Editor } from "obsidian";
 import { cx, CXKey } from "./codexI18n";
 import { CodexTasks, Task, Approval, actionId, errorKey, isFinal, stageInfo, type Draft, type PreparedInput } from "./codexTasks";
 import { unsavedEdit, isPathProtected } from "./vaultRepairEngine";
@@ -311,7 +311,7 @@ export class CodexUI {
   private read(k: string) {
     const key = this.prefix + k;
     try {
-      if (this.plugin.app.loadLocalStorage) return this.plugin.app.loadLocalStorage(key);
+      if (requireApiVersion("1.8.7") && typeof this.plugin.app.loadLocalStorage === "function") return this.plugin.app.loadLocalStorage(key);
       return JSON.parse(window.localStorage.getItem(key) || "null");
     } catch {
       return null;
@@ -319,7 +319,7 @@ export class CodexUI {
   }
   private write(k: string, value: unknown) {
     const key = this.prefix + k;
-    if (this.plugin.app.saveLocalStorage) this.plugin.app.saveLocalStorage(key, value);
+    if (requireApiVersion("1.8.7") && typeof this.plugin.app.saveLocalStorage === "function") this.plugin.app.saveLocalStorage(key, value);
     else window.localStorage.setItem(key, JSON.stringify(value));
   }
   selectRuntime(path: string) {

@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian 그래프에서 노트 간 연결과 AI 작업을 한눈에 확인하세요 · <code>0.16.0</code> (R16)</strong>
+  <strong>Obsidian 그래프에서 노트 간 연결과 AI 작업을 한눈에 확인하세요 · <code>0.16.1</code> (R16)</strong>
 </p>
 
 <p align="center">
@@ -24,13 +24,13 @@
 2. 플러그인 설정이 중국어로 표시되면 ‘界面语言’에서 ‘한국어’를 선택하세요. 그래프 뷰를 열어 화면 가장자리의 제어 버튼을 펼치고 ‘그래프 전체 보기’를 누르세요. 버튼이 보이지 않으면 왼쪽 리본에 있는 궤도 모양 아이콘으로 그래프를 여세요.
 3. ‘데모’를 누르면 이 기기에서 예시 활동을 계속 재생합니다. 화면에 노트가 충분하면 눈이 한 번에 3~5개를 살핍니다. ‘중지’를 누르면 실시간 보기로 돌아갑니다. 데모는 모델에 작업을 보내거나 이용 한도를 소모하지 않습니다.
 
-**수동 설치**는 [0.16.0 릴리스](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.0)의 Assets에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. Obsidian을 종료하고 보관함 안의 `.obsidian/plugins/bigbboy-agent-pulse-ui/` 폴더에 세 파일을 바로 넣으세요. 업데이트할 때는 기존 `data.json`을 그대로 두세요. Obsidian을 다시 열고 플러그인을 활성화하세요.
+**수동 설치**는 [0.16.1 릴리스](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1)의 Assets에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. Obsidian을 종료하고 보관함 안의 `.obsidian/plugins/bigbboy-agent-pulse-ui/` 폴더에 세 파일을 바로 넣으세요. 업데이트할 때는 기존 `data.json`을 그대로 두세요. Obsidian을 다시 열고 플러그인을 활성화하세요.
 
 ### 예제 보관함으로 체험하기
 
-[예제 보관함](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-Demo-Vault-0.16.0.zip)을 받아 압축을 푼 뒤 `Vault` 폴더를 Obsidian에서 별도 보관함으로 여세요. 이 보관함에도 플러그인을 설치하고 활성화하세요. 중국어 예제 노트 257개에 링크 236개가 있으며 노트 14개는 연결이 없습니다. 그래프 필터를 해제하고 고립된 노트도 표시한 다음 ‘데모’를 누르면 여러 형태의 은하와 혜성을 볼 수 있습니다.
+[예제 보관함](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip)을 받아 압축을 푼 뒤 `Vault` 폴더를 Obsidian에서 별도 보관함으로 여세요. 이 보관함에도 플러그인을 설치하고 활성화하세요. 중국어 예제 노트 257개에 링크 236개가 있으며 노트 14개는 연결이 없습니다. 그래프 필터를 해제하고 고립된 노트도 표시한 다음 ‘데모’를 누르면 여러 형태의 은하와 혜성을 볼 수 있습니다.
 
-수동 설치용 파일 세 개는 [플러그인 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-v0.16.0-R16-Plugin.zip)으로 한 번에 받을 수도 있습니다. 압축을 풀어 위의 플러그인 폴더에 복사하세요.
+수동 설치용 파일 세 개는 [플러그인 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip)으로 한 번에 받을 수도 있습니다. 압축을 풀어 위의 플러그인 폴더에 복사하세요.
 
 ## 그래프 읽기
 

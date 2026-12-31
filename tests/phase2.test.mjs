@@ -223,7 +223,7 @@ test("phase 2: module bundles for the browser (no node builtins)", async () => {
   assert.equal(typeof B.layoutGroups, "function");
 });
 
-test("phase 2: wiring present in dock, overlay, settings; version stays 0.16.0; no purple", () => {
+test("phase 2: wiring present in dock, overlay, settings; version stays 0.16.1; no purple", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const dock = rd("src/dockPanel.ts");
   assert.ok(dock.includes("applyPhase2Layout"));
@@ -238,7 +238,7 @@ test("phase 2: wiring present in dock, overlay, settings; version stays 0.16.0; 
   const st = rd("src/settings.ts");
   for (const k of ["phase2GroupedBar", "phase2WorkflowBeams", "phase2BeamAggregation", "phase2DispatchArcs", "phase2BlockedBadge", "phase2LoadRing"]) assert.ok(st.includes(k), k);
   for (const s of E.ACTOR_SOURCES) assert.ok(st.includes("ACTOR_SOURCES"), s);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.0");
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.1");
   const css = rd("styles.css");
   assert.ok(dock.includes('cls: "t1p-p2-avatar-wrap"'), "avatar wrapper");
   assert.ok(/\.t1p-p2-avatar-wrap \{[^}]*position: relative;/.test(css), "wrapper relative");

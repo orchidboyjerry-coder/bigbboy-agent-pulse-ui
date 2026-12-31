@@ -4,11 +4,13 @@ Users install the normal Obsidian desktop files `main.js`, `manifest.json` and `
 
 ## Rebuild the plugin
 
-Run these commands in the repository root. The Windows reference build uses Rust 1.100.1 (MSVC host), Node 24.19.0, npm 11.17.0, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
+Run these commands in the repository root. The 0.16.1 reference build uses Linux x86_64, Rust 1.100.1, Node 24.24.0, npm 11.21.3, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
 
 ```sh
-rustup target add wasm32-unknown-unknown
+rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+export RUSTUP_TOOLCHAIN=1.100.1
 npm ci --ignore-scripts
+node scripts/build-rust.mjs --verify
 npm run build
 npm run test:rust
 npm test
@@ -20,7 +22,9 @@ The Cargo and npm lockfiles fix the inputs. The build uses the active Rust toolc
 
 ## Integration
 
-The npm prebuild hook runs Cargo in release mode with the lockfile, checks that the module has no imports and derives the TypeScript function arities from the compiled exports. The intermediate `generated/pulse.ts` is regenerated on demand. The watch build follows Rust source changes. Do not distribute `generated`, Cargo targets or npm dependencies.
+For Node-only builds run `npm ci --ignore-scripts` and `npm run build`. The release includes `rust/pulse_core.wasm` compiled from the Rust source in this repository with the Cargo lockfile. Its SHA-256 is `a2ca9d27104a2f4b046b8758c818cb5295e8492cfea683b6c313e226a0ed11b9`. The prebuild hook checks both the module digest and the Rust input digest before embedding it. It checks for zero imports and derives TypeScript signatures from the module exports.
+
+To independently reproduce the module use the commands above. The verification step compiles all Rust sources and compares every byte with the distributed module. When the Rust sources change, the build uses Cargo automatically. Tests and development builds always use Cargo. The intermediate `generated/pulse.ts` is regenerated on demand. The watch build follows Rust source changes. Do not distribute `generated`, Cargo targets or npm dependencies.
 
 Obsidian retains ownership of files, editors, UI objects, credentials, the official App Server channel, local storage, and all asynchronous I/O. Numerical and UTF-16 batches pass through reusable aligned buffers in `src/pulseKernel.ts`. Never hold a borrowed buffer across an await, callbacks into the host, another operation using the same buffer, or memory growth. Reacquire the view after any call that can grow memory. Persist per-leaf motion state in the leaf's own array.
 

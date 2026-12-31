@@ -15,3 +15,12 @@ export class Menu { constructor(){ this.items=[]; } addItem(fn){ const it={ titl
 export class Plugin {} export class PluginSettingTab {} export class Setting {} export class App {} export class WorkspaceLeaf {}
 export function setIcon(el, name){ const s=el.ownerDocument.createElementNS("http://www.w3.org/2000/svg","svg"); s.setAttribute("class","svg-icon"); s.setAttribute("width","16"); s.setAttribute("height","16"); el.replaceChildren(s); }
 export async function requestUrl(){ return {status:200,json:{ok:true}}; }
+
+export function requireApiVersion(version) {
+  const actual = (globalThis.__pulseTestApiVersion || "1.16.0").split(".").map(Number);
+  const expected = version.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (actual[i] !== expected[i]) return actual[i] > expected[i];
+  }
+  return true;
+}

@@ -1,4 +1,4 @@
-import { App, Modal, Notice, TFile } from "obsidian";
+import { App, Modal, Notice, TFile, requireApiVersion } from "obsidian";
 import type BigBBoyAgentPulsePlugin from "./main";
 import { plan } from "./pulseKernel";
 import { fileKey, reviewLeaf } from "./localNotes";
@@ -61,6 +61,28 @@ export function pairDecision(a:ReviewedFile,b:ReviewedFile) {
     key:"bigbboy-agent-pulse-ui:pair:"+hashId(JSON.stringify(pair.map(x=>x.path))),
     value:hashId(JSON.stringify(pair.map(x=>[x.key,hashId(x.body)]))),
   };
+}
+
+// Older desktop hosts share localStorage across vaults. Never use a vault's
+// display name as a namespace, since two vaults can have the same name.
+const sessionMarks=new WeakMap<App,Map<string,string>>();
+function pairMark(app:App,key:string,value?:string|null) {
+  if(requireApiVersion("1.8.7")) {
+    if(value===undefined)return app.loadLocalStorage(key);
+    return app.saveLocalStorage(key,value);
+  }
+  const root=(app.vault.adapter as {getBasePath?:()=>string}).getBasePath?.();
+  if(root) {
+    const localKey=key+":"+hashId(root);
+    if(value===undefined)return window.localStorage.getItem(localKey);
+    if(value===null)return window.localStorage.removeItem(localKey);
+    return window.localStorage.setItem(localKey,value);
+  }
+  // No stable vault identity. Keep the decision only while this app is open.
+  let marks=sessionMarks.get(app);
+  if(!marks)sessionMarks.set(app,marks=new Map());
+  if(value===undefined)return marks.get(key);
+  if(value===null)marks.delete(key);else marks.set(key,value);
 }
 
 const panels=new WeakMap<Host,KnowledgeReview>();
@@ -190,7 +212,7 @@ class KnowledgeReview extends Modal {
     if(!this.valid(r))return;
     if(a.file===b.file || a.file.basename.toLowerCase()!==b.file.basename.toLowerCase())throw Error();
     const decision=pairDecision(a,b);
-    const marked=this.app.loadLocalStorage(decision.key)===decision.value;
+    const marked=pairMark(this.app,decision.key)===decision.value;
     const page=this.detail("names");
     page.createDiv({cls:"t1p-cx-info",text:this.s(marked?"separate":a.body===b.body?"same":"different")});
     for(const [side,entry] of [a,b].entries()){
@@ -219,7 +241,7 @@ class KnowledgeReview extends Modal {
       if(!this.valid(rev))return;
       const live=pairDecision(now[0],now[1]);
       if(live.key!==decision.key||live.value!==decision.value)throw Error();
-      this.app.saveLocalStorage(live.key,marked?null:live.value);
+      pairMark(this.app,live.key,marked?null:live.value);
       await this.pair(rev,group,i,j);
     }),marked?"":"mod-cta");
   }

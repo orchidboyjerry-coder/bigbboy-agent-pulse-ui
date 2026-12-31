@@ -1,9 +1,9 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "minAppVersion": "1.7.2",
-  "description": "Real-time multi-agent pulse beams, live dynamic bot ranking, 6-dimension node telemetry, and real bot avatars overlaid directly on the native Graph View.",
+  "description": "Explore linked notes as galaxies, follow AI activity in Graph view, and send notes to Codex or Grok Bot for analysis.",
   "author": "orchidboy92jerry",
   "authorUrl": "https://github.com/orchidboyjerry-coder",
   "isDesktopOnly": true

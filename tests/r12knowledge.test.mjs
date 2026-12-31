@@ -163,3 +163,34 @@ test("R12 mark or unmark a same-name pair locally, with no body text in storage"
   assert.equal(storage.size,0);
   app.panel.close();
 });
+
+test("R16 legacy pair decisions stay separate for identically named vaults, even without stable paths",async t=>{
+  const store=new Map(), previous=globalThis.window;
+  globalThis.__pulseTestApiVersion="1.7.2";
+  globalThis.window={localStorage:{
+    getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
+  }};
+  t.after(()=>{
+    delete globalThis.__pulseTestApiVersion;
+    if(previous===undefined)delete globalThis.window;else globalThis.window=previous;
+  });
+  const open=async root=>{
+    const f=setup();
+    delete f.app.loadLocalStorage;delete f.app.saveLocalStorage;
+    f.app.vault.getName=()=>"Vault";
+    if(root)f.app.vault.adapter.getBasePath=()=>root;
+    api.openKnowledgeReview(f.host);
+    await f.click("Same-name notes");await f.click("Bill × 2");
+    return f;
+  };
+  const a=await open("/a/Vault"),b=await open("/b/Vault");
+  await a.click("Keep as distinct notes");await b.click("Keep as distinct notes");
+  assert.equal(store.size,2);
+  assert.doesNotMatch(JSON.stringify([...store]),/Bill|East|West|Vault/);
+  await a.click("Remove mark");assert.equal(store.size,1);
+  await b.click("Remove mark");assert.equal(store.size,0);
+  const c=await open(null);
+  await c.click("Keep as distinct notes");
+  await c.click("Remove mark");
+  assert.equal(store.size,0);
+});

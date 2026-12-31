@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,32 @@ export function compileRust() {
   execFileSync("cargo", ["build", "--release", "--locked", "--target", target], { cwd: dir, env, stdio: "inherit", windowsHide: true });
   const file = path.resolve(dir, env.CARGO_TARGET_DIR || "target", target, "release", "pulse_core.wasm");
   const bytes = fs.readFileSync(file);
+  if (process.argv.includes("--verify") && (!matchesInputs() || !bytes.equals(releaseImage()))) {
+    throw Error("Rebuilt Rust kernel differs from the release. See rust/README.md for the reference toolchain.");
+  }
+  writeBindings(bytes);
+}
+
+// npm run build also runs on hosts with only Node. Bundle the exact Rust
+// release module when its entire source tree matches. Edited sources, tests
+// and watch mode always build with Cargo.
+const inputsHash = "2b5da22bde8fb811fa762881f7970a93a3d9ecec5c8b508ae2b4dcdfeb094b14";
+const imageHash = "a2ca9d27104a2f4b046b8758c818cb5295e8492cfea683b6c313e226a0ed11b9";
+function matchesInputs() {
+  const sources = fs.readdirSync(path.join(dir,"src")).filter(n => n.endsWith(".rs")).map(n => "src/" + n);
+  const digest = createHash("sha256");
+  for (const name of ["Cargo.toml", "Cargo.lock", ...sources].sort()) {
+    const body = fs.readFileSync(path.join(dir,name), "utf8").replace(/\r\n/g,"\n");
+    digest.update(name).update("\0").update(body).update("\0");
+  }
+  return digest.digest("hex") === inputsHash;
+}
+function releaseImage() {
+  const bytes = fs.readFileSync(path.join(dir,"pulse_core.wasm"));
+  if (createHash("sha256").update(bytes).digest("hex") !== imageHash) throw Error("Invalid Rust release image");
+  return bytes;
+}
+function writeBindings(bytes) {
   const module = new WebAssembly.Module(bytes);
   if (WebAssembly.Module.imports(module).length) throw Error("The kernel must be self-contained");
   const { exports } = new WebAssembly.Instance(module);
@@ -43,4 +70,7 @@ export const rustWatch = {
   }
 };
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) compileRust();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--release") && matchesInputs()) writeBindings(releaseImage());
+  else compileRust();
+}

@@ -288,3 +288,26 @@ test("R12 failed relink keeps previous credentials, task authority and results. 
   assert.equal(old.status,"detached");
   assert.equal(await a.receipt(a.sends[1].body,{phase:"done",seq:1,result:"two"}),403);
 });
+
+test("R16 old clients do not touch newer storage APIs or transmit an unbound Grok task",async t=>{
+  t.after(()=>{delete globalThis.__pulseTestApiVersion});
+  for(const version of ["1.7.2","1.8.7","1.11.3"]){
+    globalThis.__pulseTestApiVersion=version;
+    let touches=0,changed=0;
+    const app={
+      get secretStorage(){touches++;throw Error("secret storage not available")},
+      loadLocalStorage(){if(version==="1.7.2")touches++},
+      saveLocalStorage(){if(version==="1.7.2")touches++},
+    };
+    const settings={grokProfiles:[{bot:bot.id,key:"old-binding"}]};
+    const b=new GrokBridge({app,settings:()=>settings,changed:()=>changed++,port:()=>18923},()=>touches++);
+    assert.equal(b.read(bot.id),null);
+    await assert.rejects(b.configure(bot.id,cfg),/secret/);
+    await assert.rejects(b.send(bot,notes,instruction,cfg),/binding/);
+    b.forget();b.close();
+    assert.equal(b.persistent,version!=="1.7.2");
+    assert.equal(changed,1);
+    assert.equal(touches,0);
+    assert.deepEqual(settings.grokProfiles,[{bot:bot.id,key:"old-binding"}]);
+  }
+});

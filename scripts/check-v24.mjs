@@ -64,7 +64,7 @@ ok(!purpleHex.test(rd("styles.css").replace(/\/\*[\s\S]*?\*\//g, "")) && !purple
 const man = JSON.parse(rd("manifest.json")), pkg = JSON.parse(rd("package.json"));
 ok(man.author === "orchidboy92jerry" && pkg.author === "orchidboy92jerry", "author orchidboy92jerry (manifest + package)");
 ok(pkg.license === "LicenseRef-All-Rights-Reserved" && /All Rights Reserved/i.test(rd("LICENSE")), "All Rights Reserved intact");
-ok(man.version === "0.16.0" && pkg.version === "0.16.0", "version not bumped (manifest " + man.version + ", package " + pkg.version + ")");
+ok(man.version === "0.16.1" && pkg.version === "0.16.1", "version not bumped (manifest " + man.version + ", package " + pkg.version + ")");
 ok(!/reportIndexFile|索引\.md/.test(rd("src/interactiveBridge.ts")) && !/reportIndexFile/.test(rd("src/nativeGraphOverlay.ts")), "no automatic index-file writes remain");
 ok(/isL3ProtectedPath\(filePath\)/.test(rd("src/types.ts")), "built-in L3 lock wired into isPathProtected");
 ok(!/this\.phase3\.start\(\)/.test(rd("src/nativeGraphOverlay.ts")) && /getPhase3Avatars: \(\) => \[\]/.test(rd("src/nativeGraphOverlay.ts")), "Phase 3 hardware radar not started, no Phase 3 avatars");

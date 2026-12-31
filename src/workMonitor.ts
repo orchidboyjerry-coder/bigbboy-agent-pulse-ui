@@ -1,4 +1,4 @@
-import { Modal, Notice, TFile, setIcon } from "obsidian";
+import { Modal, Notice, TFile, requireApiVersion, setIcon } from "obsidian";
 import type BigBBoyAgentPulsePlugin from "./main";
 import { type AgentProfile, pickPaletteColor, isPathProtected } from "./types";
 import { binding, type Delivery, type GrokNote, routine } from "./grokBridge";
@@ -47,7 +47,7 @@ class Settings extends Modal {
     const root=this.contentEl;
     this.titleEl.setText(w("bind"));
     root.addClass("t1p-watch");
-    if(!p.app.secretStorage?.getSecret||!p.app.secretStorage?.setSecret){
+    if(!(requireApiVersion("1.11.4") && typeof p.app.secretStorage?.getSecret==="function" && typeof p.app.secretStorage?.setSecret==="function")){
       root.createEl("p",{text:"Obsidian ≥ 1.11.4 · SecretStorage · "+w("manual")});return
     }
     root.createEl("p",{text:w("guide")});
