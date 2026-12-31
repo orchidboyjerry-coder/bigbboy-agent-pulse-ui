@@ -12,7 +12,6 @@
   <a href="./README.md"><strong>简体中文</strong></a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
-
 [在 Obsidian 安装](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [下载插件 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-v0.16.0-R16-Plugin.zip) · [下载示例库](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-Demo-Vault-0.16.0.zip) · [更新说明](./release-notes-v0.16.0.md)
 
 打开 Obsidian 的关系图谱，每篇笔记都是一颗星。相互关联的笔记聚成星系，没有链接的笔记像彗星一样穿行。点一下侧边头像，就能聚焦这个助手正在处理的资料。把几篇笔记拖给 Codex，还能从答案跳回原文，核对后把成果保存到库里。
@@ -20,6 +19,19 @@
 ![R16 深色图谱。彩色星系围绕中央黑洞，眼球和侧边 Bot 正在定位本轮工作的笔记](./assets/r16-galaxies.png)
 
 *R16 插件在测试图谱中的渲染画面，使用 257 篇示例笔记、236 条链接和模拟工作事件。星系分布、保护圈和工作目标由当前库的数据、设置及事件决定。*
+
+## Installation
+
+BigBBoy Agent Pulse UI turns the links between your notes into moving galaxies in Obsidian’s Graph view. Follow an agent to see which notes it is reading or writing, then trace its answer back to the source.
+
+1. In Obsidian **desktop 1.7.2 or later**, open **Settings → Community plugins → Browse**.
+2. Search for **BigBBoy Agent Pulse UI**, click **Install**, then **Enable**. To update an existing copy, use **Check for updates**.
+
+## Usage
+
+Open **Graph view** and click **▶ Demo** to try simulated activity without an AI account. For all seven groups, open the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.0/BigBBoy-Demo-Vault-0.16.0.zip) as a separate vault after extracting it, enable the plugin there and include orphans in the graph.
+
+For live work, stop Demo and Shift-drag notes to the Codex eye or a connected Grok Bot. Review the selected content before sending it to the chosen service. A compatible account and setup are required for real tasks. [Read the full English guide](./README.en.md).
 
 ## 第一次打开，怎样看全星系
 
