@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>See which notes your AI agents are working on in Obsidian’s Graph view · <code>0.16.1</code> (R16)</strong>
+  <strong>See which notes your AI agents are working on in Obsidian’s Graph view · <code>0.16.2</code> (R16)</strong>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 Open Graph view and watch your linked notes form galaxies around a central black hole. Select a Bot to follow its work, or send notes to Codex and trace the answer back to its sources. The layout runs locally using Rust and WebAssembly bundled with the plugin. **No AI account, API key or developer tools are needed to explore the graph or run Demo.**
 
-[Install in Obsidian](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [Download plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip) · [Try the sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip)
+[Install in Obsidian](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [Download plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) · [Try the sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)
 
 ![Seven groups of notes with the Codex eye following three targets and two Bots working on other notes](./assets/r16-galaxies.png)
 
@@ -26,9 +26,9 @@ Open Graph view and watch your linked notes form galaxies around a central black
 2. If the controls appear in Chinese, choose **English** under **界面语言** in the plugin settings. Open Graph view, or use the orbit icon on the left ribbon. Expand the floating control and choose **Fit graph to view**.
 3. Select **Demo** to see a continuous stream of simulated activity. With enough visible notes, the eye follows three to five targets at a time. Select **Stop** to return to live activity. Demo itself sends no AI requests and uses no model quota.
 
-**Want to try the different galaxies without touching your notes?** Unzip the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip). In Obsidian, choose **Open folder as vault** and select the extracted `Vault` folder. Install and enable the plugin in that vault too. Open the global graph, clear any search filter and include orphans. The sample contains Chinese event-planning notes in seven groups, plus 14 isolated notes. Try **Demo** and zoom in on a large group.
+**Want to try the different galaxies without touching your notes?** Unzip the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip). In Obsidian, choose **Open folder as vault** and select the extracted `Vault` folder. Install and enable the plugin in that vault too. Open the global graph, clear any search filter and include orphans. The sample contains Chinese event-planning notes in seven groups, plus 14 isolated notes. Try **Demo** and zoom in on a large group.
 
-**Manual installation.** Unzip the [plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip) or download the three files separately from [Release 0.16.1](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1). Quit Obsidian. Place `main.js`, `manifest.json` and `styles.css` directly inside `.obsidian/plugins/bigbboy-agent-pulse-ui/` in the target vault. Keep your existing `data.json` when updating. Reopen Obsidian and enable the plugin.
+**Manual installation.** Unzip the [plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) or download the three files separately from [Release 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2). Quit Obsidian. Place `main.js`, `manifest.json` and `styles.css` directly inside `.obsidian/plugins/bigbboy-agent-pulse-ui/` in the target vault. Keep your existing `data.json` when updating. Reopen Obsidian and enable the plugin.
 
 ## Read the graph
 

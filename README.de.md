@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Beobachte im Obsidian-Graphen, welche Notizen deine KI gerade liest oder bearbeitet · <code>0.16.1</code></strong>
+  <strong>Beobachte im Obsidian-Graphen, welche Notizen deine KI gerade liest oder bearbeitet · <code>0.16.2</code></strong>
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@ Eine Notiz ist ein Stern. Anhand der sichtbaren Links ordnet BigBBoy die Sterne 
 
 **Obsidian für Desktop ab 1.7.2.** Öffne die Community-Erweiterungen in den Einstellungen, suche nach [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) und installiere und aktiviere die Erweiterung. Für ein Update wähle dort die Suche nach Aktualisierungen.
 
-Für die manuelle Installation schließe Obsidian und lade aus den **Assets** der [Version 0.16.1](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1) die Dateien `main.js`, `manifest.json` und `styles.css` herunter. Lege alle drei direkt in `.obsidian/plugins/bigbboy-agent-pulse-ui/` in deinem Vault ab. Behalte beim Update die vorhandene `data.json`. Öffne den Vault erneut und aktiviere die Erweiterung. Der Rust-Kern ist als WebAssembly eingebettet.
+Für die manuelle Installation schließe Obsidian und lade aus den **Assets** der [Version 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2) die Dateien `main.js`, `manifest.json` und `styles.css` herunter. Lege alle drei direkt in `.obsidian/plugins/bigbboy-agent-pulse-ui/` in deinem Vault ab. Behalte beim Update die vorhandene `data.json`. Öffne den Vault erneut und aktiviere die Erweiterung. Der Rust-Kern ist als WebAssembly eingebettet.
 
-Alternativ kannst du das [ZIP mit den drei Plug-in-Dateien](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip) herunterladen und entpacken.
+Alternativ kannst du das [ZIP mit den drei Plug-in-Dateien](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) herunterladen und entpacken.
 
-**Die Sternsysteme aus dem Video ausprobieren.** Lade den [Demo-Vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip) herunter, entpacke ihn und öffne den entpackten Ordner in Obsidian als eigenen Vault. Er enthält 257 fiktive Notizen auf Chinesisch, 236 interne Links und 14 isolierte Notizen. Installiere und aktiviere das Plug-in auch in diesem Vault. Öffne den globalen Graphen und klicke auf **Demo**.
+**Die Sternsysteme aus dem Video ausprobieren.** Lade den [Demo-Vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip) herunter, entpacke ihn und öffne den entpackten Ordner in Obsidian als eigenen Vault. Er enthält 257 fiktive Notizen auf Chinesisch, 236 interne Links und 14 isolierte Notizen. Installiere und aktiviere das Plug-in auch in diesem Vault. Öffne den globalen Graphen und klicke auf **Demo**.
 
 ## Die ersten Schritte
 

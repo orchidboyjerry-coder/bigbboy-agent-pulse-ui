@@ -254,7 +254,7 @@ test("phase 3 i18n: 8 locales, identical keys, no empty values, no Traditional C
   for (const l of langs) for (const k of ["s_github", "s_host", "s_process", "s_channel"]) assert.ok(p2[l][k], l + "." + k);
 });
 
-test("phase 3: wiring, version 0.16.1, zero purple, npm test wiring", () => {
+test("phase 3: wiring, version 0.16.2, zero purple, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   assert.ok(rd("src/nativeGraphOverlay.ts").includes("renderPhase3RadarSection"));
   assert.ok(rd("src/nativeGraphOverlay.ts").includes("getPhase3Avatars"));
@@ -262,7 +262,7 @@ test("phase 3: wiring, version 0.16.1, zero purple, npm test wiring", () => {
   assert.ok(rd("src/dockPanel.ts").includes("t1p-p3-health"));
   const st = rd("src/settings.ts");
   for (const k of ["phase3Enabled", "phase3PortMonitor", "phase3GitTracker", "phase3ResourceRadar", "phase3HotDirWatcher", "phase3GithubAvatar", "phase3HostAvatars", "phase3ProcessAvatars", "phase3ChannelAvatars", "phase3DiskWarnFreePct", "phase3CpuWarnPct", "phase3MemWarnPct"]) assert.ok(st.includes(k), k);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.1");
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.2");
   const css = rd("styles.css");
   const p3 = css.slice(css.indexOf("Phase 3: local engineering radar"));
   assert.ok(p3.length > 100);

@@ -1,24 +1,18 @@
 <p align="center">
-  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI 官方 Logo" width="112" />
+  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI logo" width="112" />
 </p>
 
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>黑曜脉冲 · 在关系图谱里看见 AI 正在读写哪篇笔记</strong> · <code>0.16.1</code> (R16)
+  <strong>Watch your notes form galaxies and follow AI activity in Graph view</strong> · <code>0.16.2</code> (R16)
 </p>
 
 <p align="center">
   <a href="./README.md"><strong>简体中文</strong></a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
 </p>
 
-[在 Obsidian 安装](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [下载插件 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip) · [下载示例库](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip) · [更新说明](./release-notes-v0.16.1.md)
-
-打开 Obsidian 的关系图谱，每篇笔记都是一颗星。相互关联的笔记聚成星系，没有链接的笔记像彗星一样穿行。点一下侧边头像，就能聚焦这个助手正在处理的资料。把几篇笔记拖给 Codex，还能从答案跳回原文，核对后把成果保存到库里。
-
-![R16 深色图谱。彩色星系围绕中央黑洞，眼球和侧边 Bot 正在定位本轮工作的笔记](./assets/r16-galaxies.png)
-
-*R16 插件在测试图谱中的渲染画面，使用 257 篇示例笔记、236 条链接和模拟工作事件。星系分布、保护圈和工作目标由当前库的数据、设置及事件决定。*
+[在 Obsidian 安装](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [下载插件 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) · [下载示例库](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip) · [更新说明](./release-notes-v0.16.2.md)
 
 ## Installation
 
@@ -29,25 +23,33 @@ BigBBoy Agent Pulse UI turns the links between your notes into moving galaxies i
 
 ## Usage
 
-Open **Graph view** and click **▶ Demo** to try simulated activity without an AI account. For all seven groups, open the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip) as a separate vault after extracting it, enable the plugin there and include orphans in the graph.
+Open **Graph view** and click **▶ Demo** to try simulated activity without an AI account. For all seven groups, open the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip) as a separate vault after extracting it, enable the plugin there and include orphans in the graph.
 
-For live work, stop Demo and Shift-drag notes to the Codex eye or a connected Grok Bot. Review the selected content before sending it to the chosen service. A compatible account and setup are required for real tasks. [Read the full English guide](./README.en.md).
+For live work, stop Demo and Shift-drag notes to the Codex eye or a connected Grok Bot. Review the selected content before sending it to the chosen service. A compatible account and setup are required for real tasks. Grok Bot credentials require SecretStorage on Obsidian 1.11.4 or later. [Read the full English guide](./README.en.md).
+
+**黑曜脉冲 · 在关系图谱里看见 AI 正在读写哪篇笔记**
+
+打开 Obsidian 的关系图谱，每篇笔记都是一颗星。相互关联的笔记聚成星系，没有链接的笔记像彗星一样穿行。点一下侧边头像，就能聚焦这个助手正在处理的资料。把几篇笔记拖给 Codex，还能从答案跳回原文，核对后把成果保存到库里。
+
+![R16 深色图谱。彩色星系围绕中央黑洞，眼球和侧边 Bot 正在定位本轮工作的笔记](./assets/r16-galaxies.png)
+
+*R16 插件在测试图谱中的渲染画面，使用 257 篇示例笔记、236 条链接和模拟工作事件。星系分布、保护圈和工作目标由当前库的数据、设置及事件决定。*
 
 ## 第一次打开，怎样看全星系
 
 **只需 Obsidian 桌面版 1.7.2 或更新版本。** 图谱和演示在本地运行，无需 AI 账号、API Key 或开发工具。
 
-1. **选一个库。** 可以直接使用自己的库。想同时看到各种星系，先下载[独立示例库](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip)，解压后用「打开本地仓库」选择 `Vault` 文件夹。它只有虚构读书会的 Markdown 笔记，无需合并进自己的库。
-2. **在这个库里启用插件。** 打开「设置 → 第三方插件 → 浏览」，搜索 **BigBBoy Agent Pulse UI**，安装并启用。已经安装的用户可检查更新，确认版本为 `0.16.1`。
+1. **选一个库。** 可以直接使用自己的库。想同时看到各种星系，先下载[独立示例库](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)，解压后用「打开本地仓库」选择 `Vault` 文件夹。它只有虚构读书会的 Markdown 笔记，无需合并进自己的库。
+2. **在这个库里启用插件。** 打开「设置 → 第三方插件 → 浏览」，搜索 **BigBBoy Agent Pulse UI**，安装并启用。已经安装的用户可检查更新，确认版本为 `0.16.2`。
 3. **打开全局关系图谱。** 清空筛选，显示孤立节点，点控制球中的四角取景框适配全图。示例库的完整关系可形成 **3 个旋臂星系、3 个多层星团、1 个单环和 14 颗孤岛彗星**。放大查看各层轨道和触达微光。
 4. **点击 ▶ 演示。** 可见目标足够时，眼球每组观察 3–5 篇笔记，侧边 Bot 同时展示读写。点头像聚焦，再点工作卡上的准星跟拍。演示持续到手动停止或退出，不会发出模型任务。点 ■ 停止回到实况。
 
 <details>
 <summary>手动安装，或从本地同版本候选换到 R16</summary>
 
-退出 Obsidian，解压[插件 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip)，把 `main.js`、`manifest.json`、`styles.css` 直接放在目标库的 `.obsidian/plugins/bigbboy-agent-pulse-ui/` 内。更新时保留自己的 `data.json`。重新打开库并启用插件。
+退出 Obsidian，解压[插件 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip)，把 `main.js`、`manifest.json`、`styles.css` 直接放在目标库的 `.obsidian/plugins/bigbboy-agent-pulse-ui/` 内。更新时保留自己的 `data.json`。重新打开库并启用插件。
 
-同一版本号的本地候选可能不会收到更新提示。可用[发行页](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1)的 SHA-256 核对文件。GitHub 自动生成的 Source code 是开发源码，安装请选 Plugin.zip。
+同一版本号的本地候选可能不会收到更新提示。可用[发行页](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2)的 SHA-256 核对文件。GitHub 自动生成的 Source code 是开发源码，安装请选 Plugin.zip。
 
 </details>
 

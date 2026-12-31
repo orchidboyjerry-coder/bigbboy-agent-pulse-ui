@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Obsidian のグラフビューで、ノートのつながりと AI の作業を追う · <code>0.16.1</code> (R16)</strong>
+  <strong>Obsidian のグラフビューで、ノートのつながりと AI の作業を追う · <code>0.16.2</code> (R16)</strong>
 </p>
 
 <p align="center">
@@ -24,13 +24,13 @@
 2. プラグインの設定が中国語の場合は「界面语言」で「日本語」を選びます。グラフビューを開き、画面端のコントロールを展開して「グラフ全体を表示」を押します。操作ボタンが見つからない場合は左のリボンにある軌道のアイコンからグラフを開いてください。
 3. 「デモ」を押すと、ローカルのサンプル活動が連続再生されます。表示中のノートが十分にあれば、目が一度に 3～5 件を追います。「停止」を押すと実際の活動表示に戻ります。デモはモデルに依頼を送信せず、利用枠を消費しません。
 
-**手動インストール**は [0.16.1 のリリース](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1) の Assets から `main.js`、`manifest.json`、`styles.css` をダウンロードします。Obsidian を終了し、保管庫の `.obsidian/plugins/bigbboy-agent-pulse-ui/` に 3 ファイルを直接置きます。更新時は既存の `data.json` を残してください。起動後にプラグインを有効にします。
+**手動インストール**は [0.16.2 のリリース](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2) の Assets から `main.js`、`manifest.json`、`styles.css` をダウンロードします。Obsidian を終了し、保管庫の `.obsidian/plugins/bigbboy-agent-pulse-ui/` に 3 ファイルを直接置きます。更新時は既存の `data.json` を残してください。起動後にプラグインを有効にします。
 
 ### サンプル保管庫で試す
 
-[サンプル保管庫をダウンロード](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip)し、展開した `Vault` フォルダーを Obsidian で別の保管庫として開きます。この保管庫でもプラグインをインストールして有効にしてください。中国語のサンプルノート 257 件、リンク 236 本、孤立したノート 14 件を使って、さまざまな軌道と彗星を確認できます。グラフのフィルターを外し、孤立したノートも表示して「デモ」を押します。
+[サンプル保管庫をダウンロード](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)し、展開した `Vault` フォルダーを Obsidian で別の保管庫として開きます。この保管庫でもプラグインをインストールして有効にしてください。中国語のサンプルノート 257 件、リンク 236 本、孤立したノート 14 件を使って、さまざまな軌道と彗星を確認できます。グラフのフィルターを外し、孤立したノートも表示して「デモ」を押します。
 
-手動用の 3 ファイルは [プラグイン ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip) にもまとめてあります。こちらはプラグイン本体です。展開後に上記のプラグイン用フォルダーへコピーします。
+手動用の 3 ファイルは [プラグイン ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) にもまとめてあります。こちらはプラグイン本体です。展開後に上記のプラグイン用フォルダーへコピーします。
 
 ## グラフの見方
 

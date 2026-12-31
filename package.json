@@ -1,6 +1,6 @@
 {
   "name": "bigbboy-agent-pulse-ui",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "description": "Explore linked notes as galaxies, follow AI activity in Graph view, and send notes to Codex or Grok Bot for analysis.",
   "main": "main.js",
   "scripts": {

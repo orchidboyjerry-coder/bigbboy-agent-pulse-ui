@@ -371,7 +371,7 @@ export class Stdio implements Channel {
   }
   async initialize() {
     await this.request("initialize", {
-      clientInfo: { name: "bigbboy_agent_pulse_ui", title: "BigBBoy Agent Pulse UI", version: "0.16.1" },
+      clientInfo: { name: "bigbboy_agent_pulse_ui", title: "BigBBoy Agent Pulse UI", version: "0.16.2" },
       capabilities: {
         experimentalApi: false,
         optOutNotificationMethods: [

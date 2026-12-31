@@ -1,7 +1,7 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "minAppVersion": "1.7.2",
   "description": "Explore linked notes as galaxies, follow AI activity in Graph view, and send notes to Codex or Grok Bot for analysis.",
   "author": "orchidboy92jerry",

@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Repérez dans le graphe d’Obsidian les notes que vos agents d’IA lisent ou modifient · <code>0.16.1</code></strong>
+  <strong>Repérez dans le graphe d’Obsidian les notes que vos agents d’IA lisent ou modifient · <code>0.16.2</code></strong>
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@ Chaque note est une étoile. BigBBoy s’appuie sur les liens visibles pour regr
 
 **Obsidian pour ordinateur, version 1.7.2 ou ultérieure.** Dans les paramètres, ouvrez le catalogue des modules complémentaires communautaires. Recherchez [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui), installez le module et activez-le. S’il est déjà installé, recherchez les mises à jour au même endroit.
 
-Pour une installation manuelle, fermez Obsidian. Dans la section **Assets** de la [version 0.16.1](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1), téléchargez `main.js`, `manifest.json` et `styles.css`. Placez ces trois fichiers directement dans `.obsidian/plugins/bigbboy-agent-pulse-ui/` à la racine du coffre. En cas de mise à jour, conservez `data.json`. Rouvrez le coffre et activez le module. Le moteur Rust est intégré au format WebAssembly.
+Pour une installation manuelle, fermez Obsidian. Dans la section **Assets** de la [version 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2), téléchargez `main.js`, `manifest.json` et `styles.css`. Placez ces trois fichiers directement dans `.obsidian/plugins/bigbboy-agent-pulse-ui/` à la racine du coffre. En cas de mise à jour, conservez `data.json`. Rouvrez le coffre et activez le module. Le moteur Rust est intégré au format WebAssembly.
 
-Vous pouvez également télécharger et décompresser le [ZIP contenant les trois fichiers du module](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip).
+Vous pouvez également télécharger et décompresser le [ZIP contenant les trois fichiers du module](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip).
 
-**Explorez les systèmes de la vidéo.** Téléchargez le [coffre de démonstration](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip), décompressez l’archive et ouvrez le dossier dans Obsidian comme un coffre distinct. Il contient 257 notes fictives en chinois, 236 liens internes et 14 notes isolées. Installez et activez le module dans ce coffre également. Ouvrez le graphe global et cliquez sur **Démo**.
+**Explorez les systèmes de la vidéo.** Téléchargez le [coffre de démonstration](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip), décompressez l’archive et ouvrez le dossier dans Obsidian comme un coffre distinct. Il contient 257 notes fictives en chinois, 236 liens internes et 14 notes isolées. Installez et activez le module dans ce coffre également. Ouvrez le graphe global et cliquez sur **Démo**.
 
 ## Prise en main
 

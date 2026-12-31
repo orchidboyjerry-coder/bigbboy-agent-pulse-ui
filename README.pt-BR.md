@@ -5,7 +5,7 @@
 <h1 align="center">BigBBoy Agent Pulse UI</h1>
 
 <p align="center">
-  <strong>Veja no grafo do Obsidian quais notas seus agentes de IA estão lendo ou alterando · <code>0.16.1</code></strong>
+  <strong>Veja no grafo do Obsidian quais notas seus agentes de IA estão lendo ou alterando · <code>0.16.2</code></strong>
 </p>
 
 <p align="center">
@@ -22,11 +22,11 @@ Cada nota é uma estrela. O BigBBoy usa os links visíveis para agrupar as notas
 
 **Obsidian para computador, versão 1.7.2 ou posterior.** Nas configurações, abra o catálogo de plugins da comunidade. Procure [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui), instale e ative o plugin. Se ele já estiver instalado, verifique se há atualizações na mesma seção.
 
-Para instalar manualmente, feche o Obsidian. Na seção **Assets** da [versão 0.16.1](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.1), baixe `main.js`, `manifest.json` e `styles.css`. Coloque os três arquivos diretamente em `.obsidian/plugins/bigbboy-agent-pulse-ui/` na raiz do cofre. Ao atualizar, mantenha o arquivo `data.json`. Reabra o cofre e ative o plugin. O núcleo em Rust já vem integrado em WebAssembly.
+Para instalar manualmente, feche o Obsidian. Na seção **Assets** da [versão 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2), baixe `main.js`, `manifest.json` e `styles.css`. Coloque os três arquivos diretamente em `.obsidian/plugins/bigbboy-agent-pulse-ui/` na raiz do cofre. Ao atualizar, mantenha o arquivo `data.json`. Reabra o cofre e ative o plugin. O núcleo em Rust já vem integrado em WebAssembly.
 
-Você também pode baixar e extrair o [ZIP com os três arquivos do plugin](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-v0.16.1-R16-Plugin.zip).
+Você também pode baixar e extrair o [ZIP com os três arquivos do plugin](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip).
 
-**Experimente os sistemas do vídeo.** Baixe o [cofre de demonstração](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.1/BigBBoy-Demo-Vault-0.16.1.zip), extraia o ZIP e abra a pasta no Obsidian como um cofre separado. Ele contém 257 notas fictícias em chinês, 236 links internos e 14 notas isoladas. Instale e ative o plugin também nesse cofre. Abra o grafo global e clique em **Demo**.
+**Experimente os sistemas do vídeo.** Baixe o [cofre de demonstração](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip), extraia o ZIP e abra a pasta no Obsidian como um cofre separado. Ele contém 257 notas fictícias em chinês, 236 links internos e 14 notas isoladas. Instale e ative o plugin também nesse cofre. Abra o grafo global e clique em **Demo**.
 
 ## Primeiros passos
 

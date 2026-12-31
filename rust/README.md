@@ -4,7 +4,7 @@ Users install the normal Obsidian desktop files `main.js`, `manifest.json` and `
 
 ## Rebuild the plugin
 
-Run these commands in the repository root. The 0.16.1 reference build uses Linux x86_64, Rust 1.100.1, Node 24.24.0, npm 11.21.3, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
+Run these commands in the repository root. The 0.16.2 reference build uses Linux x86_64, Rust 1.100.1, Node 24.24.0, npm 11.21.3, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
