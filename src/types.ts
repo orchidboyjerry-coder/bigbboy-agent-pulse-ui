@@ -1,10 +1,12 @@
-import { isL3ProtectedPath } from "./v24Guard";
+import { plan } from "./pulseKernel";
+import { isL3ProtectedPath, matchesRules, containsCredential, redactExportText } from "./v24Guard";
 export type BeamDirection = "read" | "write";
 export type DockMode = "full" | "mini" | "collapsed";
 export type DockSide = "right" | "left";
 export type GraphLayoutPreset = "tribal" | "compact";
 
 export type AgentActivityState =
+  | "unknown"
   | "idle"
   | "thinking"
   | "coding"
@@ -53,6 +55,7 @@ export interface NodeHeatEntry {
 export interface ConstellationSettings {
   port: number;
   authToken: string;
+  grokProfiles?: { bot: string; key: string }[];
   jsonlPath: string;
   overlayEnabled: boolean;
   enableLocalGraph: boolean;
@@ -428,126 +431,36 @@ export function normalizeActivityState(
   rawStage?: string,
   rawDirection?: string
 ): AgentActivityState {
-  const s = (rawState || rawStage || "").trim().toLowerCase();
-  if (
-    s === "idle" ||
-    s === "done" ||
-    s === "finished" ||
-    s === "complete" ||
-    s === "completed" ||
-    s === "clear" ||
-    s === "end"
-  ) {
-    return "idle";
-  }
-  if (s === "thinking" || s === "think" || s === "reasoning" || s === "planning") return "thinking";
-  if (s === "coding" || s === "code" || s === "building" || s === "compiling" || s === "running") {
-    return "coding";
-  }
-  if (s === "searching" || s === "search" || s === "query") return "searching";
-  if (s === "reading" || s === "read" || s === "input") return "reading";
-  if (s === "writing" || s === "write" || s === "output" || s === "edit" || s === "editing") {
-    return "writing";
-  }
-  if (s === "testing" || s === "test") return "testing";
-  if (s === "reviewing" || s === "review") return "reviewing";
-  if (s === "waiting" || s === "wait" || s === "approval") return "waiting";
-  if (s === "error" || s === "fail" || s === "failed" || s === "blocked") return "error";
-
-  const d = (rawDirection || "").trim().toLowerCase();
-  if (d === "read") return "reading";
-  if (d === "bidirectional") return "reviewing";
-  if (d === "none") return "thinking";
-  return "writing";
+  return plan<AgentActivityState>("bot-state", [String(rawState || rawStage || "").trim().toLowerCase(),
+  String(rawDirection || "").trim().toLowerCase()]);
 }
 
 export function normalizeEvent(raw: ConstellationEvent): NormalizedEvent {
   const botId = String(raw.bot_id || "").trim();
-  const rawPhase = String(raw.phase || "").trim().toLowerCase();
-  const phase: NormalizedEvent["phase"] =
-    rawPhase === "start" || rawPhase === "progress" || rawPhase === "done" || rawPhase === "error"
-      ? rawPhase
-      : "";
-
-  const rawStateCandidate = raw.state || raw.activity || raw.status || (phase === "done" ? "idle" : phase === "error" ? "error" : "");
-  const state = normalizeActivityState(rawStateCandidate, raw.stage, raw.direction);
-  const rawDir = String(raw.direction || "").trim().toLowerCase();
-
-  const explicitInput = (raw.input_path || raw.source_note || "").trim();
-  const explicitOutput = (raw.output_path || raw.output_note || "").trim();
-
-  const extraTargets: string[] = [];
-  if (raw.target_path) extraTargets.push(raw.target_path);
-  if (Array.isArray(raw.target_paths)) extraTargets.push(...raw.target_paths);
-  if (Array.isArray(raw.target_notes)) extraTargets.push(...raw.target_notes);
-
-  const isError =
-    state === "error" ||
-    phase === "error" ||
-    String(raw.stage || "").toLowerCase() === "error";
-
-  // Strict write determination: ONLY writing state, explicit direction==="write", or explicit output_path
-  const isExplicitWriteDir = rawDir === "write";
-  const isExplicitReadDir = rawDir === "read";
-  const isNoBeamState =
-    (state === "thinking" || state === "coding" || state === "waiting") &&
-    !explicitInput &&
-    !explicitOutput &&
-    extraTargets.length === 0;
-
-  const isWriteAction =
-    state === "writing" || isExplicitWriteDir || Boolean(explicitOutput);
-
-  const readTargets: string[] = [];
-  const writeTargets: string[] = [];
-  const targetQueries: string[] = [];
-
-  const pushUnique = (arr: string[], val: string) => {
-    const clean = val.trim();
-    if (clean && !arr.includes(clean)) arr.push(clean);
+  const rawState = raw.state || raw.activity || raw.status;
+  const paths = [""], ids = new Map([["", 0]]);
+  const id = (s: unknown) => {
+    const key = String(s || "").trim();
+    const known = ids.get(key);
+    if (known !== undefined) return known;
+    ids.set(key, paths.length); paths.push(key);
+    return paths.length - 1;
   };
-
-  if (explicitInput) {
-    pushUnique(readTargets, explicitInput);
-    pushUnique(targetQueries, explicitInput);
-  }
-  if (explicitOutput) {
-    pushUnique(writeTargets, explicitOutput);
-    pushUnique(targetQueries, explicitOutput);
-  }
-
-  for (const t of extraTargets) {
-    const clean = String(t || "").trim();
-    if (!clean) continue;
-    pushUnique(targetQueries, clean);
-    if (state === "writing" || isExplicitWriteDir) {
-      if (clean !== explicitInput) pushUnique(writeTargets, clean);
-    } else if (
-      state === "reading" ||
-      state === "searching" ||
-      state === "reviewing" ||
-      state === "testing" ||
-      isExplicitReadDir
-    ) {
-      pushUnique(readTargets, clean);
-    } else if (isWriteAction && !explicitOutput) {
-      pushUnique(writeTargets, clean);
-    } else {
-      pushUnique(readTargets, clean);
-    }
-  }
-
-  // Zero self-loop: inputPath only from readTargets/explicitInput, outputPath only from writeTargets/explicitOutput
-  const inputPath = explicitInput || (readTargets[0] || "");
-  const outputPath = explicitOutput || (writeTargets[0] || "");
+  const input = id(raw.input_path || raw.source_note);
+  const output = id(raw.output_path || raw.output_note);
+  const extra: number[] = [];
+  if (raw.target_path) extra.push(id(raw.target_path));
+  for (const list of [raw.target_paths, raw.target_notes]) if (Array.isArray(list)) for (const t of list) extra.push(id(t));
+  type Decision = [AgentActivityState, NormalizedEvent["phase"], NormalizedEvent["direction"], boolean, boolean, number[], number[], number[]];
+  const [state, phase, direction, isWriteAction, isError, reads, writes, queries] = plan<Decision>("normalize", [
+    String(raw.phase || "").trim().toLowerCase(), String(rawState || "").trim().toLowerCase(),
+    String(raw.stage || "").trim().toLowerCase(), String(raw.direction || "").trim().toLowerCase(),
+    input, output, extra, String(raw.stage || "").toLowerCase() === "error", !!rawState
+  ]);
+  const readTargets = reads.map(i => paths[i]), writeTargets = writes.map(i => paths[i]), targetQueries = queries.map(i => paths[i]);
+  const inputPath = paths[input] || readTargets[0] || "", outputPath = paths[output] || writeTargets[0] || "";
   const inputLabel = raw.input_label || (inputPath ? basenameOf(inputPath) : "");
   const outputLabel = raw.output_label || (outputPath ? basenameOf(outputPath) : "");
-
-  const direction: BeamDirection | "none" = isNoBeamState
-    ? "none"
-    : isWriteAction
-      ? "write"
-      : "read";
 
   let startedAt: number | undefined;
   if (typeof raw.started_at === "number" && Number.isFinite(raw.started_at)) {
@@ -676,14 +589,16 @@ export function getUnifiedVisualStyle(
 export function isPathProtected(filePath: string, protectedPaths: string[]): boolean {
   // v2.4 built-in L3 hard lock: UUID-named project directories + built-in locked files (cannot be disabled).
   if (filePath && isL3ProtectedPath(filePath)) return true;
-  if (!filePath || !protectedPaths || protectedPaths.length === 0) return false;
-  const norm = normalizePathSlash(filePath).toLowerCase();
-  for (const raw of protectedPaths) {
-    const rule = normalizePathSlash(raw).toLowerCase();
-    if (!rule) continue;
-    if (norm === rule || norm.startsWith(rule + "/") || norm.includes(rule)) {
-      return true;
-    }
-  }
-  return false;
+  return matchesRules(filePath, protectedPaths, false);
+}
+
+export function checkedNotePath(folder:string, title:string, protectedPaths:string[],
+    failure:(code:"badTitle"|"sensitive"|"blocked")=>Error):string {
+  // An incomplete IME edit must not enter serde_json as an unpaired surrogate.
+  if (/\p{Surrogate}/u.test(title) || /\p{Surrogate}/u.test(folder)) throw failure("badTitle");
+  const target = plan<string | null>("destination", [folder, title]);
+  if (!target) throw failure("badTitle");
+  if (containsCredential(target) || redactExportText(target) !== target) throw failure("sensitive");
+  if (isPathProtected(target, protectedPaths)) throw failure("blocked");
+  return target;
 }

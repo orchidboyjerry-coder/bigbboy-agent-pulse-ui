@@ -39,7 +39,7 @@ async function runInChrome(chrome) {
       '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><style>body{margin:0;background:#0b121c;color:#eee;font-family:sans-serif}</style></head>' +
         '<body class="theme-dark"><script>window.__errs=[];addEventListener("error",e=>__errs.push(String(e.message)));addEventListener("unhandledrejection",e=>__errs.push(String(e.reason&&e.reason.stack||e.reason)));<\/script><script src="bundle.js"><\/script></body></html>'
     );
-    proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore" });
+    proc = spawn(chrome, ["--headless=new", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const portFile = path.join(profile, "DevToolsActivePort");
     let port = "";
@@ -67,18 +67,71 @@ async function runInChrome(chrome) {
       await sleep(100);
     }
     await sleep(300);
+    const surface = await evaluate(`(()=>{
+      const {ov,host} = window.__h, layers = [...host.querySelectorAll('canvas')];
+      const own = [ov.gargantuaCanvasEl, ov.canvasEl];
+      const graph = layers.find(c => !own.includes(c)), backend=ov.leaf.view.renderer;
+      const original=backend.px, native=ov.nativeGraphCanvas();
+      const old=graph.getContext,core=ov.gargantuaScreen,paint=ov.gargantuaCtx;
+      let acquisitions=0,samples=0;
+      graph.getContext=function(...args){acquisitions++;return old.apply(this,args)};
+      try {
+        ov.gargantuaScreen={sx:600,sy:400,horizonR:50};
+        ov.gargantuaCtx={getImageData(){samples++;return {data:[5,6,7,255]}}};
+        backend.px={renderer:{background:{alpha:1,color:0x050505}}};
+        const opaque=ov.readGraphBackgroundLuma();
+        backend.px.renderer.background={alpha:1,color:0xffffff};
+        const bright=ov.readGraphBackgroundLuma();
+        const reads=samples;
+        ov.gargantuaScreen={sx:2,sy:2,horizonR:30};
+        const corner=ov.readGraphBackgroundLuma();
+        return [layers.length,layers[0]===own[0],graph===native,acquisitions,opaque<0.45,bright>0.45,reads,corner<0.45,samples];
+      } finally {graph.getContext=old;backend.px=original;ov.gargantuaCtx=paint;ov.gargantuaScreen=core}
+    })()`);
+    assert.deepEqual(surface,[3,true,true,0,true,true,0,true,1],"R08 graph ownership and theme reads");
+    const frameGate = await evaluate(`(()=>{
+      const ov=window.__h.ov, pending=new Map(), render=ov.renderFrame;
+      const req=window.requestAnimationFrame, cancel=window.cancelAnimationFrame;
+      ov.cancelFrame();
+      let id=0, draws=0, peak=0;
+      try {
+        window.requestAnimationFrame=cb=>{pending.set(++id,cb);peak=Math.max(peak,pending.size);return id};
+        window.cancelAnimationFrame=k=>pending.delete(k);
+        ov.renderFrame=()=>{draws++;ov.wakeLoop();ov.wakeLoop();return true};
+        ov.wakeLoop();
+        for(let i=0;i<500;i++){
+          const batch=Array.from(pending.values());pending.clear();
+          if(batch.length!==1)break;
+          batch[0](i*16);
+        }
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event("visibilitychange"));
+        ov.wakeLoop();
+        const hidden=pending.size;
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+        return {draws,peak,hidden,resumed:pending.size};
+      } finally {
+        delete document.hidden;
+        ov.cancelFrame();
+        window.requestAnimationFrame=req;window.cancelAnimationFrame=cancel;
+        ov.renderFrame=render;ov.wakeLoop();
+      }
+    })()`);
+    assert.deepEqual(frameGate,{draws:500,peak:1,hidden:0,resumed:1},"R15 single frame even under reentrant wake");
     const scenario = fs.readFileSync(path.join(fixtures, "interaction-scenario.js"), "utf8");
     const result = await evaluate("(async()=>{" + scenario + "\n})()");
     const errors = await evaluate("window.__errs");
     ws.close();
-    return { result, errors };
+    return { result:{...result,frameGate}, errors };
   } finally {
     if (proc) {
       const exited = new Promise((r) => proc.once("exit", r));
       proc.kill();
       await exited;
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    // Windows can release the temporary profile after the last renderer exits.
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
   }
 }
 
@@ -88,6 +141,9 @@ test("50. Headless Chrome DOM interactions: rescan, health modes, language and m
   const { result: r, errors } = await runInChrome(chrome);
   if (process.env.PULSE_DOM_REPORT) fs.writeFileSync(process.env.PULSE_DOM_REPORT, JSON.stringify(r, null, 2));
   assert.deepEqual(errors, []);
+  assert.ok(r.nativeDispatchRegression, "eye and node positions became available");
+  assert.deepEqual(r.nativeDispatchRegression.requests, [{paths:[r.nativeDispatchRegression.name],drag:true}],
+    "a Shift drop opens one Codex draft, repeated pointer-up and cancelled drags open none");
 
   // Bug 1: rescan feedback
   assert.ok(r.repairOpen);
@@ -157,7 +213,9 @@ test("50. Headless Chrome DOM interactions: rescan, health modes, language and m
   assert.ok(r.escLayered);
   assert.deepEqual(r.closeEsc, { hidden: true, audit: false });
   assert.equal(r.buttons, 0);
+  assert.deepEqual(r.reusedLeaf, [true, 0, 1, true, 1], "view replacement releases the old canvas and mounts exactly once");
   assert.equal(r.portalLeft, 0);
+  assert.deepEqual(r.leftAfterUnload, [], "destroying the dock must not mount the orb and toolbar again");
 });
 
 test("51. Interaction strings have 8-language parity and graph exclusions target real chrome", async () => {

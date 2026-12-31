@@ -1,3 +1,4 @@
+import { kernel, floats } from "./pulseKernel";
 /**
  * Pure headless physics & geometry helpers for the Codex Jellyfish,
  * PCB 45-degree circuit traces, and large-vault adaptive throttling.
@@ -40,13 +41,7 @@ export const PULL_SPLIT_A = PULL_RATIO / (1 + PULL_RATIO);
  * Left and right derivatives at t = 0.42 match to floating-point precision.
  */
 export function evalPullCurve(tRaw: number): number {
-  const t = Math.max(0, Math.min(1, tRaw));
-  if (t < PULL_SPLIT_T) {
-    const u = t / PULL_SPLIT_T;
-    return PULL_SPLIT_A * Math.pow(u, PULL_P1);
-  }
-  const u = (t - PULL_SPLIT_T) / (1 - PULL_SPLIT_T);
-  return PULL_SPLIT_A + (1 - PULL_SPLIT_A) * (1 - Math.pow(1 - u, PULL_P2));
+  return kernel().pull(tRaw);
 }
 
 /**
@@ -61,102 +56,17 @@ export function computeMultiNodeCentroid(
   width: number,
   height: number
 ): { cx: number; cy: number; rawCx: number; rawCy: number; repulsionMag: number } {
-  const safeGs = Math.max(0.08, Math.min(8.0, gs || 1));
-  const renderScale = Math.max(0.18, Math.min(14.0, 2.15 * safeGs));
-  const eyeballR = EYEBALL_RADIUS * renderScale;
-  const singleStandoff = eyeballR + 46 * safeGs;
-  const minNodeClear = eyeballR + 36 * safeGs;
-  const padL = Math.max(48, Math.min(width * 0.25, eyeballR + 14));
-  const padR = Math.max(64, Math.min(width * 0.25, eyeballR + 24));
-  const padT = Math.max(48, Math.min(height * 0.25, eyeballR + 14));
-  const padB = Math.max(48, Math.min(height * 0.25, eyeballR + 14));
-
-  let rawCx = width * 0.5;
-  let rawCy = height * 0.5;
-  if (cluster.length === 1) {
-    const p = cluster[0].pt;
-    rawCx = p.x;
-    // Prefer hovering above target; if too close to top edge, flip below so clamping never pushes onto the node
-    rawCy = p.y - singleStandoff >= padT ? p.y - singleStandoff : p.y + singleStandoff;
-  } else if (cluster.length >= 2) {
-    rawCx = 0;
-    rawCy = 0;
-    for (const item of cluster) {
-      rawCx += item.pt.x;
-      rawCy += item.pt.y;
-    }
-    rawCx /= cluster.length;
-    rawCy /= cluster.length;
-  }
-
-  const activeIds = new Set(cluster.map((c) => c.nodeId));
-  let repX = 0;
-  let repY = 0;
-  const avoidR = eyeballR + 24 * safeGs;
-  for (const [id, pt] of allCoords.entries()) {
-    if (activeIds.has(id)) continue;
-    const dx = rawCx - pt.x;
-    const dy = rawCy - pt.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 0.5 && d < avoidR) {
-      const push = ((avoidR - d) / avoidR) * (24 * safeGs);
-      repX += (dx / d) * push;
-      repY += (dy / d) * push;
-    }
-  }
-
-  const maxRep = cluster.length >= 2 ? 6 * safeGs : 36 * safeGs;
-  const repLen = Math.hypot(repX, repY);
-  if (repLen > maxRep && repLen > 0) {
-    repX = (repX / repLen) * maxRep;
-    repY = (repY / repLen) * maxRep;
-  }
-
-  let cx = Math.max(padL, Math.min(width - padR, rawCx + repX));
-  let cy = Math.max(padT, Math.min(height - padB, rawCy + repY));
-
-  // Hard zero-overlap clearance pass against EVERY harvested target node so:
-  // 1) the user can always click every harvested node cleanly
-  // 2) the connecting blood vessel from eyeball to node is clearly visible
-  if (cluster.length >= 1) {
-    const reqDist = cluster.length === 1 ? singleStandoff : minNodeClear;
-    for (let iter = 0; iter < 6; iter++) {
-      let overlap = false;
-      let pushX = 0;
-      let pushY = 0;
-      for (const item of cluster) {
-        const dx = cx - item.pt.x;
-        const dy = cy - item.pt.y;
-        const d = Math.hypot(dx, dy);
-        if (d < reqDist - 0.5) {
-          overlap = true;
-          const need = reqDist - d;
-          if (d > 0.5) {
-            pushX += (dx / d) * need;
-            pushY += (dy / d) * need;
-          } else {
-            // Directly on top of node: escape toward open canvas space (default upward)
-            pushY += cy > height * 0.45 ? -need : need;
-          }
-        }
-      }
-      if (!overlap) break;
-      const plen = Math.hypot(pushX, pushY);
-      if (plen < 0.1) {
-        // Symmetric cluster deadlock around centroid: slide cleanly outside the cluster toward open canvas space
-        const avgX = cluster.reduce((s, c) => s + c.pt.x, 0) / cluster.length;
-        const avgY = cluster.reduce((s, c) => s + c.pt.y, 0) / cluster.length;
-        const dirY = avgY - reqDist >= padT ? -1 : 1;
-        cx = Math.max(padL, Math.min(width - padR, avgX));
-        cy = Math.max(padT, Math.min(height - padB, avgY + dirY * (reqDist + 16 * safeGs)));
-      } else {
-        cx = Math.max(padL, Math.min(width - padR, cx + pushX));
-        cy = Math.max(padT, Math.min(height - padB, cy + pushY));
-      }
-    }
-  }
-
-  return { cx, cy, rawCx, rawCy, repulsionMag: Math.hypot(repX, repY) };
+  const n = cluster.length;
+  const data = floats(Math.max(5, 2 * (allCoords.size + n)));
+  let k = 0;
+  for (const c of cluster) { data[k++] = c.pt.x; data[k++] = c.pt.y; }
+  const ids = n > 3 ? new Set(cluster.map(c => c.nodeId)) : undefined;
+  allCoords.forEach((pt, id) => {
+    if (ids ? ids.has(id) : id === cluster[0]?.nodeId || id === cluster[1]?.nodeId || id === cluster[2]?.nodeId) return;
+    data[k++] = pt.x; data[k++] = pt.y;
+  });
+  kernel().centroid(n, k / 2, gs, width, height);
+  return { cx: data[0], cy: data[1], rawCx: data[2], rawCy: data[3], repulsionMag: data[4] };
 }
 
 function orient2d(a: Point2D, b: Point2D, c: Point2D): number {
@@ -219,50 +129,13 @@ export function computePcbTraceGeometry(
   width: number,
   routing?: { busX?: number; fromDy?: number; toDy?: number }
 ): PcbTraceGeometry {
-  const safeLane = Math.max(0, laneIdx);
-  const fromY = pFrom.y + (routing?.fromDy ?? 0);
-  const toY = pTo.y + (routing?.toDy ?? 0);
-  const spanY = Math.abs(toY - fromY);
-  const dirY = toY >= fromY ? 1 : -1;
-  const outDir = isLeftDock ? -1 : 1;
-
-  const busOffset = 12 + safeLane * 5;
-  const rawBusX = isLeftDock
-    ? Math.min(pFrom.x, pTo.x) - busOffset
-    : Math.max(pFrom.x, pTo.x) + busOffset;
-  const busX =
-    routing?.busX !== undefined
-      ? Math.max(4, Math.min(width - 4, routing.busX))
-      : Math.max(5, Math.min(width - 5, rawBusX));
-
-  // Signed horizontal clearance in the outward direction (non-negative when bus sits outside port)
-  const clearanceFrom = Math.max(0, (busX - pFrom.x) * outDir);
-  const clearanceTo = Math.max(0, (busX - pTo.x) * outDir);
-  const minClearance = Math.min(clearanceFrom, clearanceTo);
-
-  // Clamp chamfer strictly <= minClearance so horizontal stubs never fold back / invert
-  const chamfer = Math.max(0, Math.min(8, spanY * 0.28, minClearance));
-  const stubFromX = busX - outDir * chamfer;
-  const stubToX = busX - outDir * chamfer;
-
-  const pts: Point2D[] = [
-    { x: pFrom.x, y: fromY },
-    { x: stubFromX, y: fromY },
-    { x: busX, y: fromY + dirY * chamfer },
-    { x: busX, y: toY - dirY * chamfer },
-    { x: stubToX, y: toY },
-    { x: pTo.x, y: toY },
-  ];
-
-  const segLens: number[] = [];
-  let totalLen = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-    segLens.push(l);
-    totalLen += l;
-  }
-
-  return { pts, busX, chamfer, stubFromX, stubToX, laneIdx: safeLane, totalLen, segLens };
+  const v = floats(20);
+  kernel().trace(pFrom.x, pFrom.y + (routing?.fromDy ?? 0), pTo.x, pTo.y + (routing?.toDy ?? 0),
+    laneIdx, +isLeftDock, width, routing?.busX ?? NaN);
+  const pts: Point2D[] = [];
+  for (let i = 0; i < 12; i += 2)pts.push({ x: v[i], y: v[i + 1] });
+  return {    pts, busX: v[4], chamfer: v[18], stubFromX: v[2], stubToX: v[8],
+    laneIdx: v[19], totalLen: v[17], segLens: [v[12], v[13], v[14], v[15], v[16]]  };
 }
 
 /**
@@ -309,8 +182,7 @@ export interface VesselFlowSpec {
  * Smooth cubic ease-in-out for slow, lifelike idle eyeball looking.
  */
 export function easeInOutCubic(tRaw: number): number {
-  const t = Math.max(0, Math.min(1, tRaw));
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  return kernel().ease(tRaw);
 }
 
 /**
@@ -325,34 +197,9 @@ export function computeEyeballGaze(
   maxRatio = EYEBALL_MAX_GAZE_RATIO,
   fullLookDist = Math.max(1, eyeballRadius * 4.2)
 ): EyeballGazeState {
-  const dist = Math.hypot(dx, dy);
-  if (dist < 1e-6 || eyeballRadius <= 0) {
-    return {
-      offsetX: 0,
-      offsetY: 0,
-      angle: 0,
-      normDist: 0,
-      foreshorten: 1,
-      scleraParallaxX: 0,
-      scleraParallaxY: 0,
-    };
-  }
-  const normDist = Math.max(0, Math.min(1, dist / Math.max(1e-6, fullLookDist)));
-  const maxOffset = Math.max(0, eyeballRadius * maxRatio);
-  const mag = normDist * maxOffset;
-  const angle = Math.atan2(dy, dx);
-  const offsetX = Math.cos(angle) * mag;
-  const offsetY = Math.sin(angle) * mag;
-  const foreshorten = 1 - (1 - EYEBALL_MIN_FORESHORTEN) * normDist;
-  return {
-    offsetX,
-    offsetY,
-    angle,
-    normDist,
-    foreshorten,
-    scleraParallaxX: offsetX * EYEBALL_SCLERA_PARALLAX,
-    scleraParallaxY: offsetY * EYEBALL_SCLERA_PARALLAX,
-  };
+  const r = floats(7);
+  kernel().gaze(dx, dy, eyeballRadius, maxRatio, fullLookDist);
+  return { offsetX: r[0], offsetY: r[1], angle: r[2], normDist: r[3], foreshorten: r[4], scleraParallaxX: r[5], scleraParallaxY: r[6] };
 }
 
 /**
@@ -367,17 +214,9 @@ export function evalIdleGazeStep(
   elapsedSec: number,
   durationSec: number
 ): { x: number; y: number; progress: number; done: boolean } {
-  const dur = Math.max(0.05, durationSec);
-  const rawT = Math.max(0, Math.min(1, elapsedSec / dur));
-  const k = easeInOutCubic(rawT);
-  let x = fromX + (toX - fromX) * k;
-  let y = fromY + (toY - fromY) * k;
-  const mag = Math.hypot(x, y);
-  if (mag > 1) {
-    x /= mag;
-    y /= mag;
-  }
-  return { x, y, progress: k, done: rawT >= 1 };
+  const r = floats(3);
+  const done = !!kernel().idle_gaze(fromX, fromY, toX, toY, elapsedSec, durationSec);
+  return { x: r[0], y: r[1], progress: r[2], done };
 }
 
 /**
@@ -430,11 +269,6 @@ export interface VesselSurgeSample {
   surgeIntensity: number; // 0 .. 1 luminous liquid blood core intensity
 }
 
-function circularWaveDist(u: number, center: number): number {
-  let d = Math.abs(u - center);
-  if (d > 0.5) d = 1 - d;
-  return d;
-}
 
 /**
  * Evaluate local peristaltic blood-surge swelling (1.0x -> 1.45x) and liquid core
@@ -447,36 +281,8 @@ export function evalVesselBloodSurge(
   phase: number,
   kind: "artery" | "vein"
 ): VesselSurgeSample {
-  const u = Math.max(0, Math.min(1, uRaw));
-  const cyc = ((phase % 1) + 1) % 1;
-
-  if (kind === "artery") {
-    // Outward systolic primary crest + softer trailing dicrotic ripple (0.18 cycle behind)
-    const head1 = cyc;
-    const head2 = (cyc - 0.18 + 1) % 1;
-    const d1 = circularWaveDist(u, head1);
-    const d2 = circularWaveDist(u, head2);
-    const primary = Math.exp(-(d1 * d1) / (2 * 0.075 * 0.075));
-    const dicrotic = 0.48 * Math.exp(-(d2 * d2) / (2 * 0.095 * 0.095));
-    const surgeIntensity = Math.max(0, Math.min(1, primary + dicrotic * (1 - primary * 0.45)));
-    return {
-      swell: 1 + 0.45 * surgeIntensity,
-      surgeIntensity,
-    };
-  }
-
-  // Vein: smooth continuous inward return wave (1 -> 0)
-  const headIn1 = 1 - cyc;
-  const headIn2 = (headIn1 + 0.5) % 1;
-  const d1 = circularWaveDist(u, headIn1);
-  const d2 = circularWaveDist(u, headIn2);
-  const wave1 = Math.exp(-(d1 * d1) / (2 * 0.135 * 0.135));
-  const wave2 = 0.52 * Math.exp(-(d2 * d2) / (2 * 0.16 * 0.16));
-  const surgeIntensity = Math.max(0, Math.min(1, wave1 + wave2 * (1 - wave1 * 0.5)));
-  return {
-    swell: 1 + 0.42 * surgeIntensity,
-    surgeIntensity,
-  };
+  const surgeIntensity = kernel().blood(uRaw, phase, +(kind === "vein"));
+  return { swell: 1 + (kind === "vein" ? 0.42 : 0.45) * surgeIntensity, surgeIntensity };
 }
 
 /**
@@ -688,14 +494,7 @@ export function computePcbLaneBusX(
   isLeftDock: boolean,
   width: number
 ): number {
-  const edgePad = 4;
-  const n = Math.max(1, laneCount);
-  const lane = Math.max(0, Math.min(n - 1, laneIdx));
-  const limit = isLeftDock ? edgePad : width - edgePad;
-  const avail = Math.max(0, (limit - portOuterX) * (isLeftDock ? -1 : 1));
-  const gap = avail / (n + 1);
-  const x = portOuterX + (isLeftDock ? -1 : 1) * gap * (lane + 1);
-  return Math.max(edgePad, Math.min(width - edgePad, x));
+  return kernel().bus(portOuterX, laneIdx, laneCount, +isLeftDock, width, 0);
 }
 
 
@@ -707,57 +506,35 @@ export function allocateInnermostPcbLane(
   padding = 6,
   maxLanes = PCB_MAX_LANES
 ): number {
-  const lo = Math.min(y1, y2) - padding;
-  const hi = Math.max(y1, y2) + padding;
-  const used = new Set(held.filter((h) => !(hi < Math.min(h.y1, h.y2) - padding || lo > Math.max(h.y1, h.y2) + padding)).map((h) => h.lane));
-  for (let l = 0; l < maxLanes; l++) if (!used.has(l)) return l;
-  return maxLanes - 1;
+  const v = floats(3 * held.length);
+  let i = 0;
+  for (const h of held) { v[i++] = h.lane; v[i++] = h.y1; v[i++] = h.y2; }
+  return kernel().inner_lane(held.length, y1, y2, padding, maxLanes);
 }
 
 /** Fixed lane positions: lane 0 hugs the avatar, later lanes step outward, independent of how many are live. */
 export function computeFixedPcbLaneBusX(portOuterX: number, laneIdx: number, isLeftDock: boolean, width: number): number {
-  const edgePad = 4;
-  const dir = isLeftDock ? -1 : 1;
-  const limit = isLeftDock ? edgePad : width - edgePad;
-  const avail = Math.max(0, (limit - portOuterX) * dir);
-  const first = Math.min(9, avail * 0.3);
-  const gap = Math.max(0, Math.min(7, (avail - first) / (PCB_MAX_LANES - 1)));
-  const lane = Math.max(0, Math.min(PCB_MAX_LANES - 1, laneIdx));
-  return Math.max(edgePad, Math.min(width - edgePad, portOuterX + dir * (first + gap * lane)));
+  return kernel().bus(portOuterX, laneIdx, PCB_MAX_LANES, +isLeftDock, width, 1);
 }
 
 /** First free port slot: 0, then alternating above and below. */
 export function allocatePortSlot(held: number[], step = PCB_PORT_SLOT_STEP): number {
-  for (let i = 0; i < 16; i++) {
-    const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
-    const v = k * step || 0;
-    if (!held.includes(v)) return v;
-  }
-  return 0;
+  floats(held.length).set(held);
+  return kernel().port(held.length, step);
 }
 
 /** Lift a trace colour for dark backgrounds: keep hue, lightness >= 64%, saturation >= 85% unless grey. */
 export function liftDarkTraceRgb(rgb: string): string {
-  const [r, g, b] = rgb.split(",").map((v) => Number(v) / 255);
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  let l = (mx + mn) / 2;
-  let s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  const h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  l = Math.max(l, 0.64);
-  if (s >= 0.3) s = Math.max(s, 0.85);
-  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h % 2) - 1)), m = l - c / 2;
-  const seg = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h) % 6];
-  return seg.map((v) => Math.round((v + m) * 255)).join(", ");
+  const [r, g, b] = rgb.split(",");
+  const value = kernel().lift(+r, +g, +b);
+  return [value >>> 16, (value >> 8) & 255, value & 255].join(", ");
 }
 
 /** Transfer packet reaches the destination early and the trace holds until it has arrived. */
 export function pcbTransferFrame(elapsed: number, durationMs: number, travelMs = 400, renewed = false): { alpha: number; progress: number; arrival: number } {
-  const fadeIn = renewed ? 1 : Math.min(1, elapsed / 90);
-  const fadeOut = Math.min(1, Math.max(0, (durationMs - elapsed) / 420));
-  const t = Math.max(0, Math.min(1, (elapsed - 60) / travelMs));
-  const progress = t * (1.35 - 0.35 * t);
-  const arrival = elapsed - 60 - travelMs;
-  return { alpha: Math.min(fadeIn, fadeOut), progress: t >= 1 ? 1 : progress, arrival: arrival < 0 ? -1 : Math.min(1, arrival / 450) };
+  const v = floats(3);
+  kernel().transfer(elapsed, durationMs, travelMs, +renewed);
+  return { alpha: v[0], progress: v[1], arrival: v[2] };
 }
 
 // ---- Pupil dilation driven by workload ----
@@ -775,11 +552,7 @@ export const PUPIL_CONSTRICT_TAU_S = 0.65;
  * (~4.7x radius / ~22x area dynamic range so workload changes are unmistakable at a glance).
  */
 export function computePupilRatioForWorkload(workload: number): number {
-  const w = Math.max(0, Math.min(1, Number.isFinite(workload) ? workload : 0));
-  const tiers = [PUPIL_RATIO_IDLE, PUPIL_RATIO_LIGHT, PUPIL_RATIO_MEDIUM, PUPIL_RATIO_HEAVY];
-  const seg = Math.min(2, Math.floor(w * 3));
-  const t = w * 3 - seg;
-  return tiers[seg] + (tiers[seg + 1] - tiers[seg]) * t;
+  return kernel().pupil(workload);
 }
 
 /**
@@ -791,18 +564,12 @@ export function computeEyeballWorkload(
   dropletFlow: boolean,
   working: boolean
 ): number {
-  if (!working && activeTargets <= 0 && !dropletFlow) return 0;
-  const byCount = activeTargets <= 0 ? 0.08 : activeTargets === 1 ? 0.24 : activeTargets === 2 ? 0.48 : activeTargets === 3 ? 0.68 : 0.82;
-  const ctx = Math.max(0, Math.min(1, contextLoad)) * 0.32;
-  const drops = dropletFlow ? 0.12 : 0;
-  return Math.max(0.06, Math.min(1, byCount * 0.68 + ctx + drops));
+  return kernel().workload(activeTargets, contextLoad, +dropletFlow, +working);
 }
 
 /** Asymmetric pupil reflex damping: dilates fast (tau 0.35s), constricts slowly (tau 0.9s). */
 export function stepPupilRatio(current: number, target: number, dt: number): number {
-  const tau = target > current ? PUPIL_DILATE_TAU_S : PUPIL_CONSTRICT_TAU_S;
-  const k = 1 - Math.exp(-Math.max(0, dt) / tau);
-  return current + (target - current) * k;
+  return kernel().pupil_step(current, target, dt);
 }
 
 
@@ -830,72 +597,25 @@ export function stepElasticCameraFollow(
   dt: number,
   opts?: { deadzonePx?: number; stiffness?: number; damping?: number; maxSpeed?: number }
 ): ElasticCameraStep {
-  const safeDt = Math.max(0.001, Math.min(0.05, Number.isFinite(dt) ? dt : 0.016));
-  const deadzone = opts?.deadzonePx ?? 22;
-  const stiffness = opts?.stiffness ?? 6.8;
-  const damping = opts?.damping ?? 4.8;
-  const maxSpeed = opts?.maxSpeed ?? 960;
-
-  const dist = Math.hypot(errX, errY);
-  let pullX = 0;
-  let pullY = 0;
-  if (dist > deadzone) {
-    const excess = dist - deadzone;
-    // Soft quadratic ramp over the first 28px past deadzone for a natural elastic tether
-    const soft = excess < 28 ? (excess * excess) / 28 : excess;
-    pullX = (errX / dist) * soft;
-    pullY = (errY / dist) * soft;
-  }
-
-  let nextVx = vx + (pullX * stiffness - vx * damping) * safeDt;
-  let nextVy = vy + (pullY * stiffness - vy * damping) * safeDt;
-
-  const spd = Math.hypot(nextVx, nextVy);
-  if (spd > maxSpeed) {
-    const k = maxSpeed / spd;
-    nextVx *= k;
-    nextVy *= k;
-  }
-
-  let dx = nextVx * safeDt;
-  let dy = nextVy * safeDt;
-
-  // Never overshoot the remaining error in a single frame
-  const stepDist = Math.hypot(dx, dy);
-  if (dist > 0.001 && stepDist > dist) {
-    const clamp = dist / stepDist;
-    dx *= clamp;
-    dy *= clamp;
-  }
-
-  const moving = Math.hypot(dx, dy) > 0.08 || Math.hypot(nextVx, nextVy) > 0.6 || dist > deadzone + 1;
-  if (!moving) {
-    return { dx: 0, dy: 0, vx: 0, vy: 0, moving: false };
-  }
-  return { dx, dy, vx: nextVx, vy: nextVy, moving: true };
+  const v = floats(4);
+  const moving = !!kernel().camera(errX, errY, vx, vy, dt, opts?.deadzonePx ?? 22, opts?.stiffness ?? 6.8, opts?.damping ?? 4.8, opts?.maxSpeed ?? 960);
+  return { dx: v[0], dy: v[1], vx: v[2], vy: v[3], moving };
 }
 
 // ==== ORGANIC EYEBALL BIOMECHANICS (gaze-leads-body, curved spring locomotion, saccades, circuit power-supply, curiosity) ====
 
 export function clampDt(dt: number): number {
-  if (!Number.isFinite(dt) || dt <= 0) return 0.016;
-  return Math.max(0.001, Math.min(0.05, dt));
+  return kernel().frame_dt(dt);
 }
 
 /** Multi-harmonic non-repeating buoyancy drift, each axis roughly in [-1.75, 1.75]. */
 export function evalBuoyancyDrift(tSec: number, seed = 0): { x: number; y: number } {
-  const t = Number.isFinite(tSec) ? tSec : 0;
-  const x = Math.sin(t * 0.73 + seed) + 0.5 * Math.sin(t * 1.31 + seed * 1.7) + 0.25 * Math.cos(t * 0.41 + seed * 0.3);
-  const y = Math.sin(t * 0.67 + 1.3 + seed * 0.8) + 0.5 * Math.sin(t * 1.19 + 0.4 + seed) + 0.25 * Math.cos(t * 0.43 + 2.1 + seed * 0.5);
-  return { x, y };
+  const v = floats(2); kernel().drift(tSec, seed); return { x: v[0], y: v[1] };
 }
 
 /** Double-peak cardiac rhythm (systolic + dicrotic) in [0, 1], replacing a flat single sine. */
 export function evalHeartbeatDoublePeak(phase: number): number {
-  const c = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
-  const sys = Math.exp(-((c - 0.16) * (c - 0.16)) / (2 * 0.07 * 0.07));
-  const dic = 0.42 * Math.exp(-((c - 0.40) * (c - 0.40)) / (2 * 0.09 * 0.09));
-  return Math.max(0, Math.min(1, sys + dic));
+  return kernel().heartbeat(phase);
 }
 
 export interface OrganicBodyState {
@@ -931,180 +651,31 @@ export interface OrganicBodyParams {
  * Never resets velocity on target change; mid-flight retargets curve smoothly.
  */
 export function stepOrganicBody(b: OrganicBodyState, p: OrganicBodyParams): void {
-  const dt = clampDt(p.dt);
-  const s = Math.max(0.05, p.s || 1);
-  const omega = p.omega ?? 5.2;
-  const zeta = p.zeta ?? 0.86;
-  const maxSpeed = (p.maxSpeed ?? 560) * s;
-  const arcGain = p.arcGain ?? 0.55;
-  const thrust = p.thrust ?? 1;
-
-  const ex = p.targetX - b.x;
-  const ey = p.targetY - b.y;
-  const dist = Math.hypot(ex, ey);
-
-  let ax = omega * omega * ex * thrust - 2 * zeta * omega * b.vx;
-  let ay = omega * omega * ey * thrust - 2 * zeta * omega * b.vy;
-
-  // Lateral arc curvature: push perpendicular to the start->target line, fading near arrival.
-  const tripLen = Math.hypot(p.targetX - b.tripStartX, p.targetY - b.tripStartY);
-  if (tripLen > 24 * s && dist > 1e-3) {
-    const ux = (p.targetX - b.tripStartX) / tripLen;
-    const uy = (p.targetY - b.tripStartY) / tripLen;
-    const prog = Math.max(0, Math.min(1, 1 - dist / tripLen));
-    const envelope = Math.sin(prog * Math.PI); // 0 at ends, peak mid-trip
-    const speed = Math.hypot(b.vx, b.vy);
-    const lateral = b.arcSign * arcGain * envelope * (speed * 2.2 + omega * omega * tripLen * 0.035);
-    ax += -uy * lateral;
-    ay += ux * lateral;
-  }
-
-  b.vx += ax * dt;
-  b.vy += ay * dt;
-  const spd = Math.hypot(b.vx, b.vy);
-  if (spd > maxSpeed) {
-    b.vx *= maxSpeed / spd;
-    b.vy *= maxSpeed / spd;
-  }
-  b.x += b.vx * dt;
-  b.y += b.vy * dt;
-  if (b.anticipation > 0) b.anticipation = Math.max(0, b.anticipation - dt);
+  const v = floats(5);
+  kernel().body(b.x, b.y, b.vx, b.vy, b.anticipation, b.arcSign, b.tripStartX, b.tripStartY,
+    p.targetX, p.targetY, p.dt, p.s, p.thrust ?? 1, p.omega ?? 5.2, p.zeta ?? 0.86, p.maxSpeed ?? 560, p.arcGain ?? 0.55);
+  b.x = v[0]; b.y = v[1]; b.vx = v[2]; b.vy = v[3]; b.anticipation = v[4];
 }
 
 /** Gaze-leads-body anticipation duration for a new trip (seconds), 90..150ms scaled by trip length. */
 export function computeAnticipationSec(tripDist: number, s: number): number {
-  const n = Math.max(0, Math.min(1, tripDist / (420 * Math.max(0.05, s))));
-  return 0.09 + 0.06 * n;
+  return kernel().anticipation(tripDist, s);
 }
 
-/** Ballistic saccade progress: fast ease-out with slight overshoot then settle (returns ~0..1.0). */
-export function evalSaccadeProgress(tRaw: number): number {
-  const t = Math.max(0, Math.min(1, tRaw));
-  // Main ballistic rise (ease-out quint) reaching ~1.06, then small corrective return.
-  const rise = 1 - Math.pow(1 - Math.min(1, t / 0.78), 4);
-  const over = 0.06 * Math.sin(Math.min(1, t / 0.78) * Math.PI);
-  const settle = t > 0.78 ? (t - 0.78) / 0.22 : 0;
-  const v = rise * 1.0 + over * (1 - settle);
-  return t >= 1 ? 1 : v;
+/** Curved gaze shift, followed by a small landing adjustment. */
+export function evalSaccadePoint(progress: number, onset: number, x: number, y: number, tx: number, ty: number) {
+  const v = floats(2);
+  kernel().eye_glance(progress, onset, x, y, tx, ty);
+  return { x: v[0], y: v[1] };
 }
 
 export function saccadeDurationSec(amplitudeNorm: number): number {
-  const a = Math.max(0, Math.min(1.5, amplitudeNorm));
-  return 0.07 + 0.06 * Math.min(1, a / 0.9); // 70..130 ms
+  return kernel().saccade_time(amplitudeNorm);
 }
 
 /** Physiological fixation micro-motion: tiny drift + tremor, normalized gaze units. */
 export function evalFixationMicroMotion(tSec: number, seed = 0): { x: number; y: number } {
-  const t = tSec;
-  return {
-    x: 0.010 * Math.sin(t * 2.3 + seed) + 0.005 * Math.sin(t * 11.7 + seed * 2.1) + 0.003 * Math.sin(t * 37.1),
-    y: 0.010 * Math.cos(t * 1.9 + seed * 1.3) + 0.005 * Math.sin(t * 13.1 + seed) + 0.003 * Math.cos(t * 41.3),
-  };
-}
-
-export interface CircuitPowerState {
-  /** Whether a synchronized inward electrical supply wave is currently sweeping sclera PCB veins (0 -> 1). */
-  active: boolean;
-  /** Normalized wavefront position along each sclera PCB trace: 0 = outer limb, 1 = iris rim. */
-  progress: number;
-  /** Current surge intensity (0.55 calm .. 1.35 overload). */
-  strength: number;
-  /** Remaining chained rapid follow-up surges (e.g. double-pulse power delivery). */
-  burstRemaining: number;
-  /** Countdown (sec) until next automatic power-supply wave. */
-  nextIn: number;
-  /** Decaying 0..1 iris-rim power intake glow when a supply wave reaches the iris. */
-  irisIntake: number;
-  /** Continuous wrapping 0..1 background current phase along PCB traces. */
-  flowPhase: number;
-  /** Current wave sweep duration in seconds. */
-  duration: number;
-}
-
-export function createCircuitPowerState(firstIn = 1.4): CircuitPowerState {
-  return {
-    active: false,
-    progress: 0,
-    strength: 0.85,
-    burstRemaining: 0,
-    nextIn: firstIn,
-    irisIntake: 0,
-    flowPhase: 0,
-    duration: 0.52,
-  };
-}
-
-export function triggerCircuitSurge(
-  p: CircuitPowerState,
-  opts?: { strength?: number; doublePulse?: boolean }
-): void {
-  const wantStrength = Math.max(0.45, Math.min(1.4, opts?.strength ?? 0.95));
-  if (!p.active) {
-    p.active = true;
-    p.progress = 0;
-    p.strength = wantStrength;
-    p.burstRemaining = opts?.doublePulse ? 1 : 0;
-  } else {
-    // Boost ongoing wave and queue a follow-up pulse instead of dropping the trigger
-    p.strength = Math.max(p.strength, wantStrength);
-    if (opts?.doublePulse || p.progress > 0.45) {
-      p.burstRemaining = Math.min(2, p.burstRemaining + 1);
-    }
-  }
-}
-
-/**
- * Advance sclera PCB circuit-vein electrical power-supply state.
- * Sends continuous micro-currents plus event/periodic high-voltage supply waves
- * from the outer sclera limb (u=0) straight into the iris core (u=1).
- */
-export function stepCircuitPower(
-  p: CircuitPowerState,
-  dtRaw: number,
-  rand: () => number,
-  opts?: { working?: boolean; intense?: boolean; alert?: boolean }
-): void {
-  const dt = clampDt(dtRaw);
-  const working = Boolean(opts?.working);
-  const intense = Boolean(opts?.intense);
-  const alert = Boolean(opts?.alert);
-
-  const baseFlowRate = alert ? 1.45 : intense ? 1.15 : working ? 0.78 : 0.38;
-  p.flowPhase = (p.flowPhase + dt * baseFlowRate) % 1;
-  p.duration = alert ? 0.28 : intense ? 0.34 : working ? 0.42 : 0.58;
-  p.irisIntake *= Math.exp(-dt * 4.4);
-  if (p.irisIntake < 0.004) p.irisIntake = 0;
-
-  if (!p.active) {
-    p.nextIn -= dt;
-    if (p.nextIn <= 0) {
-      triggerCircuitSurge(p, {
-        strength: alert ? 1.3 : intense ? 1.15 : working ? 0.98 : 0.76,
-        doublePulse: alert || intense || rand() < (working ? 0.34 : 0.2),
-      });
-    }
-    return;
-  }
-
-  p.progress += dt / Math.max(0.14, p.duration);
-  if (p.progress >= 0.72) {
-    const arrive = Math.min(1, (p.progress - 0.72) / 0.28);
-    const intakePeak = Math.min(1, p.strength * (0.65 + 0.35 * Math.sin(arrive * Math.PI)));
-    if (intakePeak > p.irisIntake) p.irisIntake = intakePeak;
-  }
-  if (p.progress >= 1) {
-    if (p.burstRemaining > 0) {
-      p.burstRemaining -= 1;
-      p.progress = 0;
-      p.strength = Math.max(0.65, p.strength * 0.92);
-    } else {
-      p.active = false;
-      p.progress = 0;
-      const lo = alert ? 0.35 : intense ? 0.55 : working ? 0.9 : 1.9;
-      const hi = alert ? 0.75 : intense ? 1.1 : working ? 1.75 : 3.6;
-      p.nextIn = lo + rand() * (hi - lo);
-    }
-  }
+  const v = floats(2); kernel().fixation(tSec, seed); return { x: v[0], y: v[1] };
 }
 
 export type CuriosityPhase = "wander" | "spot" | "glance" | "approach" | "inspect" | "driftAway";
@@ -1134,12 +705,14 @@ export interface CuriosityCandidate {
  * -> brief inspection -> circuit recharge surge & drift away -> wander.
  * Mutates state; picks targets inside safe bounds. Deterministic given rand.
  */
+const phases: CuriosityPhase[] = ["wander", "spot", "glance", "approach", "inspect", "driftAway"];
+
 export function stepCuriosity(
   c: CuriosityState,
   dtRaw: number,
   bodyX: number,
   bodyY: number,
-  candidates: CuriosityCandidate[],
+  candidates: CuriosityCandidate[] | (() => CuriosityCandidate[]),
   bounds: { minX: number; minY: number; maxX: number; maxY: number },
   rand: () => number,
   s: number
@@ -1147,101 +720,43 @@ export function stepCuriosity(
   const dt = clampDt(dtRaw);
   c.elapsed += dt;
   c.surgeRequested = false;
-  const clampX = (v: number) => Math.max(bounds.minX, Math.min(bounds.maxX, v));
-  const clampY = (v: number) => Math.max(bounds.minY, Math.min(bounds.maxY, v));
-  const pickWander = () => {
-    const ang = rand() * Math.PI * 2;
-    const r = (60 + rand() * 120) * s;
-    c.targetX = clampX(bodyX + Math.cos(ang) * r);
-    c.targetY = clampY(bodyY + Math.sin(ang) * r);
-  };
+  if (c.elapsed < c.duration && !(c.phase === "wander" && c.elapsed === dt)) return;
 
-  switch (c.phase) {
-    case "wander": {
-      if (c.elapsed === dt) pickWander();
-      if (c.elapsed >= c.duration) {
-        // Look for a nearby real node to get curious about
-        let best: CuriosityCandidate | null = null;
-        let bestD = Infinity;
-        const start = candidates.length > 0 ? Math.floor(rand() * candidates.length) : 0;
-        for (let i = 0; i < candidates.length; i++) {
-          const cand = candidates[(start + i) % candidates.length];
-          const d = Math.hypot(cand.x - bodyX, cand.y - bodyY);
-          if (d > 50 * s && d < 380 * s && d < bestD) {
-            best = cand;
-            bestD = d;
-          }
-        }
-        c.elapsed = 0;
-        if (best && rand() < 0.75) {
-          c.phase = "spot";
-          c.spotId = best.id;
-          c.duration = 0.25;
-        } else {
-          pickWander();
-          c.duration = 2.2 + rand() * 2.0;
-        }
-      }
-      break;
+  const advance = (phase: number, spot: boolean, a: number, b = 0, d = 0) => {
+    const row = floats(4);
+    kernel().curiosity(phase, +spot, bodyX, bodyY, c.targetX, c.targetY, s,
+      bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, a, b, d);
+    c.targetX = row[2];
+    c.targetY = row[3];
+    if (phase >= 0) {
+      c.phase = phases[row[0]];
+      c.duration = row[1];
+      c.elapsed = 0;
+      c.surgeRequested = c.phase === "driftAway";
+      if (phase === 5) c.spotId = "";
     }
-    case "spot":
-      if (c.elapsed >= c.duration) {
-        c.phase = "glance";
-        c.elapsed = 0;
-        c.duration = 0.7 + rand() * 0.5;
-      }
-      break;
-    case "glance":
-      if (c.elapsed >= c.duration) {
-        c.phase = "approach";
-        c.elapsed = 0;
-        c.duration = 1.6 + rand() * 0.8;
-      }
-      break;
-    case "approach":
-      if (c.elapsed >= c.duration) {
-        c.phase = "inspect";
-        c.elapsed = 0;
-        c.duration = 1.2 + rand() * 1.0;
-      }
-      break;
-    case "inspect":
-      if (c.elapsed >= c.duration) {
-        c.phase = "driftAway";
-        c.elapsed = 0;
-        c.duration = 1.8 + rand() * 1.0;
-        c.surgeRequested = true;
-        const away = Math.atan2(bodyY - c.targetY, bodyX - c.targetX) + (rand() - 0.5) * 1.2;
-        const r = (90 + rand() * 90) * s;
-        c.targetX = clampX(bodyX + Math.cos(away) * r);
-        c.targetY = clampY(bodyY + Math.sin(away) * r);
-      }
-      break;
-    case "driftAway":
-      if (c.elapsed >= c.duration) {
-        c.phase = "wander";
-        c.elapsed = 0;
-        c.duration = 2.0 + rand() * 2.0;
-        c.spotId = "";
-        pickWander();
-      }
-      break;
+  };
+  if (c.phase === "wander" && c.elapsed === dt) advance(-1, false, rand(), rand());
+  if (c.elapsed < c.duration) return;
+  const phase = phases.indexOf(c.phase);
+  if (phase === 0) {
+    const list = typeof candidates === "function" ? candidates() : candidates;
+    const points = floats(list.length * 2);
+    for (let i = 0; i < list.length; i++) { points[2 * i] = list[i].x; points[2 * i + 1] = list[i].y; }
+    const best = list.length ? kernel().seek(list.length, rand(), bodyX, bodyY, s) : -1;
+    if (best >= 0 && rand() < 0.75) {
+      c.spotId = list[best].id;
+      advance(phase, true, 0);
+      return;
+    }
   }
+  if (phase === 0 || phase >= 4) advance(phase, false, rand(), rand(), rand());
+  else advance(phase, false, rand());
 }
 
 /** Elastic springy vessel retraction: returns next reach & velocity (underdamped, slight soft rebound near end). */
 export function stepElasticRetraction(reach: number, vel: number, dtRaw: number): { reach: number; vel: number } {
-  const dt = clampDt(dtRaw);
-  const omega = 7.5;
-  const zeta = 0.62;
-  const a = -omega * omega * reach - 2 * zeta * omega * vel;
-  let v = vel + a * dt;
-  let r = reach + v * dt;
-  if (r < 0) {
-    r = 0;
-    v = 0;
-  }
-  return { reach: r, vel: v };
+  const v = floats(2); kernel().retract(reach, vel, dtRaw); return { reach: v[0], vel: v[1] };
 }
 
 /**
@@ -1256,26 +771,15 @@ export function estimateCameraShift(
   nextY: ArrayLike<number>,
   n: number,
   k: number,
-  scratchX: number[],
-  scratchY: number[]
 ): { tx: number; ty: number; inliers: number } | null {
   if (n < 2) return null;
-  scratchX.length = 0;
-  scratchY.length = 0;
+  const data = floats(n * 6);
   for (let i = 0; i < n; i++) {
-    scratchX.push(nextX[i] - k * prevX[i]);
-    scratchY.push(nextY[i] - k * prevY[i]);
+    const j = i * 4;
+    data[j] = prevX[i]; data[j + 1] = prevY[i]; data[j + 2] = nextX[i]; data[j + 3] = nextY[i];
   }
-  scratchX.sort((a, b) => a - b);
-  scratchY.sort((a, b) => a - b);
-  const mid = n >> 1;
-  const tx = n % 2 ? scratchX[mid] : (scratchX[mid - 1] + scratchX[mid]) * 0.5;
-  const ty = n % 2 ? scratchY[mid] : (scratchY[mid - 1] + scratchY[mid]) * 0.5;
-  let inliers = 0;
-  for (let i = 0; i < n; i++) {
-    if (Math.hypot(nextX[i] - k * prevX[i] - tx, nextY[i] - k * prevY[i] - ty) < 1.5) inliers++;
-  }
-  return { tx, ty, inliers };
+  const inliers = kernel().shift(n, k);
+  return { tx: data[0], ty: data[1], inliers };
 }
 
 /**
@@ -1290,19 +794,5 @@ export function evalCircuitVeinCurrent(
   surge: number,
   packetCount: 1 | 2 = 1
 ): number {
-  let best = 0;
-  const count = packetCount === 2 ? 2 : 1;
-  for (let p = 0; p < count; p++) {
-    const head = (phase + p * 0.5) % 1;
-    // Distance behind the moving head along inward direction (u <= head means trailing behind head)
-    let behind = head - u;
-    if (behind < -0.5) behind += 1;
-    else if (behind > 0.5) behind -= 1;
-    // Sharp leading front (ahead of head: sigma=0.022), smooth glowing electric tail (behind head: sigma=0.095)
-    const sigma = behind >= 0 ? 0.095 : 0.022;
-    const v = Math.exp(-(behind * behind) / (2 * sigma * sigma));
-    if (v > best) best = v;
-  }
-  const boost = Math.max(0, Math.min(1, surge));
-  return Math.min(1, best * (0.85 + 0.45 * boost) + boost * 0.22);
+  return kernel().charge(u, phase, surge, packetCount);
 }

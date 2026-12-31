@@ -6,3 +6,5 @@ dist-plugin/
 Thumbs.db
 .env
 .env.*
+/rust/target/
+/generated/

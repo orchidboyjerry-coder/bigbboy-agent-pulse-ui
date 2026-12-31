@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import esbuild from "esbuild";
 
-const root = "/workspace/obsidian-agent-constellation";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 async function load(entry) {
   const res = await esbuild.build({
@@ -218,4 +219,34 @@ test("phase 1 i18n: 8 locales, identical keys, no empty values, no Traditional C
     }
   }
   assert.notEqual(map.en.secTitle, map.zh.secTitle);
+});
+
+test("R07 post-edit reads one body and uses all incoming links and duplicate names",async()=>{
+  const {Phase1Runtime}=await load("src/phase1Runtime.ts");
+  const files=Array.from({length:512},(_,i)=>({path:"F"+i+"/doc.md",basename:"doc",stat:{mtime:NOW,size:32}}));
+  const reads=[],target=files[1],source=files[500];
+  const vault={
+    getMarkdownFiles:()=>files,getFiles:()=>files,
+    getAbstractFileByPath:path=>files.find(p=>p.path===path),
+    cachedRead:async f=>{reads.push(f.path);return "Synthetic note";}
+  };
+  const mc={resolvedLinks:{[source.path]:{[target.path]:1}},unresolvedLinks:{},getFileCache:()=>null};
+  const app={vault,metadataCache:mc};
+  const runtime=new Phase1Runtime(app,{getSettings:()=>({phase1Preset:"full",language:"en",protectedPaths:[]}),wake(){},resolveVaultPath:p=>p});
+  await runtime.inspectPaths([target.path]);
+  assert.deepEqual(reads,[target.path]);
+  const findings=runtime.findings.get(target.path);
+  assert.equal(findings.find(i=>i.check==="duplicates").count,512);
+  assert(!findings.some(i=>i.check==="orphans"));
+  runtime.destroy();
+});
+
+test("R07 redaction and protection rules match across punctuation and UTF-16 boundaries",async()=>{
+  const G=await load("src/v24Guard.ts");
+  const data="NOT"+"AREAL"+"CREDENTIAL";
+  assert(G.containsCredential("🧪 SK-"+data));
+  assert.equal(G.redactExportText("信息 token: "+data),"信息 token: [REDACTED]");
+  assert.equal(G.redactExportText(" E:\\DEMO\\A.md")," [PATH]");
+  assert(!G.isL3ProtectedPath("工程/报告.md"));
+  assert(G.isL3ProtectedPath("测试项目/层/00000000-1111-2222-3333-123456789abc/报告.md"));
 });

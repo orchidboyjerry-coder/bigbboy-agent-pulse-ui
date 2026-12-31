@@ -9,13 +9,13 @@ import {
   HealthFinding,
   HealthNoteInput,
   HealthScanOptions,
-  VaultIndex,
   buildVaultIndex,
   effectiveHealthChecks,
   inspectNote,
   isUnderProtectedPrefix,
   worstSeverity,
 } from "./vaultHealth";
+import { observeNote, invalidateObservation, scanState } from "./scanReads";
 import { DebouncedNoteQueue, WriteConflict, WriteConflictTracker, WriteTouch, buildIssueDispatchHint } from "./dualCoreSynergy";
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_NAMES, LocalAgentId, LocalCodingAgentWatcher, effectiveAgentEnabled } from "./localCodingAgentWatcher";
 import type { CodexJellyfishSignal } from "./codexJellyfish";
@@ -75,7 +75,7 @@ export class Phase1Runtime {
   }
 
   private onAgentSignal(sig: CodexJellyfishSignal, agent: LocalAgentId): void {
-    this.agentSignalSink?.(sig);
+    this.agentSignalSink?.({ ...sig, observerName: LOCAL_AGENT_NAMES[agent] });
     if (sig.state === "writing") {
       for (const t of sig.targets) {
         const p = this.host.resolveVaultPath(t.query);
@@ -89,7 +89,13 @@ export class Phase1Runtime {
     this.captureBaseline();
     this.configureWatchers();
     const onChange = (file: unknown) => {
-      if (file instanceof TFile) this.scheduleFullScan(6000);
+      if (file instanceof TFile) {
+        invalidateObservation(this.app,file);
+        this.scheduleFullScan(6000);
+      } else {
+        invalidateObservation(this.app);
+        this.scheduleFullScan(6000);
+      }
     };
     const refs = [this.app.vault.on("modify", onChange), this.app.vault.on("create", onChange), this.app.vault.on("delete", onChange), this.app.vault.on("rename", onChange)];
     this.vaultRefs.push(() => { for (const r of refs) this.app.vault.offref(r); });
@@ -156,7 +162,7 @@ export class Phase1Runtime {
 
   private async noteInput(f: TFile): Promise<HealthNoteInput> {
     let content = "";
-    try { content = await this.app.vault.cachedRead(f); } catch { content = ""; }
+    try { content = await observeNote(this.app,f); } catch { content = ""; }
     const mc = this.app.metadataCache;
     const resolvedOut = Object.keys(mc.resolvedLinks?.[f.path] || {});
     const unresolved = Object.keys(mc.unresolvedLinks?.[f.path] || {});
@@ -178,13 +184,16 @@ export class Phase1Runtime {
 
   /** Full vault scan, chunked so the graph render loop is never blocked for long. */
   public async scanAll(): Promise<void> {
-    if (this.scanning || this.destroyed) return;
+    if (this.destroyed) return;
+    if (this.scanning) { this.scheduleFullScan(6000); return; }
+    const state = scanState(this.app), revision = state.revision;
     this.scanning = true;
     try {
       const files = this.app.vault.getMarkdownFiles();
       const notes: HealthNoteInput[] = [];
       for (let i = 0; i < files.length; i++) {
         notes.push(await this.noteInput(files[i]));
+        if (revision !== state.revision) return;
         if (i % CHUNK === CHUNK - 1) await this.yield();
         if (this.destroyed) return;
       }
@@ -195,6 +204,7 @@ export class Phase1Runtime {
         const fs = inspectNote(notes[i], idx, opt);
         if (fs.length) next.set(notes[i].path, fs);
         if (i % 200 === 199) await this.yield();
+        if (this.destroyed) return;
       }
       // Protected non-markdown files: detect modification / creation too.
       if (opt.enabled.protectedGuard && this.baseline) {
@@ -212,6 +222,7 @@ export class Phase1Runtime {
           }
         }
       }
+      if (this.destroyed || revision !== state.revision) return;
       this.findings = next;
       this.scannedAt = Date.now();
       this.host.wake();
@@ -224,17 +235,26 @@ export class Phase1Runtime {
   public async inspectPaths(paths: string[], postEdit = false): Promise<void> {
     if (this.destroyed) return;
     const files = this.app.vault.getMarkdownFiles();
-    const notes: HealthNoteInput[] = [];
-    for (let i = 0; i < files.length; i++) {
-      notes.push(await this.noteInput(files[i]));
-      if (i % CHUNK === CHUNK - 1) await this.yield();
+    const state = scanState(this.app), revision = state.revision;
+    const wanted = new Set(paths);
+    const notes = new Map<string, HealthNoteInput>();
+    // Incoming edges and duplicate names use native metadata for the whole
+    // vault. Only the selected paths require a body read after an edit.
+    for (const file of files) {
+      if (!wanted.has(file.path)) continue;
+      const path = file.path, mtime = file.stat?.mtime;
+      const note = await this.noteInput(file);
+      if (this.destroyed || revision !== state.revision) return;
+      if (path !== file.path || mtime !== file.stat?.mtime || this.app.vault.getAbstractFileByPath(path) !== file) continue;
+      notes.set(path, note);
     }
     const opt = this.options();
-    const idx: VaultIndex = buildVaultIndex(notes, opt.allFilePaths);
+    const links = this.app.metadataCache.resolvedLinks;
+    const idx = buildVaultIndex(files.map(f => ({
+      path: f.path, basename: f.basename, resolvedOut: Object.keys(links?.[f.path] || {})
+    })), opt.allFilePaths);
     const lang = this.host.getSettings().language;
-    for (const p of paths) {
-      const n = notes.find((x) => x.path === p);
-      if (!n) continue;
+    for (const [p, n] of notes) {
       const fs = inspectNote(n, idx, opt);
       if (fs.length) this.findings.set(p, fs); else this.findings.delete(p);
       if (postEdit && fs.length && !this.host.isSnoozed?.(p) && Date.now() - this.lastPostEditNotice > 4000) {
@@ -297,6 +317,7 @@ export class Phase1Runtime {
 
   public destroy(): void {
     this.destroyed = true;
+    invalidateObservation(this.app);
     this.agents.stop();
     this.postEdit.cancelAll();
     if (this.fullScanTimer !== null) window.clearTimeout(this.fullScanTimer);

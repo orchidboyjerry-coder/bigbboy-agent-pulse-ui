@@ -11,11 +11,28 @@ function fail(msg) {
 
 // 1. Run TypeScript typecheck & production build
 try {
-  execSync("npx tsc --noEmit --skipLibCheck", { stdio: "pipe" });
+  // npm build runs the locked Rust build, then tsc, then the release bundle.
   execSync("npm run build", { stdio: "pipe" });
 } catch (err) {
   fail("Build/typecheck failed: " + (err.stderr?.toString() || err.message));
 }
+
+// Match the embedded image to the one just built, including its ABI.
+try {
+  const loader = fs.readFileSync(path.join(root, "generated", "pulse.ts"), "utf8");
+  const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
+  const encoded = loader.match(/pulseWasm = "([A-Za-z0-9+/=]+)"/)?.[1];
+  if (!encoded || !main.includes(encoded)) fail("Missing the current pulse-core image");
+  else {
+    const wasm = new WebAssembly.Module(Buffer.from(encoded, "base64"));
+    if (WebAssembly.Module.imports(wasm).length) fail("Unexpected Wasm import");
+    const symbols = new Set(WebAssembly.Module.exports(wasm).map(e => e.name));
+    for (const name of ["memory","compute","numbers","integers","beam_paths","galaxy_step","similar","frame_action"])
+      if (!symbols.has(name)) fail("Missing kernel export " + name);
+  }
+  const notices = fs.readFileSync(path.join(root,"rust","THIRD_PARTY_NOTICES.txt"),"utf8").replace(/\r\n/g,"\n");
+  if (!main.includes(notices)) fail("Missing dependency notices");
+} catch (err) { fail(String(err)); }
 
 // 2. Verify manifest.json, package.json, versions.json alignment
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
@@ -25,6 +42,8 @@ const versions = JSON.parse(fs.readFileSync(path.join(root, "versions.json"), "u
 if (manifest.author !== "orchidboy92jerry") {
   fail(`manifest.json author must be 'orchidboy92jerry', got '${manifest.author}'`);
 }
+const cargoVersion = fs.readFileSync(path.join(root,"rust","Cargo.toml"),"utf8").match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+if (cargoVersion !== manifest.version) fail("Rust package and plugin versions differ");
 if (manifest.version !== pkg.version) {
   fail(`manifest.json (${manifest.version}) != package.json (${pkg.version})`);
 }

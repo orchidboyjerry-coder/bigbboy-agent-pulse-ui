@@ -16,12 +16,14 @@ export type InteractionKey =
   | "rescanDone"
   | "actionFailed"
   | "fixFailed"
+  | "undoPartial"
   | "modeStatus";
 
 type InteractionDict = Record<InteractionKey, string>;
 
 const DICT: Record<LangCode, InteractionDict> = {
   zh: {
+    undoPartial: "已撤销 {0} 篇，冲突跳过 {1} 篇，无法恢复 {2} 篇。保留待处理项 {3}",
     heatOn: "热力图已开启 · 近35天活跃 {0} 篇",
     heatEmpty: "近35天暂无活跃笔记",
     missingOn: "缺链模式 · 共 {0} 项",
@@ -40,6 +42,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "当前视图：{0}",
   },
   en: {
+    undoPartial: "Restored {0} · Conflicts skipped {1} · Unavailable {2} · Retained for review {3}",
     heatOn: "Heatmap on · {0} active in 35 days",
     heatEmpty: "No active notes in the last 35 days",
     missingOn: "Missing-link mode · {0} items",
@@ -58,6 +61,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "Current view: {0}",
   },
   ja: {
+    undoPartial: "復元 {0} 件・競合でスキップ {1} 件・復元不可 {2} 件・確認待ち {3}",
     heatOn: "ヒートマップON · 直近35日で{0}件が活動",
     heatEmpty: "直近35日に活動したノートはありません",
     missingOn: "欠落リンクモード · 計{0}件",
@@ -76,6 +80,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "現在の表示：{0}",
   },
   ko: {
+    undoPartial: "복원 {0}건 · 충돌로 건너뜀 {1}건 · 복원 불가 {2}건 · 검토 대기 {3}",
     heatOn: "히트맵 켜짐 · 최근 35일 활동 {0}개",
     heatEmpty: "최근 35일 동안 활동한 노트가 없습니다",
     missingOn: "누락 링크 모드 · 총 {0}건",
@@ -94,6 +99,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "현재 보기: {0}",
   },
   de: {
+    undoPartial: "Wiederhergestellt {0} · Konflikte übersprungen {1} · Nicht verfügbar {2} · Zur Prüfung {3}",
     heatOn: "Heatmap an · {0} aktiv in 35 Tagen",
     heatEmpty: "Keine aktiven Notizen in den letzten 35 Tagen",
     missingOn: "Fehlende-Links-Modus · {0} Einträge",
@@ -112,6 +118,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "Aktuelle Ansicht: {0}",
   },
   fr: {
+    undoPartial: "Restaurés {0} · Conflits ignorés {1} · Indisponibles {2} · À vérifier {3}",
     heatOn: "Carte thermique activée · {0} actives sur 35 jours",
     heatEmpty: "Aucune note active ces 35 derniers jours",
     missingOn: "Mode liens manquants · {0} éléments",
@@ -130,6 +137,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "Vue actuelle : {0}",
   },
   es: {
+    undoPartial: "Restauradas {0} · Conflictos omitidos {1} · No disponibles {2} · Pendientes {3}",
     heatOn: "Mapa de calor activo · {0} activas en 35 días",
     heatEmpty: "Sin notas activas en los últimos 35 días",
     missingOn: "Modo enlaces faltantes · {0} elementos",
@@ -148,6 +156,7 @@ const DICT: Record<LangCode, InteractionDict> = {
     modeStatus: "Vista actual: {0}",
   },
   pt: {
+    undoPartial: "Restauradas {0} · Conflitos ignorados {1} · Indisponíveis {2} · Para revisão {3}",
     heatOn: "Mapa de calor ativo · {0} ativas em 35 dias",
     heatEmpty: "Nenhuma nota ativa nos últimos 35 dias",
     missingOn: "Modo links ausentes · {0} itens",

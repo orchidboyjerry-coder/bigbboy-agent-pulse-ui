@@ -1,3 +1,4 @@
+import { kernel, floats } from "./pulseKernel";
 /** v25 canvas marks. Every mark is drawn outside the native node body. */
 import { NodeStatus, V25Palette, repairRipple, scoreColor } from "./v25Model";
 
@@ -65,11 +66,10 @@ export function drawNodeStatus(ctx: CanvasRenderingContext2D, s: NodeStatus, p: 
     ctx.beginPath();
     ctx.strokeStyle = pal.err;
     ctx.lineWidth = 1.6;
+    const points = floats(50);
+    kernel().spiral(p.x, p.y, rr);
     for (let i = 0; i <= 24; i++) {
-      const u = i / 24;
-      const ang = u * TAU * 1.15;
-      const rad = rr + u * 3;
-      const x = p.x + Math.cos(ang) * rad, y = p.y + Math.sin(ang) * rad;
+      const x = points[2 * i], y = points[2 * i + 1];
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
@@ -101,17 +101,15 @@ export function drawL3Ring(ctx: CanvasRenderingContext2D, p: Pt, body: number, p
 }
 
 export function drawDashedLink(ctx: CanvasRenderingContext2D, a: Pt, b: Pt, ra: number, rb: number, color: string, alpha: number): void {
-  const d = Math.hypot(b.x - a.x, b.y - a.y);
-  if (d <= ra + rb + 2) return;
-  const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+  const v = floats(4);
+  if (!kernel().trim(a.x, a.y, b.x, b.y, ra, rb, 2)) return;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.4;
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
-  ctx.moveTo(a.x + ux * ra, a.y + uy * ra);
-  ctx.lineTo(b.x - ux * rb, b.y - uy * rb);
+  ctx.moveTo(v[0], v[1]); ctx.lineTo(v[2], v[3]);
   ctx.stroke();
   ctx.restore();
 }
@@ -142,16 +140,13 @@ export function drawPendingRing(ctx: CanvasRenderingContext2D, c: Pt, horizon: n
   const total = n.l1 + n.l2 + n.l3;
   if (total <= 0) return;
   const r = horizon * 1.45 + 4;
-  const gap = 0.08;
-  let a = -Math.PI / 2;
+  const angles = floats(6);
+  kernel().rings(n.l1, n.l2, n.l3);
   ctx.save();
   ctx.globalAlpha = 0.95;
-  for (const [v, col] of [[n.l1, pal.ok], [n.l2, pal.warn], [n.l3, pal.off]] as Array<[number, string]>) {
-    if (v <= 0) continue;
-    const span = (v / total) * TAU;
-    ring(ctx, c.x, c.y, r, col, 4, a + Math.min(gap, span / 4), a + span - Math.min(gap, span / 4));
-    a += span;
-  }
+  if (n.l1 > 0) ring(ctx, c.x, c.y, r, pal.ok, 4, angles[0], angles[1]);
+  if (n.l2 > 0) ring(ctx, c.x, c.y, r, pal.warn, 4, angles[2], angles[3]);
+  if (n.l3 > 0) ring(ctx, c.x, c.y, r, pal.off, 4, angles[4], angles[5]);
   ctx.restore();
 }
 
@@ -166,13 +161,11 @@ export function drawCoreHover(ctx: CanvasRenderingContext2D, c: Pt, horizon: num
 export interface CoreParticle { from: string; at: number; kind: "recycle" | "secret"; delay: number }
 export const PARTICLE_MS = 1600;
 export function drawParticle(ctx: CanvasRenderingContext2D, from: Pt, to: Pt, u: number, kind: CoreParticle["kind"], pal: V25Palette): void {
-  const e = u * u;
-  const dx = to.x - from.x, dy = to.y - from.y;
-  const swirl = Math.sin(u * Math.PI) * 0.12;
-  const x = from.x + dx * e - dy * swirl;
-  const y = from.y + dy * e + dx * swirl;
+  const v = floats(3);
+  kernel().particle(from.x, from.y, to.x, to.y, u);
+  const x = v[0], y = v[1];
   ctx.save();
-  ctx.globalAlpha = u > 0.85 ? (1 - u) / 0.15 : 0.95;
+  ctx.globalAlpha = v[2];
   if (kind === "secret") {
     ctx.fillStyle = pal.err;
     ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
@@ -195,11 +188,9 @@ export function drawEyeArc(ctx: CanvasRenderingContext2D, c: Pt, R: number, frac
 }
 
 export function drawHealBeam(ctx: CanvasRenderingContext2D, from: Pt, to: Pt, R: number, body: number, u: number, pal: V25Palette, animate: boolean): void {
-  const d = Math.hypot(to.x - from.x, to.y - from.y);
-  if (d <= R + body) return;
-  const ux = (to.x - from.x) / d, uy = (to.y - from.y) / d;
-  const a = { x: from.x + ux * R, y: from.y + uy * R };
-  const b = { x: to.x - ux * body, y: to.y - uy * body };
+  const v = floats(4);
+  if (!kernel().trim(from.x, from.y, to.x, to.y, R, body, 0)) return;
+  const a = { x: v[0], y: v[1] }, b = { x: v[2], y: v[3] };
   ctx.save();
   ctx.globalAlpha = 1 - u * 0.6;
   ctx.strokeStyle = pal.ok;

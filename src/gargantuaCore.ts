@@ -1,3 +1,4 @@
+import { kernel, floats, byteBuffer } from "./pulseKernel";
 /**
  * Center black hole: a black core with a thin light ring and a wide blue halo, fixed at the
  * graph world's origin and drawn on the underlay canvas (behind the native graph + overlay).
@@ -58,38 +59,15 @@ export function makeCoreField(worldWidth: number): CoreField {
  * smoothly to zero at the field edge. Order along each ray is preserved.
  */
 export function coreRepulsionOffset(field: CoreField, x: number, y: number, seed = 0): { dx: number; dy: number } {
-  if (!field || !(field.rx > 0) || !(field.ry > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return { dx: 0, dy: 0 };
-  const c = Math.cos(GARGANTUA_TILT);
-  const s = Math.sin(GARGANTUA_TILT);
-  const ox = x - field.x;
-  const oy = y - field.y;
-  let u = (ox * c + oy * s) / field.rx;
-  let v = (-ox * s + oy * c) / field.ry;
-  let d = Math.hypot(u, v);
-  const K = GARGANTUA_FIELD_REACH;
-  if (d >= K) return { dx: 0, dy: 0 };
-  if (d < 1e-6) {
-    const a = seed * Math.PI * 2;
-    u = Math.cos(a);
-    v = Math.sin(a);
-    d = 1e-6;
-  } else {
-    u /= d;
-    v /= d;
-  }
-  const t = 1 - d / K;
-  const out = d + t * t;
-  const lu = u * out * field.rx;
-  const lv = v * out * field.ry;
-  const nx = lu * c - lv * s;
-  const ny = lu * s + lv * c;
-  return { dx: nx - ox, dy: ny - oy };
+  if (!field) return { dx: 0, dy: 0 };
+  const v = floats(2);
+  kernel().field(x - field.x, y - field.y, seed, field.rx, field.ry);
+  return { dx: v[0], dy: v[1] };
 }
 
 /** Circular hit test around the live screen center of the core. */
 export function hitTestCore(px: number, py: number, sx: number, sy: number, hitRadiusPx: number): boolean {
-  if (![px, py, sx, sy, hitRadiusPx].every((v) => Number.isFinite(v)) || hitRadiusPx <= 0) return false;
-  return Math.hypot(px - sx, py - sy) <= hitRadiusPx;
+  return !!kernel().hit(px - sx, py - sy, hitRadiusPx);
 }
 
 class CoreImage {
@@ -123,21 +101,11 @@ class CoreImage {
 
 /** Recolor only the outer halo of a core master; core and thin ring pixels stay untouched. */
 export function tintHaloPixels(data: Uint8ClampedArray, size: number, amber: [number, number, number]): void {
-  const c = size / 2;
-  const r0 = size * CORE_R * 1.2;
-  const r1 = size * CORE_R * 1.7;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
-      if (data[i + 3] === 0) continue;
-      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
-      if (d <= r0) continue;
-      const k = Math.min(1, (d - r0) / (r1 - r0));
-      const lum = (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11) / 255;
-      const gain = 0.75 + lum * 0.6;
-      for (let ch = 0; ch < 3; ch++) data[i + ch] = data[i + ch] + (Math.min(255, amber[ch] * gain) - data[i + ch]) * k;
-    }
-  }
+  if (!Number.isInteger(size) || size <= 0 || data.length < 4 * size * size) return;
+  const rgba = byteBuffer(4 * size * size).subarray(0, 4 * size * size);
+  rgba.set(data.subarray(0, rgba.length));
+  kernel().halo(size, CORE_R, ...amber);
+  data.set(rgba);
 }
 
 function buildAmberHalo(img: HTMLImageElement, amber: [number, number, number]): HTMLCanvasElement | null {

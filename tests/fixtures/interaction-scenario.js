@@ -24,7 +24,30 @@ const outside = () => H.host.querySelector("canvas").dispatchEvent(new PointerEv
 
 // 3. Language popover
 q(".t1p-orb-core").click(); await w(350);
-const before = panelRect();
+// Under GPU contention, wall time since click and CSS animation time can
+// diverge. Assert stable geometry on consecutive rendered frames before
+// measuring the popover. Keep the original wait and post-click equality.
+const settledToolbar = async () => {
+  const el = q(".t1p-orb-panel");
+  const initial = panelRect();
+  const opening = el.getAnimations().filter(a => a.transitionProperty && a.playState !== "finished");
+  const observed = { initial, running:opening.map(a=>[a.transitionProperty,a.currentTime]) };
+  if (opening.length) {
+    let timer;
+    try {
+      await Promise.race([
+        Promise.all(opening.map(a=>a.finished)),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("toolbar transition did not settle")),2000)})
+      ]);
+    } finally { clearTimeout(timer) }
+  }
+  const stable = panelRect();
+  await new Promise(requestAnimationFrame);
+  if (panelRect() !== stable || !el.classList.contains("is-open")) throw Error("toolbar moved before opening a popover");
+  (res.toolbarStarts ||= []).push({...observed,stable});
+  return stable;
+};
+const before = await settledToolbar();
 q(".t1p-orb-lang").click(); await w(300);
 const lang = q(".ap-lang-popover");
 res.lang = { ...vis(lang), items: qa(".ap-lang-popover div[role=button][tabindex='0']").length, itemsInView: itemsInView(".ap-lang-opt"), toolbarStable: panelRect() === before, toolbarOpen: q(".t1p-orb-panel").classList.contains("is-open") };
@@ -48,7 +71,7 @@ res.langKeyboardBack = H.settings.language;
 
 // 4. More popover
 await w(300);
-const before2 = panelRect();
+const before2 = await settledToolbar();
 q(".t1p-orb-more").click(); await w(300);
 const more = q(".t1p-more-popover");
 res.more = { ...vis(more), items: qa(".t1p-more-popover .t1p-more-item[role=button]").length, itemsInView: itemsInView(".t1p-more-item"), toolbarStable: panelRect() === before2 };
@@ -172,7 +195,49 @@ res.escLayered = !q(".ap-lang-popover") && !q(".t1p-repair-panel").classList.con
 esc(); await w(50);
 res.closeEsc = { hidden: q(".t1p-repair-panel").classList.contains("is-hidden"), audit: H.settings.showHealthAudit };
 
+// Renderer regression only. No model calls, no production claims from this fixture.
+const graphRect = H.host.getBoundingClientRect();
+const firstPoint = [...H.ov.lastCoords].find(([,pt])=>pt.x>60 && pt.x<860 && pt.y>80 && pt.y<700);
+const eye = H.ov.codexJellyfish.getBrainScreenPoint();
+if (firstPoint && eye) {
+  const [name, point] = firstPoint;
+  const pointer = (type, pt, shiftKey, buttons) => {
+    H.host.querySelector("canvas").dispatchEvent(new PointerEvent(type, {
+      pointerId:23, button:0, buttons, shiftKey, bubbles:true,cancelable:true,
+      clientX:graphRect.left+pt.x, clientY:graphRect.top+pt.y,
+    }));
+  };
+  pointer("pointerdown",point,true,1);
+  pointer("pointermove",eye,true,1);
+  pointer("pointerup",eye,true,0);
+  pointer("pointerup",eye,true,0);
+  pointer("pointerdown",point,true,1);
+  pointer("pointermove",eye,true,1);
+  pointer("pointercancel",eye,true,0);
+  pointer("pointerup",eye,true,0);
+  res.nativeDispatchRegression={name,requests:H.state.requests};
+}
 res.buttons = qa("button").length;
+// A direct switch can reuse the same WorkspaceLeaf with a new view.
+{
+  const leaf = H.ov.leaf, old = leaf.view.containerEl;
+  const fresh = document.createElement("div");
+  fresh.className = "workspace-leaf-content";
+  fresh.dataset.type = "localgraph";
+  const host = fresh.createDiv({cls:"view-content"});
+  host.style.cssText = "width:1200px;height:800px";
+  const cv = host.createEl("canvas"); cv.width = 1200; cv.height = 800;
+  old.replaceWith(fresh);
+  leaf.view = {containerEl:fresh,renderer:{nodes:[],links:[],changed(){}}};
+  H.app.workspace.getLeavesOfType = t => t === "localgraph" ? [leaf] : [];
+  H.manager.syncLeaves();
+  const replacement = H.manager.overlays.get(leaf);
+  H.manager.syncLeaves();
+  res.reusedLeaf = [!!H.ov.destroyed, old.querySelectorAll(".t1p-overlay-canvas").length,
+    fresh.querySelectorAll(".t1p-overlay-canvas").length,
+    replacement === H.manager.overlays.get(leaf), H.manager.overlays.size];
+}
 H.manager.destroy();
 res.portalLeft = qa(".t1p-portal-root").length;
+res.leftAfterUnload = qa(".t1p-orb-stage, .t1p-orb-panel-portal, .t1p-overlay-canvas, .t1p-select-bar").map(e=>e.className);
 return res;

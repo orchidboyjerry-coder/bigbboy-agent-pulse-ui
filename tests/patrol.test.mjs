@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import esbuild from "esbuild";
 
-const root = "/workspace/obsidian-agent-constellation";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 async function load() {
   const res = await esbuild.build({
@@ -296,9 +297,10 @@ test("no real Obsidian link between the 5 inspected nodes => zero activation lin
   assert.ok(!/kind:\s*"chain"/.test(sched) && !/"chain"\s*\|/.test(sched), "no chain kind in scheduler");
   assert.ok(!/order\[i - 1\]\.nodeId/.test(sched), "no order[i-1] -> order[i] chaining");
   assert.ok(!/kind === "chain"|kind: "chain"/.test(overlay), "overlay never draws chain links");
-  const draw = overlay.slice(overlay.indexOf("private drawPatrolCompletionLinks("), overlay.indexOf("private renderRepairOverlayRings("));
+  const draw = overlay.slice(overlay.indexOf("private patrolCompletedEdges("), overlay.indexOf("private renderRepairOverlayRings("));
   assert.ok(draw.includes("metadataCache.resolvedLinks"), "edges come from resolvedLinks");
-  assert.ok(draw.includes('vesselCurve(a, b, "capillary"'), "drawn as a capillary along the native link");
+  assert.ok(draw.includes("buildPatrolActivationLinks(order, edges)") && draw.includes("patrolVisualRevealTimes(order)"));
+  assert.ok(overlay.includes("this.patrolCompletedEdges(tips)") && !draw.includes("vesselCurve("), "verified edges tint the perimeter without chords");
   assert.ok(!/shadowBlur\s*=\s*[1-9]/.test(draw), "no shadowBlur on activation links");
 });
 

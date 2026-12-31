@@ -1,3 +1,4 @@
+import { floats, words, kernel } from "./pulseKernel";
 /**
  * Four-tier smart 5-node idle patrol scheduler (pure, read-only, deterministic).
  *
@@ -52,174 +53,54 @@ export function folderOf(p: string): string {
   return i < 0 ? "" : p.slice(0, i);
 }
 
-function stateOf(states: Map<string, PatrolNodeState>, id: string): PatrolNodeState {
-  return states.get(id) || { lastPatrolAt: 0, lastCheckedMtime: 0, lastHealth: "unknown" };
-}
-
-/** Undirected 1-hop adjacency built from directed resolved links. */
-export function buildAdjacency(links: Map<string, string[]>, ids: Set<string>): Map<string, Set<string>> {
-  const adj = new Map<string, Set<string>>();
-  for (const id of ids) adj.set(id, new Set());
-  for (const [src, targets] of links) {
-    if (!ids.has(src)) continue;
-    for (const t of targets) {
-      if (t === src || !ids.has(t)) continue;
-      adj.get(src)!.add(t);
-      adj.get(t)!.add(src);
-    }
-  }
-  return adj;
-}
-
-function byOldest(states: Map<string, PatrolNodeState>) {
-  return (a: string, b: string) =>
-    stateOf(states, a).lastPatrolAt - stateOf(states, b).lastPatrolAt || (a < b ? -1 : a > b ? 1 : 0);
-}
-
 export function isHotChange(n: PatrolNodeInput, st: PatrolNodeState, now: number, recentMs: number): boolean {
-  if (st.lastPatrolAt > 0) {
-    if (n.mtime > st.lastCheckedMtime) return true;
-    if ((n.botTouchedAt || 0) > st.lastPatrolAt) return true;
-    return false;
-  }
-  // Never patrolled: only count as "hot" when the edit/touch itself is recent.
-  if (now - n.mtime <= recentMs && n.mtime > 0) return true;
-  if ((n.botTouchedAt || 0) > 0 && now - (n.botTouchedAt || 0) <= recentMs) return true;
-  return false;
+  return !!kernel().hot(n.mtime, n.botTouchedAt || 0, st.lastPatrolAt, st.lastCheckedMtime, now, recentMs);
 }
-
-function sharesTag(a: PatrolNodeInput | undefined, b: PatrolNodeInput | undefined): boolean {
-  if (!a?.tags || !b?.tags || a.tags.length === 0) return false;
-  return b.tags.some((t) => a.tags!.includes(t));
-}
-
 export function pickPatrolBatch(input: PatrolGraphInput, states: Map<string, PatrolNodeState>): PatrolBatch | null {
   const nodes = input.nodes;
   if (nodes.length === 0) return null;
-  const size = Math.max(1, Math.min(input.batchSize ?? 5, nodes.length));
-  const recentMs = input.recentMs ?? PATROL_RECENT_MS;
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const ids = new Set(byId.keys());
-  const adj = buildAdjacency(input.links, ids);
-  const oldest = byOldest(states);
-
-  let primary = "";
-  let tier: 1 | 2 | 3 | 4 = 4;
-
-  // Tier 1: hot changes, newest edit/touch first.
-  const hot = nodes.filter((n) => isHotChange(n, stateOf(states, n.id), input.now, recentMs));
-  if (hot.length > 0) {
-    hot.sort((a, b) => Math.max(b.mtime, b.botTouchedAt || 0) - Math.max(a.mtime, a.botTouchedAt || 0) || oldest(a.id, b.id));
-    primary = hot[0].id;
-    tier = 1;
-  }
-
-  // Tier 2: flagged error, then flagged warn, then never-patrolled blind spots.
-  if (!primary) {
-    const patrolTimes = nodes.map((n) => stateOf(states, n.id).lastPatrolAt).sort((a, b) => a - b);
-    const medianPatrol = patrolTimes[Math.floor(patrolTimes.length / 2)] || 0;
-    // A flagged node is due again only once it is no newer than the median, so a persistent
-    // lesion is revisited often without starving the rest of the vault.
-    const lesionDue = (id: string) => stateOf(states, id).lastPatrolAt <= medianPatrol;
-    const errs = nodes.filter((n) => stateOf(states, n.id).lastHealth === "error" && lesionDue(n.id)).map((n) => n.id).sort(oldest);
-    const warns = nodes.filter((n) => stateOf(states, n.id).lastHealth === "warn" && lesionDue(n.id)).map((n) => n.id).sort(oldest);
-    const blind = nodes.filter((n) => stateOf(states, n.id).lastPatrolAt === 0).map((n) => n.id).sort(oldest);
-    const pick = errs[0] ?? warns[0] ?? blind[0];
-    if (pick) {
-      primary = pick;
-      tier = 2;
+  const index = new Map(nodes.map((v, i) => [v.id, i]));
+  const rank = new Map([...index.keys()].sort().map((id, i) => [id, i]));
+  let slots = nodes.length * 11;
+  for (const targets of input.links.values()) slots += 2 * targets.length;
+  for (const n of nodes) slots += n.tags?.length ?? 0;
+  const data = floats(slots);
+  let k = nodes.length * 11;
+  for (const [src, targets] of input.links) {
+    const a = index.get(src);
+    if (a === undefined) continue;
+    for (const dst of targets) {
+      const b = index.get(dst);
+      if (b !== undefined && a !== b) { data[k++] = a; data[k++] = b; }
     }
   }
-
-  // Tier 3: knowledge cluster — hub/index note with children, else the folder holding the oldest note.
-  let clusterMembers: string[] = [];
-  if (!primary) {
-    const oldestId = nodes.map((n) => n.id).sort(oldest)[0];
-    const hubs = nodes
-      .map((n) => ({ id: n.id, deg: adj.get(n.id)?.size || 0 }))
-      .filter((h) => h.deg >= 2)
-      .sort((a, b) => oldest(a.id, b.id) || b.deg - a.deg);
-    // Prefer a hub whose own cluster still contains stale notes; hubs rotate by oldest lastPatrolAt.
-    const hubStaleEnough =
-      hubs.length > 0 && stateOf(states, hubs[0].id).lastPatrolAt <= stateOf(states, oldestId).lastPatrolAt;
-    if (hubs.length > 0 && hubStaleEnough) {
-      primary = hubs[0].id;
-      clusterMembers = [...(adj.get(primary) || [])];
-      tier = 3;
-    } else {
-      const seed = oldestId;
-      const folder = byId.get(seed)!.folder;
-      const sib = nodes.filter((n) => n.folder === folder).map((n) => n.id);
-      primary = seed;
-      if (sib.length >= 2) {
-        clusterMembers = sib.filter((id) => id !== seed);
-        tier = 3;
-      } else {
-        tier = 4;
-      }
+  const edges = (k - nodes.length * 11) / 2, folders = new Map<string, number>(), tags = new Map<string, number>();
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i] as PatrolNodeInput & { x?: number; y?: number };
+    const s = states.get(n.id), j = i * 11;
+    if (!folders.has(n.folder)) folders.set(n.folder, folders.size);
+    data[j] = n.mtime; data[j + 1] = n.botTouchedAt || 0;
+    data[j + 2] = s?.lastPatrolAt ?? 0; data[j + 3] = s?.lastCheckedMtime ?? 0;
+    data[j + 4] = s?.lastHealth === "error" ? 2 : s?.lastHealth === "warn" ? 1 : 0;
+    data[j + 5] = folders.get(n.folder)!; data[j + 6] = rank.get(n.id)!;
+    data[j + 7] = n.x ?? NaN; data[j + 8] = n.y ?? 0; data[j + 9] = k;
+    for (const tag of n.tags ?? []) {
+      if (!tags.has(tag)) tags.set(tag, tags.size);
+      data[k++] = tags.get(tag)!;
     }
+    data[j + 10] = k;
   }
-
-  const chosen: string[] = [primary];
-  const companions = { oneHop: [] as string[], folder: [] as string[], rotation: [] as string[] };
-  const has = (id: string) => chosen.includes(id);
-  const pNode = byId.get(primary)!;
-  const pState = stateOf(states, primary);
-
-  const addFrom = (cands: string[], bucket: string[]) => {
-    for (const id of cands) {
-      if (chosen.length >= size) break;
-      if (has(id) || !ids.has(id)) continue;
-      chosen.push(id);
-      bucket.push(id);
-    }
-  };
-
-  const oneHop = [...(adj.get(primary) || [])].sort(oldest);
-  const sameFolder = nodes.filter((n) => n.id !== primary && n.folder === pNode.folder).map((n) => n.id).sort(oldest);
-  const sameTag = nodes.filter((n) => n.id !== primary && sharesTag(pNode, n)).map((n) => n.id).sort(oldest);
-
-  if (tier === 1) {
-    addFrom(oneHop, companions.oneHop);
-    addFrom(sameFolder, companions.folder);
-  } else if (tier === 2) {
-    const lesion = pState.lastHealth === "warn" || pState.lastHealth === "error";
-    if (lesion) {
-      addFrom(sameFolder, companions.folder);
-      addFrom(sameTag, companions.folder);
-      addFrom(oneHop, companions.oneHop);
-    } else {
-      addFrom(oneHop, companions.oneHop);
-      addFrom(sameFolder, companions.folder);
-    }
-  } else if (tier === 3) {
-    addFrom([...clusterMembers].sort(oldest), companions.oneHop);
-    addFrom(sameFolder, companions.folder);
-  } else {
-    addFrom(oneHop, companions.oneHop);
-    addFrom(sameFolder, companions.folder);
+  const size = Math.min(nodes.length, Math.ceil(input.batchSize ?? 5));
+  const count = kernel().patrol(nodes.length, edges, input.now, input.recentMs ?? PATROL_RECENT_MS, Math.max(1, size));
+  const v = floats(slots);
+  const chosen: string[] = [], oneHop: string[] = [], folder: string[] = [], rotation: string[] = [];
+  const buckets = [oneHop, folder, rotation];
+  for (let i = 0; i < count; i++) {
+    const id = nodes[v[2 * i + 1]].id;
+    chosen.push(id);
+    if (i) buckets[v[2 * i + 2] - 1].push(id);
   }
-
-  // Tier 4 fallback fill: oldest lastPatrolAt across the whole vault (nearby first on ties).
-  if (chosen.length < size) {
-    const p = pNode as PatrolNodeInput & { x?: number; y?: number };
-    const rest = nodes.filter((n) => !has(n.id)).map((n) => n.id);
-    rest.sort((a, b) => {
-      const d = stateOf(states, a).lastPatrolAt - stateOf(states, b).lastPatrolAt;
-      if (d !== 0) return d;
-      const na = byId.get(a) as PatrolNodeInput & { x?: number; y?: number };
-      const nb = byId.get(b) as PatrolNodeInput & { x?: number; y?: number };
-      if (p.x !== undefined && na.x !== undefined && nb.x !== undefined) {
-        const da = Math.hypot((na.x || 0) - (p.x || 0), (na.y || 0) - (p.y || 0));
-        const db = Math.hypot((nb.x || 0) - (p.x || 0), (nb.y || 0) - (p.y || 0));
-        if (da !== db) return da - db;
-      }
-      return a < b ? -1 : a > b ? 1 : 0;
-    });
-    addFrom(rest, companions.rotation);
-  }
-
-  return { primary, nodes: chosen, tier, companions };
+  return { primary: chosen[0], nodes: chosen, tier: v[0] as PatrolBatch["tier"], companions: { oneHop, folder, rotation } };
 }
 
 /** Record a completed read-only inspection for one node. */
@@ -276,94 +157,12 @@ export interface PatrolStation {
 export function choosePatrolStation(input: PatrolStationInput): PatrolStation | null {
   const targets = input.targets.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
   if (targets.length === 0) return null;
-  const R = Math.max(4, input.eyeballRadius || 0);
-  const clearance = input.targetClearance ?? 56;
-  let cx = 0, cy = 0;
-  for (const t of targets) { cx += t.x; cy += t.y; }
-  cx /= targets.length; cy /= targets.length;
-  let envelope = 0;
-  let maxNodeR = 0;
-  for (const t of targets) {
-    envelope = Math.max(envelope, Math.hypot(t.x - cx, t.y - cy) + (t.r ?? 0));
-    maxNodeR = Math.max(maxNodeR, t.r ?? 0);
-  }
-  // Centre-to-centre requirement: eyeball rim clears the node rim by the safety margin.
-  const required = R + Math.max(clearance, maxNodeR + 28);
-  const margin = R + 32;
-  const vw = input.viewport.width, vh = input.viewport.height;
-  const minX = margin, maxX = vw - margin, minY = margin, maxY = vh - margin;
-  const inside = (x: number, y: number) => Boolean(input.unbounded) || (maxX >= minX && maxY >= minY && x >= minX && x <= maxX && y >= minY && y <= maxY);
-  const clampX = (x: number) => Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), x));
-  const clampY = (y: number) => Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), y));
-
-  const targetGap = (x: number, y: number) => {
-    let m = Infinity;
-    for (const t of targets) m = Math.min(m, Math.hypot(t.x - x, t.y - y) - (t.r ?? 0) * 0);
-    return m;
-  };
-  const otherGap = (x: number, y: number) => {
-    let m = Infinity;
-    for (const o of input.others) {
-      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
-      m = Math.min(m, Math.hypot(o.x - x, o.y - y) - (o.r ?? 0));
-    }
-    return m;
-  };
-  const evaluate = (x: number, y: number) => {
-    const targetMin = targetGap(x, y);
-    const otherMin = otherGap(x, y);
-    return { x, y, targetMin, otherMin, satisfied: targetMin >= required };
-  };
-  const cap = R + 40;
-  const score = (c: { x: number; y: number; targetMin: number; otherMin: number; satisfied: boolean }) => {
-    const dCent = Math.hypot(c.x - cx, c.y - cy);
-    if (c.satisfied) {
-      // Prefer open surroundings; mild penalty for long vessels.
-      return 1e6 + Math.min(c.otherMin, cap) * 1.0 + Math.min(c.targetMin, required * 1.6) * 0.1 - dCent * 0.12;
-    }
-    // Crowded: maximise the minimum distance to the inspected targets first.
-    return c.targetMin * 10 + Math.min(c.otherMin, cap) * 0.2 - dCent * 0.02;
-  };
-
-  const prevOff = input.previous;
-  const prev = prevOff ? { x: cx + prevOff.x, y: cy + prevOff.y } : null;
-  if (prev && Number.isFinite(prev.x) && Number.isFinite(prev.y) && inside(prev.x, prev.y)) {
-    const e = evaluate(prev.x, prev.y);
-    const dCent = Math.hypot(prev.x - cx, prev.y - cy);
-    const limit = Math.max(envelope * 1.75, required) + R * 1.5 + 40;
-    if (e.satisfied && dCent <= limit && e.otherMin >= R * 0.6) {
-      return { ...e, required, kept: true, ox: prevOff!.x, oy: prevOff!.y };
-    }
-  }
-
-  const base = Math.max(envelope, 1);
-  const radii: number[] = [];
-  for (const f of [1.15, 1.3, 1.45, 1.6, 1.75]) radii.push(base * f);
-  for (const f of [1.0, 1.25, 1.5]) radii.push(envelope + required * f);
-  const cands: Array<ReturnType<typeof evaluate>> = [];
-  const ANGLES = 24;
-  for (const rad of radii) {
-    for (let a = 0; a < ANGLES; a++) {
-      const ang = (a / ANGLES) * Math.PI * 2 - Math.PI / 2;
-      const x = cx + Math.cos(ang) * rad;
-      const y = cy + Math.sin(ang) * rad;
-      if (inside(x, y)) cands.push(evaluate(x, y));
-      else {
-        const qx = clampX(x), qy = clampY(y);
-        cands.push(evaluate(qx, qy));
-      }
-    }
-  }
-  // Viewport centre fallback when the safe rect collapsed.
-  if (cands.length === 0) cands.push(evaluate(vw / 2, vh / 2));
-  let best = cands[0];
-  let bestScore = score(best);
-  for (let i = 1; i < cands.length; i++) {
-    const sc = score(cands[i]);
-    if (sc > bestScore + 1e-9) { best = cands[i]; bestScore = sc; }
-  }
-  // If the previous station is still valid but was not kept above (e.g. neighbour gap), fine.
-  return { ...best, required, kept: false, ox: best.x - cx, oy: best.y - cy };
+  const v = floats(Math.max(8, 3 * (targets.length + input.others.length)));
+  let i = 0;
+  for (const group of [targets, input.others]) for (const p of group) { v[i++] = p.x; v[i++] = p.y; v[i++] = p.r ?? 0; }
+  kernel().patrol_station(targets.length, input.others.length, input.eyeballRadius, input.targetClearance ?? 56,
+    input.viewport.width, input.viewport.height, +!!input.unbounded, input.previous?.x ?? NaN, input.previous?.y ?? NaN);
+  return { x: v[0], y: v[1], targetMin: v[2], otherMin: v[3], required: v[4], satisfied: v[2] >= v[4], kept: !!v[5], ox: v[6], oy: v[7] };
 }
 
 export type PersistentMarkerKind = "warn" | "error";
@@ -413,17 +212,16 @@ export function buildPatrolActivationLinks(
   const out: PatrolActivationLink[] = [];
   const indexOf = new Map<string, number>();
   order.forEach((o, i) => { if (!indexOf.has(o.nodeId)) indexOf.set(o.nodeId, i); });
-  const seen = new Set<string>();
-  for (const [a, b] of edges) {
-    if (a === b) continue;
-    const ia = indexOf.get(a), ib = indexOf.get(b);
-    // Both endpoints must be batch nodes that have really finished (present in completedOrder).
-    if (ia === undefined || ib === undefined) continue;
-    const key = a < b ? a + "\u0000" + b : b + "\u0000" + a;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const later = Math.max(ia, ib);
-    out.push({ from: a, to: b, kind: "edge", activateIndex: later, activateAt: order[later].finishedAt });
+  let v = words(edges.length * 2);
+  for (let i = 0; i < edges.length; i++) {
+    v[i * 2] = indexOf.get(edges[i][0]) ?? 0xffffffff;
+    v[i * 2 + 1] = indexOf.get(edges[i][1]) ?? 0xffffffff;
+  }
+  const count = kernel().edge_order(edges.length);
+  v = words(edges.length * 2);
+  for (let i = 0; i < count; i++) {
+    const [from, to] = edges[v[2 * i]], later = v[2 * i + 1];
+    out.push({ from, to, kind: "edge", activateIndex: later, activateAt: order[later].finishedAt });
   }
   return out;
 }
@@ -438,12 +236,10 @@ export function patrolVisualRevealTimes(
   order: Array<{ finishedAt: number }>,
   minGapMs = PATROL_VISUAL_STAGGER_MS
 ): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < order.length; i++) {
-    const real = order[i].finishedAt;
-    out.push(i === 0 ? real : Math.max(real, out[i - 1] + minGapMs));
-  }
-  return out;
+  const v = floats(order.length);
+  for (let i = 0; i < order.length; i++)v[i] = order[i].finishedAt;
+  kernel().reveals(order.length, minGapMs);
+  return Array.from(v.subarray(0, order.length));
 }
 
 export const PATROL_YIELD_FADE_MS = 180;
@@ -455,6 +251,5 @@ export const PATROL_YIELD_FADE_MS = 180;
 export function patrolYieldFade(elapsedMs: number, durationMs = PATROL_YIELD_FADE_MS): number {
   if (elapsedMs <= 0) return 1;
   if (elapsedMs >= durationMs) return 0;
-  const u = elapsedMs / durationMs;
-  return 1 - u * u * (3 - 2 * u);
+  return kernel().shrink(elapsedMs / durationMs);
 }

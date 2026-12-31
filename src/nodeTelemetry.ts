@@ -1,3 +1,7 @@
+import { linkDegrees } from "./vaultHealth";
+import { eraseText, kernel, putText, words } from "./pulseKernel";
+import { matchesRules, securityRules } from "./v24Guard";
+import { observeNote } from "./scanReads";
 import { App, EventRef, TAbstractFile, TFile } from "obsidian";
 import { ConstellationSettings, isPathProtected as sharedIsPathProtected } from "./types";
 import { getExtStrings } from "./i18n";
@@ -85,7 +89,17 @@ export interface VaultTelemetrySummary {
   recentAttachments: AttachmentArrival[];
 }
 
-const STALE_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000;
+const ALERTS = ["none", "secret", "protected", "conflict", "removed", "oscillation", "done", "status", "broken", "external", "diff"] as const;
+
+function telemetryFlags(settings: ConstellationSettings, exempt: boolean, words: number, previous: number, age: number) {
+  return kernel().telemetry_flags(words, previous, age, +exempt,
+    settings.emptyStubWords ?? 15, settings.bloatedWords ?? 3000, settings.staleDays ?? 30, settings.massDeletionPct ?? 50);
+}
+
+function activeTargets(links: Record<string, number> | undefined, source?: string) {
+  return links ? Object.keys(links).filter(to => to !== source && links[to] > 0) : [];
+}
+
 const CONFLICT_WINDOW_MS = 8000;
 const ATTACHMENT_EXTS = new Set([
   "png",
@@ -103,26 +117,6 @@ const ATTACHMENT_EXTS = new Set([
   "pptx",
 ]);
 
-const SECRET_PATTERNS: RegExp[] = [
-  /\bsk-[A-Za-z0-9_-]{20,}\b/,
-  /\bghp_[A-Za-z0-9]{25,}\b/,
-  /\bgho_[A-Za-z0-9]{25,}\b/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
-  /\bxox[baprs]-[A-Za-z0-9-]{16,}\b/,
-];
-
-function countWordsAndLines(content: string): { words: number; lines: number } {
-  if (!content) return { words: 0, lines: 0 };
-  const lines = content.split(/\r?\n/).length;
-  const cjk = (content.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
-  const latin = (
-    content
-      .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ")
-      .match(/[A-Za-z0-9_'-]+/g) || []
-  ).length;
-  return { words: cjk + latin, lines };
-}
 
 export function localDateIso(d: Date = new Date()): string {
   const y = d.getFullYear();
@@ -133,41 +127,30 @@ export function localDateIso(d: Date = new Date()): string {
 
 export function detectSecretRisk(content: string): boolean {
   if (!content || content.length < 16) return false;
+  const re = securityRules().telemetry;
+  if (!re.test(content)) return false;
   const cleaned = content
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\b[0-9a-fA-F]{64}\b/g, " ")
     .replace(/\b[0-9a-fA-F]{40}\b/g, " ")
     .replace(/\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g, " ");
-  for (const re of SECRET_PATTERNS) {
-    if (re.test(cleaned)) return true;
-  }
-  return false;
+  return re.test(cleaned);
 }
 
-function findFirstIssueLine(content: string, todayIso: string): number {
-  const lines = content.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const ln = lines[i];
-    if (/- \[ \].*?(?:📅|due:|@due\()?\s*(\d{4}-\d{2}-\d{2})/i.test(ln)) {
-      const m = ln.match(/(\d{4}-\d{2}-\d{2})/);
-      if (m && m[1] < todayIso) return i;
-    }
-    if (detectSecretRisk(ln)) return i;
+function measureNote(content: string, today: string) {
+  // The scanner returns JS code-unit positions, never the text of a match.
+  words(4);
+  putText(content, today);
+  try { kernel().note_metrics(content.length, today.length, 0); }
+  finally { eraseText(content.length + today.length); }
+  const v = words(4);
+  let first = v[2];
+  const raw = securityRules().telemetry.test(content);
+  if (raw) {
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length && i < first; i++)if (detectSecretRisk(lines[i])) { first = i; break; }
   }
-  return 0;
-}
-
-function countOverdueTasks(content: string, todayIso: string): number {
-  let overdue = 0;
-  const lines = content.split(/\r?\n/);
-  for (const line of lines) {
-    if (!/^\s*[-*+]\s+\[\s\]/.test(line)) continue;
-    const m = line.match(/(?:📅|due:|@due\()\s*(\d{4}-\d{2}-\d{2})/i);
-    if (m && m[1] < todayIso) {
-      overdue++;
-    }
-  }
-  return overdue;
+  return { words: v[0], lines: v[1], overdue: v[3], first: first === 0xffffffff ? 0 : first, risk: raw && detectSecretRisk(content) };
 }
 
 export class NodeTelemetryStore {
@@ -184,6 +167,9 @@ export class NodeTelemetryStore {
   private eventRefs: EventRef[] = [];
   private debounceTimers = new Map<string, number>();
   private linkRebuildTimer: number | null = null;
+  private startupPending = false;
+  private pendingEdits = new WeakSet<TFile>();
+  private generation = 0;
   private humanFocusPath: string | null = null;
   private lastHumanEditAt = new Map<string, number>();
   private lastBotWriteAt = new Map<string, { botId: string; botName: string; ts: number }>();
@@ -207,7 +193,9 @@ export class NodeTelemetryStore {
     this.initialized = true;
 
     this.refreshHumanFocus();
-    this.scheduleFullMetadataScan(300);
+    this.startupPending = true;
+    this.patrolRan = false;
+    this.scheduleLinkIndexRebuild(300);
 
     this.eventRefs.push(
       this.app.vault.on("create", (file) => this.handleVaultCreate(file))
@@ -261,7 +249,11 @@ export class NodeTelemetryStore {
       window.clearTimeout(this.linkRebuildTimer);
       this.linkRebuildTimer = null;
     }
+    for (const pending of this.pendingBotWrites.values()) clearTimeout(pending.timer);
+    this.pendingBotWrites.clear();
+    this.pendingEdits = new WeakSet();
     this.initialized = false;
+    this.generation++;
   }
 
   public getHumanFocusPath(): string | null {
@@ -360,7 +352,7 @@ export class NodeTelemetryStore {
       const timer = setTimeout(() => {
         const cur = this.nodes.get(norm);
         this.pendingBotWrites.delete(norm);
-        if (cur && cur.lastModifiedAt === snapMtime && cur.words === snapWords) {
+        if (this.initialized && cur === snap && cur.lastModifiedAt === snapMtime && cur.words === snapWords) {
           cur.unpersistedWrite = true;
           const ext = getExtStrings(this.getSettings().language);
           this.onMonitorPulse?.({
@@ -387,7 +379,7 @@ export class NodeTelemetryStore {
         prevHumanTs > 0 &&
         now - prevHumanTs <= CONFLICT_WINDOW_MS
       ) {
-        if (!actors.includes("Jerry")) actors.push("Jerry");
+        actors.push(getExtStrings(this.getSettings().language).hcHumanEdit);
         if (!actors.includes(botName)) actors.push(botName);
       }
 
@@ -526,6 +518,7 @@ export class NodeTelemetryStore {
     const norm = file.path.replace(/\\/g, "/");
     const snap = this.ensureNode(norm);
     const now = Date.now();
+    this.pendingEdits.add(file);
     snap.lastLifecycle = "modified";
     snap.lastModifiedAt = file.stat.mtime || now;
 
@@ -538,7 +531,7 @@ export class NodeTelemetryStore {
       this.lastHumanEditAt.set(norm, now);
       if (prevBot && now - prevBot.ts <= CONFLICT_WINDOW_MS) {
         snap.concurrentConflict = true;
-        snap.conflictActors = ["Jerry", prevBot.botName];
+        snap.conflictActors = [getExtStrings(this.getSettings().language).hcHumanEdit, prevBot.botName];
       }
     } else {
       snap.lastChangeSource = "external";
@@ -551,6 +544,7 @@ export class NodeTelemetryStore {
     if (!(file instanceof TFile) || file.extension !== "md") return;
     const oldNorm = oldPath.replace(/\\/g, "/");
     const newNorm = file.path.replace(/\\/g, "/");
+    this.cancelPathTimers(oldNorm);
     const existing = this.nodes.get(oldNorm);
     if (existing) {
       this.nodes.delete(oldNorm);
@@ -570,6 +564,7 @@ export class NodeTelemetryStore {
       label: getExtStrings(this.getSettings().language).tpRenamed,
       ttlMs: 12000,
     });
+    this.scheduleFileScan(file, 300);
     this.scheduleLinkIndexRebuild(400);
     this.onChanged?.();
   }
@@ -577,12 +572,26 @@ export class NodeTelemetryStore {
   private handleVaultDelete(file: TAbstractFile): void {
     if (!(file instanceof TFile) || file.extension !== "md") return;
     const norm = file.path.replace(/\\/g, "/");
+    this.cancelPathTimers(norm);
     this.nodes.delete(norm);
     this.scheduleLinkIndexRebuild(400);
     this.onChanged?.();
   }
 
+  private cancelPathTimers(path: string): void {
+    const debounce = this.debounceTimers.get(path);
+    if (debounce !== undefined) window.clearTimeout(debounce);
+    this.debounceTimers.delete(path);
+    const pending = this.pendingBotWrites.get(path);
+    if (pending) clearTimeout(pending.timer);
+    this.pendingBotWrites.delete(path);
+    this.editHistory.delete(path);
+    this.lastHumanEditAt.delete(path);
+    this.lastBotWriteAt.delete(path);
+  }
+
   private scheduleFileScan(file: TFile, delayMs: number): void {
+    if (this.startupPending) return;
     const key = file.path.replace(/\\/g, "/");
     const prev = this.debounceTimers.get(key);
     if (prev !== undefined) window.clearTimeout(prev);
@@ -593,34 +602,32 @@ export class NodeTelemetryStore {
     this.debounceTimers.set(key, id);
   }
 
-  private scheduleFullMetadataScan(delayMs: number): void {
-    if (this.linkRebuildTimer !== null) window.clearTimeout(this.linkRebuildTimer);
-    this.linkRebuildTimer = window.setTimeout(() => {
-      this.linkRebuildTimer = null;
-      this.rebuildLinkAndCacheIndex();
-      // Lightweight async content scan for task overdue / words / secret guardrails in small batches
-      const files = this.app.vault.getMarkdownFiles();
-      void this.scanFilesGradually(files);
-    }, delayMs);
-  }
-
   private scheduleLinkIndexRebuild(delayMs: number): void {
-    if (this.linkRebuildTimer !== null) window.clearTimeout(this.linkRebuildTimer);
+    // The first deadline covers the current vault, including any changes
+    // during startup. A burst of metadata events must never replace it.
+    if (this.linkRebuildTimer !== null) {
+      if (this.startupPending) return;
+      window.clearTimeout(this.linkRebuildTimer);
+    }
     this.linkRebuildTimer = window.setTimeout(() => {
       this.linkRebuildTimer = null;
-      this.rebuildLinkAndCacheIndex();
-      this.onChanged?.();
+      const initial = this.startupPending;
+      this.startupPending = false;
+      const files = this.rebuildLinkAndCacheIndex(initial);
+      if (initial) void this.scanFilesGradually(files);
+      else this.onChanged?.();
     }, delayMs);
   }
 
   private async scanFilesGradually(files: TFile[]): Promise<void> {
-    const batchSize = 24;
+    const batchSize = 24, gen = this.generation;
     for (let i = 0; i < files.length; i += batchSize) {
-      if (!this.initialized) return;
+      if (!this.initialized || gen !== this.generation) return;
       const chunk = files.slice(i, i + batchSize);
-      await Promise.all(chunk.map((f) => this.scanSingleFile(f, true)));
-      await new Promise((r) => window.setTimeout(r, 15));
+      await Promise.all(chunk.map(f => this.scanSingleFile(f, true)));
+      if (i + batchSize < files.length) await new Promise(r => window.setTimeout(r, 15));
     }
+    if (!this.initialized || gen !== this.generation) return;
     if (!this.patrolRan) {
       this.patrolRan = true;
       this.runInitialHealthPatrol();
@@ -669,62 +676,48 @@ export class NodeTelemetryStore {
 
   private async scanSingleFile(file: TFile, initialScan = false): Promise<void> {
     const norm = file.path.replace(/\\/g, "/");
-    const snap = this.ensureNode(norm);
+    const gen = this.generation;
+    const current = () => this.initialized && gen === this.generation &&
+      this.app.vault.getAbstractFileByPath(norm) === file && !this.debounceTimers.has(norm);
+    if (!current()) return;
+    let content: string;
+    try { content = await observeNote(this.app, file); }
+    catch { return; } // Expired or deleted. Never publish the previous version.
+    if (!current()) return;
 
+    const snap = this.ensureNode(norm);
     const settings = this.getSettings();
     const ext = getExtStrings(settings.language);
-    const exemptList = (settings.exemptFolders || []).map((f) => f.trim().toLowerCase()).filter(Boolean);
-    const isExempt = exemptList.some((ex) => norm.toLowerCase().includes(ex));
-    const massDelRatio = Math.max(0.1, Math.min(0.95, (settings.massDeletionPct ?? 50) / 100));
-    const oscLimit = Math.max(2, settings.oscillationThreshold ?? 5);
-    const staleMs = Math.max(1, settings.staleDays ?? 30) * 86400 * 1000;
-    const stubLimit = Math.max(1, settings.emptyStubWords ?? 15);
-    const bloatLimit = Math.max(500, settings.bloatedWords ?? 3000);
-
-    // Capture previous values BEFORE applyMetadataCache updates snap!
-    const prevWords = snap.words;
-    const prevTasksDone = snap.tasksDone;
-    const prevStatus = snap.frontmatterStatus;
-    const prevBroken = snap.brokenLinks;
-    const prevOutLinks = snap.outLinks;
-
-    this.applyMetadataCache(file, snap);
-    if (!initialScan && snap.outLinks > prevOutLinks) {
-      snap.lastNewLinkAt = Date.now();
+    const prevWords = snap.words, prevTasksDone = snap.tasksDone;
+    const prevStatus = snap.frontmatterStatus, prevBroken = snap.brokenLinks;
+    if (!initialScan) {
+      this.applyMetadataCache(file, snap);
+      this.applyLinks(snap, activeTargets(this.app.metadataCache.resolvedLinks?.[norm], norm).length, false);
     }
-
-    let massDeletion = false;
-    try {
-      const content = await this.app.vault.cachedRead(file);
-      const { words, lines } = countWordsAndLines(content);
-      if (!initialScan && (prevWords > 0 || snap.lines > 0)) {
-        snap.deltaWords = words - prevWords;
-        snap.deltaLines = lines - snap.lines;
-        if (!isExempt && prevWords >= 30 && (words === 0 || (prevWords - words) / prevWords >= massDelRatio)) {
-          massDeletion = true;
-        }
-      }
-      snap.words = words;
-      snap.lines = lines;
-      snap.isEmptyStub = !isExempt && words < stubLimit;
-      snap.isBloated = !isExempt && words >= bloatLimit;
-      snap.hasSecretRisk = !isExempt && detectSecretRisk(content);
-      const todayIso = localDateIso();
-      snap.tasksOverdue = countOverdueTasks(content, todayIso);
-      snap.firstIssueLine = findFirstIssueLine(content, todayIso);
-    } catch {
-      // Ignore transient read race on deleted/moved files
-    }
-
+    const stats = measureNote(content, localDateIso());
+    const { words, lines } = stats;
     const mtime = file.stat?.mtime || 0;
-    const mtimeChanged = mtime > 0 && mtime !== snap.lastModifiedAt;
+    const edited = this.pendingEdits.delete(file);
+    const changed = edited || (mtime > 0 && mtime !== snap.lastModifiedAt);
+    const exempt = matchesRules(norm, settings.exemptFolders || [], false);
+    const flags = telemetryFlags(settings, exempt, words, prevWords, mtime ? Date.now() - mtime : 0);
+    const comparable = !initialScan && (prevWords > 0 || snap.lines > 0);
+    snap.deltaWords = comparable ? words - prevWords : 0;
+    snap.deltaLines = comparable ? lines - snap.lines : 0;
+    snap.words = words;
+    snap.lines = lines;
+    snap.isEmptyStub = !!(flags & 1);
+    snap.isBloated = !!(flags & 2);
+    snap.isStale = !!(flags & 4);
+    snap.hasSecretRisk = stats.risk && !exempt;
+    snap.tasksOverdue = stats.overdue;
+    snap.firstIssueLine = stats.first;
     snap.lastModifiedAt = mtime;
-    snap.isStale = !isExempt && mtime > 0 && Date.now() - mtime > staleMs;
     snap.isProtected = this.isPathProtected(norm);
     snap.isHumanFocused = this.humanFocusPath === norm;
 
     if (!initialScan) {
-      if (mtimeChanged || snap.deltaWords !== 0) {
+      if (changed || snap.deltaWords !== 0) {
         snap.unpersistedWrite = false;
         const pend = this.pendingBotWrites.get(norm);
         if (pend) {
@@ -734,35 +727,39 @@ export class NodeTelemetryStore {
       }
       const now = Date.now();
       const recentBotWrite = snap.recentActors.some((b) => b.action === "write" && now - b.ts < 10000);
-      snap.ghostExternalEdit = !snap.isHumanFocused && !recentBotWrite && (mtimeChanged || snap.deltaWords !== 0);
+      snap.ghostExternalEdit = !snap.isHumanFocused && !recentBotWrite && (changed || snap.deltaWords !== 0);
 
       const hist = (this.editHistory.get(norm) || []).filter((ts) => now - ts <= 60000);
-      hist.push(now);
-      this.editHistory.set(norm, hist);
+      if (edited) hist.push(now);
+      if (hist.length) this.editHistory.set(norm, hist); else this.editHistory.delete(norm);
+      const alert = ALERTS[kernel().telemetry_alert(+snap.hasSecretRisk, +snap.isProtected, +snap.concurrentConflict,
+        +((flags & 8) !== 0), edited ? hist.length : 0, settings.oscillationThreshold ?? 5,
+        +(snap.tasksDone > prevTasksDone), +(!!snap.frontmatterStatus && snap.frontmatterStatus !== prevStatus),
+        +(snap.brokenLinks > prevBroken), +snap.ghostExternalEdit, +(!!snap.deltaLines || !!snap.deltaWords))];
 
-      if (snap.hasSecretRisk) {
+      if (alert === "secret") {
         this.onMonitorPulse?.({ roleHint: "guard", nodePath: norm, state: "error", direction: "read", label: ext.tpSecret, ttlMs: 12000 });
         this.onStreamEvent?.({ type: "secret_risk", node: norm, ts: now });
-      } else if (snap.isProtected) {
+      } else if (alert === "protected") {
         this.onMonitorPulse?.({ roleHint: "guard", nodePath: norm, state: "error", direction: "read", label: ext.tpProtected, ttlMs: 12000 });
-      } else if (snap.concurrentConflict) {
+      } else if (alert === "conflict") {
         this.onMonitorPulse?.({ roleHint: "guard", nodePath: norm, state: "error", direction: "read", label: ext.tpConflict, ttlMs: 12000 });
         this.onStreamEvent?.({ type: "conflict", node: norm, ts: now });
-      } else if (massDeletion) {
+      } else if (alert === "removed") {
         this.onMonitorPulse?.({ roleHint: "guard", nodePath: norm, state: "error", direction: "read", label: ext.tpMassDel, ttlMs: 12000 });
-      } else if (hist.length >= oscLimit) {
+      } else if (alert === "oscillation") {
         this.onMonitorPulse?.({ roleHint: "qa", nodePath: norm, state: "waiting", direction: "read", label: `${ext.tpOscillation} ×${hist.length}`, ttlMs: 12000 });
-      } else if (snap.tasksDone > prevTasksDone && snap.tasksTotal > 0) {
+      } else if (alert === "done") {
         this.onMonitorPulse?.({ roleHint: "exec", nodePath: norm, state: "writing", direction: "write", label: `${ext.tpTaskDone} ${snap.tasksDone}/${snap.tasksTotal}`, ttlMs: 12000 });
         this.onStreamEvent?.({ type: "task_done", node: norm, done: snap.tasksDone, total: snap.tasksTotal, ts: now });
-      } else if (snap.frontmatterStatus && snap.frontmatterStatus !== prevStatus) {
+      } else if (alert === "status") {
         this.onMonitorPulse?.({ roleHint: "knowledge", nodePath: norm, state: "writing", direction: "write", label: `${ext.tpStatus} ${snap.frontmatterStatus}`, ttlMs: 12000 });
-      } else if (snap.brokenLinks > prevBroken) {
+      } else if (alert === "broken") {
         this.onMonitorPulse?.({ roleHint: "knowledge", nodePath: norm, state: "waiting", direction: "read", label: `${ext.tpBroken} ×${snap.brokenLinks}`, ttlMs: 12000 });
         this.onStreamEvent?.({ type: "broken_link", node: norm, count: snap.brokenLinks, ts: now });
-      } else if (snap.ghostExternalEdit) {
+      } else if (alert === "external") {
         this.onMonitorPulse?.({ roleHint: "guard", nodePath: norm, state: "waiting", direction: "read", label: ext.tpGhost, ttlMs: 10000 });
-      } else if (snap.deltaLines !== 0 || snap.deltaWords !== 0) {
+      } else if (alert === "diff") {
         const diffLbl =
           snap.deltaLines !== 0
             ? `${snap.deltaLines > 0 ? "+" : ""}${snap.deltaLines}${ext.tpEditLines}`
@@ -820,37 +817,33 @@ export class NodeTelemetryStore {
     snap.tasksOpen = Math.max(0, total - done);
   }
 
-  private rebuildLinkAndCacheIndex(): void {
+  private applyLinks(snap: NodeTelemetrySnapshot, count: number, initial: boolean): void {
+    if (!initial && count > snap.outLinks) snap.lastNewLinkAt = Date.now();
+    snap.outLinks = count;
+    snap.isOrphan = !count && !snap.inLinks;
+    snap.brokenLinks = activeTargets(this.app.metadataCache.unresolvedLinks?.[snap.path]).length;
+  }
+
+  private rebuildLinkAndCacheIndex(initial: boolean): TFile[] {
     const files = this.app.vault.getMarkdownFiles();
-    const resolved = this.app.metadataCache.resolvedLinks || {};
-    const unresolved = this.app.metadataCache.unresolvedLinks || {};
-    const inCount = new Map<string, number>();
-
-    for (const src of Object.keys(resolved)) {
-      const targets = resolved[src];
-      if (!targets) continue;
-      for (const dst of Object.keys(targets)) {
-        inCount.set(dst, (inCount.get(dst) || 0) + 1);
-      }
-    }
-
-    const now = Date.now();
+    const { incoming, outgoing } = linkDegrees(this.app.metadataCache.resolvedLinks, files);
+    const now = Date.now(), settings = this.getSettings();
     for (const file of files) {
       const norm = file.path.replace(/\\/g, "/");
       const snap = this.ensureNode(norm);
       this.applyMetadataCache(file, snap);
-
-      const outMap = resolved[file.path] || resolved[norm] || {};
-      const unresMap = unresolved[file.path] || unresolved[norm] || {};
-      snap.outLinks = Object.keys(outMap).length;
-      snap.inLinks = inCount.get(file.path) || inCount.get(norm) || 0;
-      snap.brokenLinks = Object.keys(unresMap).length;
-      snap.isOrphan = snap.outLinks === 0 && snap.inLinks === 0;
+      snap.inLinks = incoming.get(norm) || 0;
+      this.applyLinks(snap, outgoing.get(norm) || 0, initial);
       snap.lastModifiedAt = file.stat?.mtime || snap.lastModifiedAt;
-      snap.isStale = snap.lastModifiedAt > 0 && now - snap.lastModifiedAt > STALE_THRESHOLD_MS;
+      if (!initial) {
+        const age = snap.lastModifiedAt ? now - snap.lastModifiedAt : 0;
+        const exempt = matchesRules(norm, settings.exemptFolders || [], false);
+        snap.isStale = !!(telemetryFlags(settings, exempt, snap.words, snap.words, age) & 4);
+      }
       snap.isProtected = this.isPathProtected(norm);
       snap.isHumanFocused = this.humanFocusPath === norm;
     }
+    return files;
   }
 
   public getGraphContext(nodePath: string): Record<string, unknown> | null {
@@ -859,12 +852,12 @@ export class NodeTelemetryStore {
     if (!snap) return null;
     const resolved = this.app.metadataCache.resolvedLinks || {};
     const unresolved = this.app.metadataCache.unresolvedLinks || {};
-    const outgoing = Object.keys(resolved[snap.path] || {});
+    const outgoing = activeTargets(resolved[snap.path], snap.path);
     const incoming: string[] = [];
     for (const [srcPath, targets] of Object.entries(resolved)) {
-      if (targets && targets[snap.path]) incoming.push(srcPath);
+      if (targets && srcPath !== snap.path && targets[snap.path] > 0) incoming.push(srcPath);
     }
-    const brokenTargets = Object.keys(unresolved[snap.path] || {});
+    const brokenTargets = activeTargets(unresolved[snap.path]);
     return {
       path: snap.path,
       words: snap.words,

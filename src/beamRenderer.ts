@@ -1,4 +1,5 @@
-import { drawVessel, vesselCurve, vesselWidth, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS } from "./livingVessel";
+import { kernel, floats } from "./pulseKernel";
+import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS } from "./livingVessel";
 import {
   AgentActivityState,
   AgentProfile,
@@ -7,37 +8,44 @@ import {
   ConstellationSettings,
   MissingLinkCandidate,
   basenameOf,
-  hexToRgbString,
 } from "./types";
 import { ScreenPoint } from "./graphLayout";
 import { allocateInnermostPcbLane, allocatePortSlot, computeFixedPcbLaneBusX, computePcbTraceGeometry, liftDarkTraceRgb, pcbTransferFrame } from "./jellyfishPhysics";
 import { NodeTelemetrySnapshot } from "./nodeTelemetry";
-import { BeamBudget, rgbOf, v25Palette } from "./v25Model";
+import { BeamBudget, MAX_ANIMATED_BEAMS, rgbOf, v25Palette } from "./v25Model";
 
 const GROW_MS = 280;
 const EXIT_MS = 380;
 const RIPPLE_MS = 380;
 const HANDOFF_MS = 2600;
 
-interface BeamState {
-  key: string;
+interface RenderedLink {
   botId: string;
-  bot: AgentProfile;
   nodeId: string;
-  nodeLabel: string;
+  isContext: boolean;
+  arcX: number;
+  arcY: number;
   state: AgentActivityState;
   direction: BeamDirection;
   isError: boolean;
   isStalled: boolean;
   isProtectedAlert: boolean;
   isTest: boolean;
+}
+
+interface BeamState extends RenderedLink {
+  key: string;
+  bot: AgentProfile;
+  routeBend?: number;
+  lastRouteAt?: number;
+  curve?: Float64Array;
   phase: "growing" | "active" | "exiting";
   startedAt: number;
   exitedAt: number;
   rippled: boolean;
   targetIdx: number;
-  targetTotal: number;
   tributaryNodeIds: string[];
+  roles: Map<string, number>;
 }
 
 interface NodeRipple {
@@ -75,14 +83,6 @@ interface HandoffArc {
   toDy: number;
 }
 
-export interface ClickablePill {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  nodeId: string;
-}
-
 export interface ClickableRadar {
   x1: number;
   y1: number;
@@ -112,16 +112,18 @@ export interface RenderContextInput {
   coords: Map<string, ScreenPoint>;
   spotlightBotId: string | null;
   repairModeOpen?: boolean;
+  demo?: boolean;
   heatMap: Map<string, number>;
   orphanIds: Set<string>;
   missingLinks: MissingLinkCandidate[];
   missingNodes?: Map<string, number>;
   nodeRadii?: Map<string, number>;
+  reducedMotion?: boolean;
   resolveTargetNodeIds: (session: BotSession, coords: Map<string, ScreenPoint>) => string[];
   getBotAnchorPoint: (botId: string) => ScreenPoint | null;
   getBotHandoffAnchorPoint: (botId: string) => ScreenPoint | null;
   getOneHopNeighbors: (nodePath: string) => string[];
-  veilCtx?: CanvasRenderingContext2D | null;
+  hasNativeLink?: (a: string, b: string) => boolean;
   getNodeTelemetry?: (nodeId: string) => NodeTelemetrySnapshot | null;
   humanFocusNodeId?: string | null;
   graphScale?: number;
@@ -129,37 +131,20 @@ export interface RenderContextInput {
   codexScreenPt?: ScreenPoint | null;
   codexEyeR?: number;
   codexWriteNodeIds?: string[];
-  nativeLinks?: Array<[string, string]>;
+  codexVesselNodeIds?: string[];
   beamBudget?: BeamBudget;
 }
 
-function easeOutCubic(t: number): number {
-  const clamped = Math.max(0, Math.min(1, t));
-  return 1 - Math.pow(1 - clamped, 3);
-}
-
-function cubicPoint(
-  p0: ScreenPoint,
-  p1: ScreenPoint,
-  p2: ScreenPoint,
-  p3: ScreenPoint,
-  t: number
-): ScreenPoint {
-  const mt = 1 - t;
-  const mt2 = mt * mt;
-  const t2 = t * t;
-  return {
-    x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
-    y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
-  };
-}
+const BEAM_STRIDE = 106; // row layout in rust/src/beam.rs
+function easeOutCubic(t: number) { return kernel().ease_out(t); }
 
 export class BeamRenderer {
   private beamStates = new Map<string, BeamState>();
-  private veilCanvas: HTMLCanvasElement | null = null;
-  private veilCtx: CanvasRenderingContext2D | null = null;
-  private veilAlpha = 0;
-  private smoothAnchors: Map<string, { x: number; y: number }> = new Map();
+  private smoothAnchors = new Map<string, ScreenPoint & { at: number; pulse: number; breath: number }>();
+  private renderedLinks: RenderedLink[] = [];
+
+  /** Borrowed until the next render. Excludes closing lines and radar-only targets. */
+  public getRenderedLinks(): readonly RenderedLink[] { return this.renderedLinks; }
   private activeWriteSourceKeys: Set<string> = new Set();
   private writeZapPulses: Array<{ originId: string; rgb: string; startedAt: number; seed: number; eye?: boolean }> = [];
   private nodeBounceUntil: Map<string, number> = new Map();
@@ -182,7 +167,6 @@ export class BeamRenderer {
   private afterglows = new Map<string, NodeAfterglow>();
   private handoffArcs: HandoffArc[] = [];
 
-  public clickablePills: ClickablePill[] = [];
   public clickableRadars: ClickableRadar[] = [];
   public clickableMissingLinks: ClickableMissingLink[] = [];
 
@@ -248,42 +232,34 @@ export class BeamRenderer {
   }
 
   public clearTestVisuals(): void {
-    for (const [k, b] of Array.from(this.beamStates.entries())) {
+    this.renderedLinks = this.renderedLinks.filter(link => !link.isTest);
+    for (const [k, b] of this.beamStates) {
       if (b.isTest) this.beamStates.delete(k);
     }
     this.ripples = this.ripples.filter((r) => !r.isTest);
-    for (const [k, a] of Array.from(this.afterglows.entries())) {
+    for (const [k, a] of this.afterglows) {
       if (a.isTest) this.afterglows.delete(k);
     }
     this.handoffArcs = this.handoffArcs.filter((h) => !h.isTest);
   }
 
-  public getPrimaryLabeledNodeIds(spotlightBotId: string | null): Set<string> {
+  public getActiveLinkedNodeIds(spotlightBotId: string | null): Set<string> {
     const out = new Set<string>();
     for (const beam of this.beamStates.values()) {
       if (beam.phase === "exiting") continue;
       if (spotlightBotId && beam.botId !== spotlightBotId) continue;
-      if (beam.nodeId) out.add(beam.nodeId);
-    }
-    return out;
-  }
-
-  public getActiveLinkedNodeIds(spotlightBotId: string | null): Set<string> {
-    const out = new Set<string>();
-    for (const beam of this.beamStates.values()) {
-      if (beam.exitedAt !== null) continue;
-      if (spotlightBotId && beam.botId !== spotlightBotId) continue;
       out.add(beam.nodeId);
+      for (const id of beam.tributaryNodeIds) out.add(id);
     }
     return out;
   }
 
   public clearAll(): void {
     this.beamStates.clear();
+    this.renderedLinks.length = 0;
     this.ripples = [];
     this.afterglows.clear();
     this.handoffArcs = [];
-    this.clickablePills = [];
     this.clickableRadars = [];
     this.clickableMissingLinks = [];
     this.smoothAnchors.clear();
@@ -311,10 +287,11 @@ export class BeamRenderer {
 
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, width, height);
-    this.clickablePills = [];
     this.clickableRadars = [];
     this.clickableMissingLinks = [];
 
+    this.renderedLinks.length = 0;
+    for (const [id, expiry] of this.nodeBounceUntil) if (perfNow >= expiry) this.nodeBounceUntil.delete(id);
     const P25 = v25Palette(isDarkTheme);
     const budget = input.beamBudget || new BeamBudget();
     const bodyR = (id: string) => Math.max(3, input.nodeRadii?.get(id) ?? 6);
@@ -594,38 +571,38 @@ export class BeamRenderer {
     //      direct beam from the Bot's avatar directly to C.
     const desiredKeys = new Set<string>();
     const neighborCache = new Map<string, Set<string>>();
-    const hasNativeObsidianLink = (a: string, b: string): boolean => {
-      let na = neighborCache.get(a);
-      if (!na) {
-        na = new Set(input.getOneHopNeighbors(a));
-        neighborCache.set(a, na);
+    const neighbors = (id: string) => {
+      let found = neighborCache.get(id);
+      if (!found) {
+        found = new Set(input.getOneHopNeighbors(id));
+        neighborCache.set(id, found);
       }
-      if (na.has(b)) return true;
-      let nb = neighborCache.get(b);
-      if (!nb) {
-        nb = new Set(input.getOneHopNeighbors(b));
-        neighborCache.set(b, nb);
-      }
-      return nb.has(a);
+      return found;
     };
+    const hasNativeObsidianLink = input.hasNativeLink ?? ((a: string, b: string) => neighbors(a).has(b) || neighbors(b).has(a));
+    // Keep an existing root when a packet merely permutes the same notes.
+    // Never retain a removed target, or infer a target from screen proximity.
+    const existingRoots = new Map<string, string[]>();
+    for (const beam of this.beamStates.values()) {
+      if (beam.phase === "exiting") continue;
+      let roots = existingRoots.get(beam.botId);
+      if (!roots) existingRoots.set(beam.botId, roots = []);
+      roots.push(beam.nodeId);
+    }
 
     for (const session of sessions.values()) {
-      const targetIds = input.resolveTargetNodeIds(session, coords);
-      const allTouched: string[] = [];
-      const seen = new Set<string>();
-      for (const id of targetIds) {
-        if (id && coords.has(id) && !seen.has(id)) {
-          seen.add(id);
-          allTouched.push(id);
-        }
-      }
-      for (const cp of session.contextPaths ?? []) {
-        if (cp && coords.has(cp) && !seen.has(cp)) {
-          seen.add(cp);
-          allTouched.push(cp);
-        }
-      }
-      if (allTouched.length === 0) continue;
+      const roles = new Map<string, number>();
+      const reads = new Set(session.readTargets), writes = new Set(session.writeTargets);
+      const addTarget = (id: string, context: boolean) => {
+        if (!id || !coords.has(id) || roles.has(id)) return;
+        roles.set(id, kernel().beam_role(+writes.has(id), +reads.has(id), +context, +(session.direction === "write")));
+      };
+      for (const id of input.resolveTargetNodeIds(session, coords)) addTarget(id, false);
+      for (const id of session.contextPaths ?? []) addTarget(id, true);
+      if (!roles.size) continue;
+      const allTouched = [...new Set([
+        ...(existingRoots.get(session.bot.id) || []).filter(id => roles.has(id)), ...roles.keys(),
+      ])];
 
       const directNodes: string[] = [allTouched[0]];
       const nativeLinkedMap = new Map<string, string[]>();
@@ -635,14 +612,14 @@ export class BeamRenderer {
         const cand = allTouched[i];
         let parentDirect: string | null = null;
         for (const dn of directNodes) {
-          if (hasNativeObsidianLink(dn, cand)) {
+          if (!input.demo && !session.isTest && hasNativeObsidianLink(dn, cand)) {
             parentDirect = dn;
             break;
           }
         }
         if (parentDirect) {
           const list = nativeLinkedMap.get(parentDirect)!;
-          if (list.length < 6) list.push(cand);
+          list.push(cand);
         } else {
           // No Obsidian link exists -> avatar splits out its own direct beam to this node
           directNodes.push(cand);
@@ -650,23 +627,24 @@ export class BeamRenderer {
         }
       }
 
-      const targetTotal = directNodes.length;
       for (let dIdx = 0; dIdx < directNodes.length; dIdx++) {
         const primaryNodeId = directNodes[dIdx];
         const tributaryNodeIds = nativeLinkedMap.get(primaryNodeId) ?? [];
+        const role = roles.get(primaryNodeId);
+        const direction = role === 1 ? "write" : "read";
         const key = `${session.bot.id}::${primaryNodeId}`;
         desiredKeys.add(key);
         const existing = this.beamStates.get(key);
         if (existing) {
           existing.bot = session.bot;
           existing.state = session.state;
-          existing.direction = session.direction;
+          if (role !== 2) existing.direction = direction;
+          existing.isContext = role === 2;
+          existing.roles = roles;
           existing.isError = session.isError;
           existing.isStalled = session.isStalled;
           existing.isProtectedAlert = session.isProtectedAlert;
           existing.isTest = session.isTest;
-          existing.targetIdx = dIdx;
-          existing.targetTotal = targetTotal;
           existing.tributaryNodeIds = tributaryNodeIds;
           if (existing.phase === "exiting") {
             existing.phase = "growing";
@@ -679,9 +657,11 @@ export class BeamRenderer {
             botId: session.bot.id,
             bot: session.bot,
             nodeId: primaryNodeId,
-            nodeLabel: basenameOf(primaryNodeId),
+            arcX: 0, arcY: 0,
             state: session.state,
-            direction: session.direction,
+            direction,
+            isContext: role === 2,
+            roles,
             isError: session.isError,
             isStalled: session.isStalled,
             isProtectedAlert: session.isProtectedAlert,
@@ -691,14 +671,13 @@ export class BeamRenderer {
             exitedAt: 0,
             rippled: false,
             targetIdx: dIdx,
-            targetTotal,
             tributaryNodeIds,
           });
         }
       }
     }
 
-    for (const [key, beam] of Array.from(this.beamStates.entries())) {
+    for (const [key, beam] of this.beamStates) {
       if (!desiredKeys.has(key) && beam.phase !== "exiting") {
         beam.phase = "exiting";
         beam.exitedAt = perfNow;
@@ -719,62 +698,10 @@ export class BeamRenderer {
       }
     }
 
-    // 4.5 Three-tier Atmospheric Focus Veil: Primary A (100% crisp) > Called B/C/D (82% crisp) > Unlinked nodes (softly dimmed)
-    const primaryPts: ScreenPoint[] = [];
-    const tributaryPts: ScreenPoint[] = [];
-    for (const beam of this.beamStates.values()) {
-      if (beam.phase === "exiting") continue;
-      if (spotlightBotId && beam.botId !== spotlightBotId) continue;
-      const pA = coords.get(beam.nodeId);
-      if (pA) primaryPts.push(pA);
-      for (const tid of beam.tributaryNodeIds) {
-        const pB = coords.get(tid);
-        if (pB) tributaryPts.push(pB);
-      }
-    }
-    const targetVeil = 0; // Keep graph canvas background 100% seamless with Obsidian window
-    this.veilAlpha += (targetVeil - this.veilAlpha) * 0.16;
-    if (input.veilCtx) {
-      input.veilCtx.clearRect(0, 0, width, height);
-    }
-    if (this.veilAlpha > 0.01 && width > 4 && height > 4) {
-      if (!this.veilCanvas) {
-        this.veilCanvas = document.createElement("canvas");
-        this.veilCtx = this.veilCanvas.getContext("2d");
-      }
-      const vw = Math.max(1, Math.round(width));
-      const vh = Math.max(1, Math.round(height));
-      if (this.veilCanvas.width !== vw || this.veilCanvas.height !== vh) {
-        this.veilCanvas.width = vw;
-        this.veilCanvas.height = vh;
-      }
-      const vctx = this.veilCtx;
-      if (vctx) {
-        vctx.clearRect(0, 0, vw, vh);
-        vctx.globalCompositeOperation = "source-over";
-        const veilOpacity = (isDarkTheme ? 0.52 : 0.46) * this.veilAlpha;
-        vctx.fillStyle = isDarkTheme
-          ? `rgba(11, 15, 25, ${veilOpacity.toFixed(3)})`
-          : `rgba(214, 224, 235, ${veilOpacity.toFixed(3)})`;
-        vctx.fillRect(0, 0, vw, vh);
-
-        // Uniform atmospheric veil with ZERO wide circular halo cutouts:
-        // Unconnected nodes (even immediate neighbors) stay cleanly dimmed;
-        // ONLY the exact connected nodes are rendered bright & breathing on the top overlay canvas.
-
-        vctx.globalCompositeOperation = "source-over";
-        if (input.veilCtx) {
-          input.veilCtx.drawImage(this.veilCanvas, 0, 0, width, height);
-        } else {
-          ctx.drawImage(this.veilCanvas, 0, 0, width, height);
-        }
-      }
-    }
-
     // 4.8 Tributary Flow Curves: Called/Referenced nodes (B, C, D) -> Primary Node (A)
     for (const beam of this.beamStates.values()) {
       const pA = coords.get(beam.nodeId);
-      if (!pA || beam.tributaryNodeIds.length === 0) continue;
+      if (input.demo || beam.isTest || !pA || beam.tributaryNodeIds.length === 0) continue;
       const isDimmed = Boolean(repairModeOpen) || (spotlightBotId !== null && spotlightBotId !== beam.botId);
       let fade = isDimmed ? 0.32 : 1;
       if (beam.phase === "exiting") {
@@ -784,19 +711,25 @@ export class BeamRenderer {
       }
       if (fade <= 0.02) continue;
 
-      const rgb = rgbOf(beam.isError || beam.isProtectedAlert ? P25.err : beam.direction === "write" ? P25.write : P25.read);
-      let drawnTributaries = 0;
-      for (let ti = 0; ti < beam.tributaryNodeIds.length; ti++) {
-        const pB = coords.get(beam.tributaryNodeIds[ti]);
-        if (!pB) continue;
+      for (const nodeId of beam.tributaryNodeIds) {
+        const pB = coords.get(nodeId);
+        if (!pB || (beam.phase === "exiting" && !hasNativeObsidianLink(beam.nodeId, nodeId))) continue;
         const dx = pA.x - pB.x;
         const dy = pA.y - pB.y;
         const dist = Math.hypot(dx, dy);
         if (dist < 6) continue;
-        drawnTributaries++;
+        const role = beam.roles.get(nodeId);
+        const rgb = rgbOf(beam.isError || beam.isProtectedAlert ? P25.err : role === 1 ? P25.write : P25.read);
+        if (beam.phase !== "exiting" && pB.x >= 8 && pB.x <= width - 8 && pB.y >= 8 && pB.y <= height - 8) {
+          this.renderedLinks.push({
+            arcX: (pA.x + pB.x) / 2, arcY: (pA.y + pB.y) / 2,
+            nodeId, botId: beam.botId, state: beam.state, direction: role === 1 ? "write" : "read", isContext: role === 2,
+            isError: beam.isError, isProtectedAlert: beam.isProtectedAlert, isStalled: beam.isStalled, isTest: beam.isTest,
+          });
+        }
 
         // Highlight directly along Obsidian's OWN native straight graph edge (zero invented curves)
-        const grad = ctx.createLinearGradient(pB.x, pB.y, pA.x, pA.y);
+        const grad = role === 1 ? ctx.createLinearGradient(pA.x, pA.y, pB.x, pB.y) : ctx.createLinearGradient(pB.x, pB.y, pA.x, pA.y);
         grad.addColorStop(0, `rgba(${rgb}, ${((isDarkTheme ? 0.72 : 0.56) * fade).toFixed(3)})`);
         grad.addColorStop(0.55, `rgba(${rgb}, ${((isDarkTheme ? 0.92 : 0.86) * fade).toFixed(3)})`);
         grad.addColorStop(1, `rgba(${rgb}, ${((isDarkTheme ? 1.0 : 0.98) * fade).toFixed(3)})`);
@@ -821,7 +754,7 @@ export class BeamRenderer {
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(pB.x, pB.y, bodyR(beam.tributaryNodeIds[ti]) + 2.5, 0, Math.PI * 2);
+        ctx.arc(pB.x, pB.y, bodyR(nodeId) + 2.5, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(${rgb}, ${(0.8 * fade).toFixed(3)})`;
         ctx.lineWidth = 1.3;
         ctx.stroke();
@@ -831,25 +764,31 @@ export class BeamRenderer {
 
     }
 
-    // 5. Render Tight Crisp Node Afterglow Rings (zero wide fog halo)
-    for (const [nodeId, glow] of Array.from(this.afterglows.entries())) {
+    // 5. Do not spend a canvas state pair per historical node. Preserve
+    // draw order and alpha for overlapping rings and retain offscreen TTLs.
+    let paintingGlows = false;
+    for (const [nodeId, glow] of this.afterglows) {
       if (nowMs >= glow.expiresAt) {
         this.afterglows.delete(nodeId);
         continue;
       }
       const pt = coords.get(nodeId);
       if (!pt) continue;
+      const r = bodyR(nodeId) + (glow.isProtectedAlert ? 4 : 3), extent = r + 2;
+      if (pt.x < -extent || pt.y < -extent || pt.x > width + extent || pt.y > height + extent) continue;
+      if (!paintingGlows) {
+        ctx.save();
+        ctx.lineWidth = 1.5;
+        paintingGlows = true;
+      }
       const remain = Math.max(0, (glow.expiresAt - nowMs) / Math.max(1, glow.expiresAt - glow.startedAt));
       const alpha = remain * (isDarkTheme ? 0.62 : 0.54);
-      const r = bodyR(nodeId) + (glow.isProtectedAlert ? 4 : 3);
-      ctx.save();
       ctx.beginPath();
       ctx.strokeStyle = `rgba(${glow.rgb}, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = 1.5;
       ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.restore();
     }
+    if (paintingGlows) ctx.restore();
 
     // 6. Render Ripples
     for (let i = this.ripples.length - 1; i >= 0; i--) {
@@ -861,6 +800,7 @@ export class BeamRenderer {
       }
       const pt = coords.get(rip.nodeId);
       if (!pt) continue;
+      drawContactLight(ctx, pt, bodyR(rip.nodeId), elapsed, rip.color, isDarkTheme ? 1 : 0.75, input.reducedMotion);
       const p = easeOutCubic(elapsed / rip.durationMs);
       const radius = bodyR(rip.nodeId) + 1 + p * rip.maxRadius;
       const alpha = (1 - p) * (isDarkTheme ? 0.65 : 0.55);
@@ -875,8 +815,6 @@ export class BeamRenderer {
 
     // 7. Render Beams (4-Step Anti-Overlap Router: Unified Direction + Global Lane Separation + Midpoint Repulsion + Overpass Casing)
     const nodeRingMap = new Map<string, { color: string; rgb: string; isAlert: boolean; dim: boolean; botName: string; anchor: ScreenPoint }[]>();
-    const placedPills: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-
     interface RoutedBeam {
       beam: BeamState;
       anchor: ScreenPoint;
@@ -892,24 +830,28 @@ export class BeamRenderer {
       colorRgb: string;
       colorHex: string;
       p0: ScreenPoint;
-      p1: ScreenPoint;
-      p2: ScreenPoint;
+      breath: number;
       p3: ScreenPoint;
     }
 
     const routed: RoutedBeam[] = [];
 
+    // Exactly one DOM sample and one integration step per Bot and frame,
+    // independent of the number of its live, offscreen or fading links.
+    const previousAnchors = this.smoothAnchors;
+    this.smoothAnchors = new Map();
     for (const beam of this.beamStates.values()) {
-      const rawAnchor = input.getBotAnchorPoint(beam.botId);
-      if (!rawAnchor) continue;
-      const prevSmooth = this.smoothAnchors.get(beam.botId);
-      const anchor: ScreenPoint = prevSmooth
-        ? {
-            x: prevSmooth.x + (rawAnchor.x - prevSmooth.x) * 0.28,
-            y: prevSmooth.y + (rawAnchor.y - prevSmooth.y) * 0.28,
-          }
-        : { x: rawAnchor.x, y: rawAnchor.y };
-      this.smoothAnchors.set(beam.botId, anchor);
+      let anchor = this.smoothAnchors.get(beam.botId);
+      if (!anchor) {
+        const rawAnchor = input.getBotAnchorPoint(beam.botId);
+        if (!rawAnchor) continue;
+        const prev = previousAnchors.get(beam.botId);
+        const smooth = floats(4);
+        kernel().anchor(prev?.x ?? 0, prev?.y ?? 0, rawAnchor.x, rawAnchor.y, +!!prev, perfNow, perfNow - (prev?.at ?? perfNow));
+        anchor = { x: smooth[0], y: smooth[1], at: perfNow, pulse: smooth[2], breath: smooth[3] };
+        this.smoothAnchors.set(beam.botId, anchor);
+      }
+      const { pulse, breath } = anchor;
       const target = coords.get(beam.nodeId);
       if (!target) continue;
 
@@ -933,14 +875,16 @@ export class BeamRenderer {
         progress = easeOutCubic(rawP);
         if (rawP >= 1) {
           beam.phase = "active";
-          if (!beam.rippled) {
+          if (!beam.rippled && !beam.isContext) {
             beam.rippled = true;
             this.nodeBounceUntil.set(beam.nodeId, perfNow + 220);
-            const isWriteFlash = beam.direction === "write" || beam.state === "writing";
+            const isWriteFlash = beam.direction === "write";
+            const color = beam.isProtectedAlert || beam.isError ? P25.err
+              : beam.state === "waiting" || beam.isStalled ? P25.warn : isWriteFlash ? P25.write : P25.read;
             this.ripples.push({
               nodeId: beam.nodeId,
-              color: beam.isProtectedAlert || beam.isError ? P25.err : isWriteFlash ? P25.write : P25.read,
-              rgb: rgbOf(beam.isProtectedAlert || beam.isError ? P25.err : isWriteFlash ? P25.write : P25.read),
+              color,
+              rgb: rgbOf(color),
               startedAt: perfNow,
               maxRadius: beam.isProtectedAlert ? 20 : isWriteFlash ? 16 : 12,
               durationMs: RIPPLE_MS,
@@ -955,10 +899,10 @@ export class BeamRenderer {
       const isAlertError = beam.isProtectedAlert || beam.isError || beam.state === "error";
       const isAlertWarn = !isAlertError && (beam.state === "waiting" || beam.isStalled);
       const isThinking = !isAlertError && !isAlertWarn && (beam.state === "thinking" || beam.state === "coding");
-      const isWriting = !isAlertError && !isAlertWarn && !isThinking && (beam.direction === "write" || beam.state === "writing");
+      const isWriting = !beam.isContext && !isAlertError && !isAlertWarn && !isThinking && beam.direction === "write";
 
-      const alertPulse = isAlertError || isAlertWarn ? 0.58 + 0.42 * Math.sin(perfNow * 0.0055) : 1;
-      const effAlpha = alpha * dimMult * alertPulse;
+      const alertPulse = isAlertError || isAlertWarn ? pulse : 1;
+      const effAlpha = alpha * dimMult * alertPulse * (beam.isContext && !isAlertError && !isAlertWarn ? 0.68 : 1);
 
       const colorHex = isAlertError
         ? P25.err
@@ -986,106 +930,73 @@ export class BeamRenderer {
         flowsFromNode,
         colorRgb,
         colorHex,
-        p0: { x: anchor.x, y: anchor.y },
-        p1: { x: anchor.x, y: anchor.y },
-        p2: { x: target.x, y: target.y },
-        p3: { x: target.x, y: target.y },
+        p0: anchor, p3: target, breath,
       });
     }
 
-    // Step 1 & 2: Deterministic top-to-bottom sort + Global Multi-Lane Fan-Out along chord normal
-    routed.sort((a, b) => {
-      if (Math.abs(a.anchor.y - b.anchor.y) > 2) return a.anchor.y - b.anchor.y;
-      if (Math.abs(a.target.y - b.target.y) > 2) return a.target.y - b.target.y;
-      return `${a.beam.botId}:${a.beam.nodeId}`.localeCompare(`${b.beam.botId}:${b.beam.nodeId}`);
-    });
+    // Preserve insertion order within an avatar. Moving targets no longer
+    // steal each other's lane, photon phase or last animation slot.
+    routed.sort((a, b) => a.anchor.y - b.anchor.y || a.beam.botId.localeCompare(b.beam.botId));
 
-    const totalBeams = routed.length;
-    for (let idx = 0; idx < totalBeams; idx++) {
-      const rb = routed[idx];
-      const dx = rb.p3.x - rb.p0.x;
-      const dy = rb.p3.y - rb.p0.y;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      // Consistent normal orientation pointing vertically upward when chord runs right->left
-      let nx = -dy / dist;
-      let ny = dx / dist;
-      if (ny > 0) {
-        nx = -nx;
-        ny = -ny;
-      }
-      const maxOffset = Math.min(96, dist * 0.24);
-      const rawLane = (idx - (totalBeams - 1) * 0.5) * 24;
-      const laneOffset = Math.max(-maxOffset, Math.min(maxOffset, rawLane));
-
-      rb.p1 = {
-        x: rb.p0.x + dx * 0.34 + nx * laneOffset * 0.85,
-        y: rb.p0.y + dy * 0.14 + ny * laneOffset * 0.85,
-      };
-      rb.p2 = {
-        x: rb.p0.x + dx * 0.68 + nx * laneOffset * 0.55,
-        y: rb.p0.y + dy * 0.84 + ny * laneOffset * 0.55,
-      };
-    }
-
-    // Step 3: 2-Pass Midpoint Repulsion (t = 0.35 / 0.50 / 0.65) to separate close parallel beams
-    const sampleTs = [0.35, 0.5, 0.65];
-    const minSep = 20;
-    for (let iter = 0; iter < 2; iter++) {
-      for (let i = 0; i < totalBeams; i++) {
-        for (let j = i + 1; j < totalBeams; j++) {
-          const a = routed[i];
-          const b = routed[j];
-          for (const t of sampleTs) {
-            const pa = cubicPoint(a.p0, a.p1, a.p2, a.p3, t);
-            const pb = cubicPoint(b.p0, b.p1, b.p2, b.p3, t);
-            let vx = pb.x - pa.x;
-            let vy = pb.y - pa.y;
-            const d = Math.hypot(vx, vy);
-            if (d < minSep) {
-              if (d < 0.5) {
-                vx = 0;
-                vy = 1;
-              } else {
-                vx /= d;
-                vy /= d;
-              }
-              const push = (minSep - d) * 0.42;
-              const w1 = 1 - t;
-              const w2 = t;
-              a.p1.x -= vx * push * w1;
-              a.p1.y -= vy * push * w1;
-              a.p2.x -= vx * push * w2;
-              a.p2.y -= vy * push * w2;
-              b.p1.x += vx * push * w1;
-              b.p1.y += vy * push * w1;
-              b.p2.x += vx * push * w2;
-              b.p2.y += vy * push * w2;
-            }
-          }
-        }
+    // Route, repel and sample all beams in a single call.
+    const eye = input.codexScreenPt;
+    const vessels = input.codexVesselNodeIds;
+    const tail = routed.length * BEAM_STRIDE;
+    const geometry = floats(tail + (vessels?.length ?? 0) * 2);
+    let tips = 0;
+    if (eye && vessels && routed.length) {
+      for (const id of vessels) {
+        const tip = coords.get(id);
+        if (!tip) continue;
+        geometry[tail + tips * 2] = tip.x;
+        geometry[tail + tips * 2 + 1] = tip.y;
+        tips++;
       }
     }
+    for (let i = 0; i < routed.length; i++) {
+      const row = routed[i], k = i * BEAM_STRIDE;
+      geometry[k] = row.anchor.x; geometry[k + 1] = row.anchor.y;
+      geometry[k + 6] = row.target.x; geometry[k + 7] = row.target.y;
+      geometry[k + 8] = row.progress; geometry[k + 9] = +row.flowsFromNode;
+      geometry[k + 10] = row.beam.targetIdx;
+      geometry[k + 11] = row.isAlertError || row.isAlertWarn ? 1 : row.isThinking ? 2 : row.isWriting ? 3 : 0;
+      geometry[k + 12] = +!!row.beam.curve;
+      const body = input.nodeRadii?.get(row.beam.nodeId);
+      geometry[k + 13] = body == null ? 0 : -(body + 1.5);
+      if (row.beam.curve) geometry.set(row.beam.curve, k + 14);
+      geometry[k + 104] = row.beam.routeBend ?? NaN;
+      geometry[k + 105] = perfNow - (row.beam.lastRouteAt ?? perfNow);
+    }
+    kernel().beam_paths(routed.length, perfNow, eye?.x ?? 0, eye?.y ?? 0, eye ? input.codexEyeR ?? 14 : 0, tips);
 
     // Step 4: Draw Routed Beams bottom-to-top by avatar rank so higher-ranked (topmost) avatars ALWAYS layer above lower ones
     const casingStroke = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(214, 224, 235, 0.9)";
 
     const animated = new Set<RoutedBeam>();
-    const mergedBots = new Set<string>();
+    // Reserve motion for the eye, without ever dropping connected targets
+    // when the shared animated-beam budget runs out.
+    const botLimit = MAX_ANIMATED_BEAMS - Math.min(2, tips);
     for (const rb of routed) {
-      if (rb.beam.phase === "exiting" || rb.isDimmed) continue;
+      if (rb.beam.phase === "exiting" || rb.isDimmed || rb.beam.isContext) continue;
+      if (budget.count() >= botLimit) break;
       if (budget.take()) animated.add(rb);
     }
     for (let ri = routed.length - 1; ri >= 0; ri--) {
       const rb = routed[ri];
-      const isAnimated = animated.has(rb);
-      if (!isAnimated && rb.beam.phase !== "exiting" && !rb.isDimmed) {
-        if (mergedBots.has(rb.beam.botId)) continue;
-        mergedBots.add(rb.beam.botId);
-        rb.effAlpha *= 0.4;
+      const offset = ri * BEAM_STRIDE;
+      (rb.beam.curve ??= new Float64Array(8)).set(geometry.subarray(offset, offset + 8));
+      rb.beam.routeBend = geometry[offset + 104];
+      rb.beam.lastRouteAt = perfNow;
+      // Keep the eye readable even when both actors share a destination.
+      // Do not dim safety warnings or a deliberately spotlighted Bot.
+      if (tips && !rb.isAlertError && !rb.isAlertWarn && rb.beam.botId !== spotlightBotId) {
+        rb.effAlpha *= vessels?.includes(rb.beam.nodeId) ? 0.52 : 0.72;
       }
+      const isAnimated = animated.has(rb);
+      if (!isAnimated && !rb.beam.isContext && rb.beam.phase !== "exiting" && !rb.isDimmed &&
+          !rb.isAlertError && !rb.isAlertWarn) rb.effAlpha *= 0.55;
       const {
         beam,
-        target,
         isDimmed,
         progress,
         effAlpha,
@@ -1097,14 +1008,13 @@ export class BeamRenderer {
         colorRgb,
         colorHex,
         p0,
-        p1,
-        p2,
+        breath,
         p3,
       } = rb;
 
       ctx.save();
       ctx.lineCap = "round";
-      const steps = Math.max(16, Math.round(32 * progress));
+      const k = ri * BEAM_STRIDE, steps = geometry[k + 12];
 
       const beamGrad = flowsFromNode
         ? ctx.createLinearGradient(p3.x, p3.y, p0.x, p0.y)
@@ -1115,11 +1025,9 @@ export class BeamRenderer {
 
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
-        const rawU = i / steps;
-        const t = flowsFromNode ? 1 - rawU * progress : rawU * progress;
-        const pt = cubicPoint(p0, p1, p2, p3, t);
-        if (i === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
+        const j = k + 14 + 2 * i;
+        if (!i) ctx.moveTo(geometry[j], geometry[j + 1]);
+        else ctx.lineTo(geometry[j], geometry[j + 1]);
       }
 
       // Overpass bridge casing so crossing beams read as clean layered tracks instead of tangled color blobs
@@ -1131,8 +1039,8 @@ export class BeamRenderer {
         ctx.stroke();
       }
 
-      // All active main beams strictly smooth luminous SOLID Bezier curves (dark 2.4px-2.8px, light 2.0px-2.4px, zero dashed lines, zero shadowBlur)
-      const beamBreath = isThinking ? 0.86 + 0.14 * Math.sin(perfNow * 0.0038) : 1;
+      // Keep the read/write distinction and direction of travel on the same curve.
+      const beamBreath = isThinking ? breath : 1;
       const dashed = !isWriting && !isThinking && !isAlertError && !isAlertWarn;
       ctx.setLineDash(dashed ? [6, 5] : []);
       if (dashed) ctx.lineDashOffset = isAnimated ? perfNow * 0.02 : 0;
@@ -1161,36 +1069,18 @@ export class BeamRenderer {
       // Traveling semantic photon beads (direction respects read: node->Bot vs write: Bot->node)
       ctx.setLineDash([]);
       if (isAnimated && progress > 0.45 && effAlpha > 0.12) {
-        const speed = isAlertError || isAlertWarn
-          ? 0.0011
-          : isThinking
-            ? 0.0009
-            : isWriting
-              ? 0.0022
-              : 0.0019;
-        const beadOffsets = isAlertError || isAlertWarn
-          ? [0, -0.28, -0.56]
-          : isWriting
-            ? [0, -0.33, -0.66]
-            : isThinking
-              ? [0, -0.45]
-              : [0, -0.5];
-        beadOffsets.forEach((off, bIdx) => {
-          const rawT = (perfNow * speed + beam.targetIdx * 0.31 + off) % 1;
-          const frac = (rawT < 0 ? rawT + 1 : rawT) * progress;
-          const beadT = flowsFromNode ? 1 - frac : frac;
-          const bead = cubicPoint(p0, p1, p2, p3, beadT);
+        for (let bIdx = 0; bIdx < geometry[k + 13]; bIdx++) {
+          const j = k + 80 + bIdx * 8;
+          const bead = { x: geometry[j], y: geometry[j + 1] };
           const beadRgb = colorRgb;
 
           // Short fading comet tail along bezier path
-          const tailStep = flowsFromNode ? 0.016 : -0.016;
           for (let ti = 3; ti >= 1; ti--) {
-            const tt = Math.max(0, Math.min(1, beadT + tailStep * ti));
-            const tp = cubicPoint(p0, p1, p2, p3, tt);
+            const pos = j + 2 * ti;
             const tAlpha = (0.42 - ti * 0.11) * effAlpha;
             ctx.beginPath();
             ctx.fillStyle = `rgba(${beadRgb}, ${Math.max(0, tAlpha).toFixed(3)})`;
-            ctx.arc(tp.x, tp.y, Math.max(0.5, 1.3 - ti * 0.25), 0, Math.PI * 2);
+            ctx.arc(geometry[pos], geometry[pos + 1], Math.max(0.5, 1.3 - ti * 0.25), 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -1210,34 +1100,32 @@ export class BeamRenderer {
             : `rgba(${beadRgb}, ${(0.98 * effAlpha).toFixed(3)})`;
           ctx.arc(bead.x, bead.y, beadR, 0, Math.PI * 2);
           ctx.fill();
-        });
+        }
       }
       ctx.restore();
 
+      if (beam.phase !== "exiting" && progress > 0.005) {
+        const midpoint = k + 14 + 2 * (steps >> 1);
+        beam.arcX = geometry[midpoint];
+        beam.arcY = geometry[midpoint + 1];
+        this.renderedLinks.push(beam);
+      }
       const rings = nodeRingMap.get(beam.nodeId) || [];
       rings.unshift({ color: colorHex, rgb: colorRgb, isAlert: beam.isProtectedAlert, dim: isDimmed, botName: beam.bot.name || beam.botId, anchor: rb.anchor });
       nodeRingMap.set(beam.nodeId, rings);
-
-      // Unified node label pills are rendered centrally in nativeGraphOverlay.renderHarvestedNodeLabels()
-      // (single anti-overlap pipeline for primary Bot + tributary + eyeball + blood-droplet nodes).
-      void placedPills;
     }
 
-    // Draw ONLY the exact connected nodes above the veil: vibrant living breathing core + tight crisp ring (zero wide halo)
+    // Draw ONLY the exact connected nodes: vibrant living breathing core + tight crisp ring (zero wide halo)
     for (const [nodeId, rings] of nodeRingMap.entries()) {
       const pt = coords.get(nodeId);
       if (!pt || rings.length === 0) continue;
       const primary = rings[0];
-      const breathe = 0.5 + 0.5 * Math.sin(perfNow * 0.0044 + pt.x * 0.02);
       const bounceEnd = this.nodeBounceUntil.get(nodeId) || 0;
       const bounceLeft = Math.max(0, bounceEnd - perfNow);
       const bounceScale = bounceLeft > 0 ? 1 + 0.18 * Math.sin((1 - bounceLeft / 220) * Math.PI) : 1;
       const coreR = (bodyR(nodeId) + 1) * bounceScale;
-      const coreAlpha = primary.dim ? 0.25 : 1.0;
 
       ctx.save();
-      void breathe;
-      void coreAlpha;
 
       // Precision concentric rings (or Red-Amber Write-Conflict Shield Ring when concurrentConflict active)
       const nodeSnap = input.getNodeTelemetry ? input.getNodeTelemetry(nodeId) : null;
@@ -1275,15 +1163,11 @@ export class BeamRenderer {
         ctx.stroke();
       } else {
         const ringPulse = 1 + Math.sin(perfNow * 0.0044) * 0.035;
-        const ring1R = (coreR + 4) * ringPulse;
-        const ring2R = (coreR + 9) * ringPulse;
+        // The shared endpoint layer owns the action. A faint, single outer
+        // ring preserves the avatar colour and the existing arrival bounce.
+        const ring2R = (coreR + 8.5) * ringPulse;
         ctx.beginPath();
-        ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.16 : 0.82).toFixed(3)})`;
-        ctx.lineWidth = primary.isAlert ? 1.4 : 1.0;
-        ctx.arc(pt.x, pt.y, ring1R, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.08 : 0.36).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.09 : 0.38).toFixed(3)})`;
         ctx.lineWidth = 1.0;
         ctx.arc(pt.x, pt.y, ring2R, 0, Math.PI * 2);
         ctx.stroke();
@@ -1291,22 +1175,26 @@ export class BeamRenderer {
       ctx.restore();
     }
 
-    // 7b. One-Shot 400ms Electric Discharge along 1-hop Obsidian edges when Eyeball or Bot starts outputting to a node
-    {
+    // Only Obsidian sprites show note-to-note edges in demo mode. Keep
+    // direct Bot-to-note routes, including when two notes happen to link.
+    if (input.demo) {
+      this.writeZapPulses.length = 0;
+    } else {
       const currentWriteKeys = new Set<string>();
       const botZapRgb = isDarkTheme ? "92, 255, 226" : "5, 150, 105";
       const eyeZapRgb = isDarkTheme ? "255, 107, 139" : "225, 29, 72";
 
-      for (const r of routed) {
-        if (r.isWriting && r.effAlpha > 0.08) {
-          const key = `bot:${r.beam.botId}:${r.beam.nodeId}`;
+      for (const link of this.renderedLinks) {
+        if (!link.isTest && !link.isContext && link.direction === "write" && !link.isError &&
+            !link.isStalled && !link.isProtectedAlert && !["thinking", "coding", "waiting", "error"].includes(link.state)) {
+          const key = `bot:${link.botId}:${link.nodeId}`;
           currentWriteKeys.add(key);
           if (!this.activeWriteSourceKeys.has(key)) {
             this.writeZapPulses.push({
-              originId: r.beam.nodeId,
+              originId: link.nodeId,
               rgb: botZapRgb,
               startedAt: perfNow,
-              seed: (Math.floor(perfNow) ^ r.beam.nodeId.length) & 0xffff,
+              seed: (Math.floor(perfNow) ^ link.nodeId.length) & 0xffff,
             });
           }
         }
@@ -1343,14 +1231,7 @@ export class BeamRenderer {
           const elapsed = perfNow - zap.startedAt;
           if (elapsed < 0 || elapsed > ZAP_MS) continue;
 
-          const nbs = new Set<string>(input.getOneHopNeighbors(zap.originId) || []);
-          if (input.nativeLinks) {
-            for (let i = 0; i < input.nativeLinks.length; i++) {
-              const pair = input.nativeLinks[i];
-              if (pair[0] === zap.originId) nbs.add(pair[1]);
-              else if (pair[1] === zap.originId) nbs.add(pair[0]);
-            }
-          }
+          const nbs = neighbors(zap.originId);
           if (nbs.size === 0) continue;
 
           // Stage 1 (0-140ms): high-voltage strike outward (easeOutQuint)
@@ -1409,7 +1290,7 @@ export class BeamRenderer {
           for (const nbId of nbs) {
             if (edgeIdx >= 42) break;
             const nbPt = coords.get(nbId);
-            if (!nbPt) continue;
+            if (!nbPt || (input.hasNativeLink && !input.hasNativeLink(zap.originId, nbId))) continue;
             const dx = nbPt.x - originPt.x;
             const dy = nbPt.y - originPt.y;
             const dist = Math.hypot(dx, dy);
@@ -1670,100 +1551,6 @@ export class BeamRenderer {
     return hasMotion;
   }
 
-  private drawActiveTitlePill(
-    ctx: CanvasRenderingContext2D,
-    target: ScreenPoint,
-    beam: BeamState,
-    colorHex: string,
-    alpha: number,
-    isDarkTheme: boolean,
-    placed: Array<{ x1: number; y1: number; x2: number; y2: number }>,
-    snap?: NodeTelemetrySnapshot | null
-  ): void {
-    const text = beam.nodeLabel.length > 22 ? `${beam.nodeLabel.slice(0, 21)}…` : beam.nodeLabel;
-    let deltaText = "";
-    let deltaColor = "";
-    if (snap && snap.deltaLines !== 0) {
-      deltaText = snap.deltaLines > 0 ? `+${snap.deltaLines}` : `${snap.deltaLines}`;
-      deltaColor = snap.deltaLines > 0 ? "#059669" : "#dc2626";
-    } else if (snap && snap.deltaWords !== 0) {
-      deltaText = snap.deltaWords > 0 ? `+${snap.deltaWords}w` : `${snap.deltaWords}w`;
-      deltaColor = snap.deltaWords > 0 ? "#059669" : "#dc2626";
-    }
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.font = "600 11px var(--font-interface, sans-serif)";
-    const tw = ctx.measureText(text).width;
-    let deltaW = 0;
-    if (deltaText) {
-      ctx.font = "700 10px var(--font-monospace, monospace)";
-      deltaW = ctx.measureText(deltaText).width + 6;
-      ctx.font = "600 11px var(--font-interface, sans-serif)";
-    }
-    const pw = tw + 22 + deltaW;
-    const ph = 20;
-    const canvasW = ctx.canvas.clientWidth || ctx.canvas.width || 1200;
-    const canvasH = ctx.canvas.clientHeight || ctx.canvas.height || 800;
-    let px = Math.max(12, Math.min(canvasW - 12 - pw, target.x - pw * 0.5));
-    let py = Math.max(28, Math.min(canvasH - 32 - ph, target.y - 24 - ph * 0.5));
-
-    for (let tries = 0; tries < 5; tries++) {
-      const collides = placed.some(
-        (b) => !(px + pw < b.x1 - 4 || px > b.x2 + 4 || py + ph < b.y1 - 3 || py > b.y2 + 3)
-      );
-      if (!collides) break;
-      py -= 23;
-    }
-
-    const roleRgb = hexToRgbString(colorHex);
-    ctx.fillStyle = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(255, 255, 255, 0.96)";
-    ctx.strokeStyle = snap?.concurrentConflict || snap?.hasSecretRisk
-      ? "rgba(255, 107, 61, 0.78)"
-      : isDarkTheme
-        ? "rgba(160, 215, 235, 0.24)"
-        : "rgba(51, 65, 85, 0.44)";
-    ctx.lineWidth = snap?.concurrentConflict || snap?.hasSecretRisk ? 1.25 : 1;
-    ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, ph * 0.5);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.fillStyle = colorHex;
-    ctx.arc(px + 9, py + ph * 0.5, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = isDarkTheme ? "#f1f5f9" : "#0f172a";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, px + 16, py + ph * 0.5 + 0.5);
-
-    if (deltaText) {
-      ctx.font = "700 10px var(--font-monospace, monospace)";
-      ctx.fillStyle = deltaColor;
-      ctx.fillText(deltaText, px + 16 + tw + 5, py + ph * 0.5 + 0.5);
-    }
-
-    // 2px bottom task completion bar when the note contains checkboxes
-    if (snap && snap.tasksTotal > 0) {
-      const ratio = Math.max(0, Math.min(1, snap.tasksDone / snap.tasksTotal));
-      const barX = px + 8;
-      const barW = Math.max(8, pw - 16);
-      const barY = py + ph - 2.5;
-      ctx.fillStyle = isDarkTheme ? "rgba(148, 163, 184, 0.28)" : "rgba(148, 163, 184, 0.34)";
-      ctx.fillRect(barX, barY, barW, 2);
-      ctx.fillStyle = snap.tasksOverdue > 0 ? "#dc2626" : "#059669";
-      ctx.fillRect(barX, barY, barW * ratio, 2);
-    }
-
-    ctx.restore();
-
-    const box = { x1: px, y1: py, x2: px + pw, y2: py + ph };
-    placed.push(box);
-    this.clickablePills.push({ ...box, nodeId: beam.nodeId });
-  }
-
   private drawOffscreenRadar(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -1771,11 +1558,9 @@ export class BeamRenderer {
     target: ScreenPoint,
     beam: BeamState
   ): void {
-    const cx = width * 0.5;
-    const cy = height * 0.5;
-    const angle = Math.atan2(target.y - cy, target.x - cx);
-    const rx = Math.max(24, Math.min(width - 24, cx + Math.cos(angle) * (width * 0.44)));
-    const ry = Math.max(24, Math.min(height - 24, cy + Math.sin(angle) * (height * 0.44)));
+    const v = floats(3);
+    kernel().offscreen(width, height, target.x, target.y);
+    const [angle, rx, ry] = v;
 
     ctx.save();
     ctx.translate(rx, ry);

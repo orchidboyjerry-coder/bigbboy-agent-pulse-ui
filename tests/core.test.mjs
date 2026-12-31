@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import esbuild from "esbuild";
 
-const root = "/workspace/obsidian-agent-constellation";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 const obsidianStubPlugin = {
   name: "obsidian-stub",
@@ -34,9 +35,11 @@ const obsidianStubPlugin = {
   },
 };
 
-async function loadTsModule(relPath) {
+async function loadTsModule(relPath, withTFile = false) {
   const res = await esbuild.build({
-    entryPoints: [path.join(root, relPath)],
+    ...(withTFile
+      ? { stdin: { contents: 'export * from "./' + relPath + '"; export { TFile } from "obsidian";', resolveDir: root } }
+      : { entryPoints: [path.join(root, relPath)] }),
     bundle: true,
     write: false,
     format: "esm",
@@ -155,7 +158,7 @@ test("6. 8-language parity gate: SUPPORTED_LANGS strictly matches 8 READMEs (no 
 test("7. Full-repo zero hardcoded CJK gate across all runtime src/*.ts files", () => {
   const srcDir = path.join(root, "src");
   const tsFiles = fs.readdirSync(srcDir).filter((f) => f.endsWith(".ts"));
-  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts", "v24I18n.ts"]);
+  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts", "v24I18n.ts", "codexI18n.ts", "monitorI18n.ts", "knowledgeI18n.ts"]);
   const violations = [];
 
   for (const f of tsFiles) {
@@ -399,7 +402,8 @@ test("19. applyAutoFixes strictly skips protected paths and never mutates them",
 
 // 20. Vault repair engine rolling 3-round undo stack & rollback
 test("20. pushRollingUndo keeps last 3 rounds and undoLastRepair restores latest round", async () => {
-  const { pushRollingUndo, undoLastRepair, MAX_UNDO_ROUNDS } = await loadTsModule("src/vaultRepairEngine.ts");
+  const { pushRollingUndo, undoLastRepair, applyYellowCandidate, TFile, MAX_UNDO_ROUNDS } =
+    await loadTsModule("src/vaultRepairEngine.ts", true);
   assert.equal(MAX_UNDO_ROUNDS, 3);
   let hist = [];
   for (let i = 1; i <= 5; i++) {
@@ -409,13 +413,16 @@ test("20. pushRollingUndo keeps last 3 rounds and undoLastRepair restores latest
   assert.deepEqual(hist.map((h) => h.createdAt), [3, 4, 5]);
 
   // Verify rollback restores content and pops only latest snapshot
-  const files = new Map([["n5.md", "edited"]]);
-  let storedJson = JSON.stringify({ history: hist });
-  const { TFile } = await import("data:text/javascript;base64," + Buffer.from("export class TFile { constructor(p){this.path=p;} }", "utf8").toString("base64"));
+  const files = new Map([["n5.md", "v5"]]);
+  let storedJson = JSON.stringify({ history: hist.slice(0,2) });
+  const selected = new TFile("n5.md");
   const mockApp = {
     vault: {
-      getAbstractFileByPath: (p) => (files.has(p) ? Object.assign(new TFile(p), { path: p }) : null),
-      modify: async (f, content) => { files.set(f.path, content); },
+      getAbstractFileByPath: (p) => files.has(p) ? selected : null,
+      read: async (f) => files.get(f.path),
+      process: async (f, transform) => {
+        const next=transform(files.get(f.path)); files.set(f.path, next); return next;
+      },
       adapter: {
         exists: async () => storedJson.length > 0,
         read: async () => storedJson,
@@ -424,11 +431,13 @@ test("20. pushRollingUndo keeps last 3 rounds and undoLastRepair restores latest
       },
     },
   };
-  // Use in-memory fallback check for rollback logic
+  await applyYellowCandidate(mockApp, {path:"n5.md"}, {kind:"append-link",toTarget:"safe"}, [], null);
+  assert.match(files.get("n5.md"), /\[\[safe\]\]/);
   const parsedBefore = JSON.parse(storedJson);
   assert.equal(parsedBefore.history.length, 3);
   const restored = await undoLastRepair(mockApp, null);
-  // Note: instanceof TFile in bundled stub differs from outer TFile, so verify remaining stack popped cleanly!
+  assert.equal(restored, 1);
+  assert.equal(files.get("n5.md"), "v5");
   const parsedAfter = JSON.parse(storedJson);
   assert.equal(parsedAfter.history.length, 2, "Rolling undo must pop only 1 round, leaving 2 rounds");
   assert.deepEqual(parsedAfter.history.map((h) => h.createdAt), [3, 4]);
@@ -561,7 +570,14 @@ test("26. zero trailing vessels, 1.35x eyeball radius, and blood droplets route 
   assert.ok(/const EYEBALL_R = EYEBALL_RADIUS;/.test(jellySrc), "renderer uses enlarged eyeball radius");
   assert.ok(!/vesselKind: "(artery|vein)", fanRad/.test(jellySrc), "no inline 4-vessel definitions remain");
   assert.ok(/const sectorCount = 18;/.test(jellySrc), "360-deg 18-sector spherical PCB circuit-vein network");
-  assert.ok(/rotateSphereGaze\(/.test(jellySrc), "sclera traces use 3D spherical gaze rotation");
+  assert.match(jellySrc, /\.sphere_frame\(/, "sclera uses the batched sphere transform");
+  const { kernel, floats } = await loadTsModule("src/pulseKernel.ts");
+  const mesh = floats(5);
+  mesh.set([0, 0, 1, 0.6, 0]);
+  kernel().set_sphere(1);
+  kernel().sphere_frame(0.3, 0.4, 0.6, 0, 1);
+  assert.deepEqual(Array.from(floats(4).slice(0, 2)), [0.3, 0.4]);
+  assert.ok(Math.abs(floats(4)[2] - Math.sqrt(0.75)) < 1e-12, "rotated pole stays on the sphere");
   assert.ok(!/Fine emerald iris-rim radial fringe/.test(jellySrc), "no iris-rim green fringe ticks");
   assert.ok(!/tailDirX = -0\.74/.test(jellySrc), "trailing vessels no longer locked to lower-left");
   assert.ok(!/this\.drawTrailingVessels\(/.test(jellySrc), "trailing vessels are not drawn");
@@ -744,7 +760,7 @@ test("32. manifest.json omits Obsidian product name, dead .t1p-orb-row removed, 
 });
 
 // 33. Render architecture, dark theme, unified drawers, UTF-8 chunking, and port-safety regression gate
-test("33. Render architecture & lifecycle regression gate (step/draw split, mapScale droplets, dark theme, unified drawers)", () => {
+test("33. Render architecture & lifecycle regression gate (step/draw split, mapScale droplets, dark theme, unified drawers)", async () => {
   const ngoSrc = fs.readFileSync(path.join(root, "src/nativeGraphOverlay.ts"), "utf8");
   const dockSrc = fs.readFileSync(path.join(root, "src/dockPanel.ts"), "utf8");
   const ibSrc = fs.readFileSync(path.join(root, "src/interactiveBridge.ts"), "utf8");
@@ -756,11 +772,13 @@ test("33. Render architecture & lifecycle regression gate (step/draw split, mapS
   assert.ok(/\[data-lg-theme="dark"\]/.test(css), "CSS [data-lg-theme=dark] selectors must exist");
 
   const stepPos = ngoSrc.indexOf("this.codexJellyfish.step(");
-  const labelPos = ngoSrc.indexOf("this.renderHarvestedNodeLabels(");
+  const labelPos = ngoSrc.indexOf("this.reserveEyeSpace(");
+  assert.equal(ngoSrc.includes("this.renderHarvestedNodeLabels("),false);
+  assert.ok(ngoSrc.indexOf("this.renderer.render(this.ctx") > stepPos, "route beams using this frame's eye position");
   const crossPos = ngoSrc.indexOf("this.crossPulse.render(");
   const drawPos = ngoSrc.indexOf("this.codexJellyfish.draw(");
   assert.ok(stepPos > 0 && labelPos > stepPos && crossPos > labelPos && drawPos > crossPos,
-    "eyeball step() must run before labels & crossPulse, and draw() strictly topmost last");
+    "eyeball step() must run before collision boxes & crossPulse, and draw() strictly topmost last");
 
   assert.ok(!/Math\.max\(0\.55, Math\.min\(1\.65, mapScale\)\)/.test(ibSrc), "tight [0.55, 1.65] droplet clamp removed");
   assert.ok(!/\bshowcase\b/i.test(dockSrc), "zero showcase remnants in dockPanel.ts");
@@ -768,7 +786,20 @@ test("33. Render architecture & lifecycle regression gate (step/draw split, mapS
   assert.ok(/this\.trailPopoverEl = this\.orbPanelEl\.createDiv/.test(dockSrc), "trailPopoverEl inside orbPanelEl");
   assert.ok(/closeAllConnections/.test(evSrc), "eventServer closes active connections on stop");
   assert.ok(!/startJsonlTailer/.test(evSrc), "dead startJsonlTailer removed from eventServer");
-  assert.ok(/lastIndexOf\(0x0a\)/.test(cwSrc), "codexWatcher uses UTF-8 safe newline slicing");
+  assert.match(cwSrc,/lineWindow\(chunk/,"Codex uses the shared byte framer");
+  const {lineWindow}=await loadTsModule("src/pulseKernel.ts");
+  const data=Buffer.from('{"测试":"📖"}\r\n{"note":"图谱"}\n');
+  for(let i=1;i<data.length;i++){
+    const first=data.subarray(0,i),second=data.subarray(i);
+    const a=lineWindow(first);
+    const b=lineWindow(second,a.skip,first.length-a.end);
+    const text=first.subarray(0,a.end).toString("utf8")+
+      Buffer.concat([first.subarray(a.end),second.subarray(b.start,b.end)]).toString("utf8");
+    assert.equal(text,data.toString("utf8"));
+  }
+  const skip=lineWindow(Buffer.from("unfinished"),false,0,4);
+  assert.equal(skip.skip,true);
+  assert.equal(lineWindow(Buffer.from("discarded\ntest\n"),true).start,10);
 });
 
 // 34. Gaze-leads-body anticipation: body holds thrust during anticipation, then accelerates; velocity preserved on retarget
@@ -824,7 +855,13 @@ test("36. sclera circuit-vein current flows inward with sharp leading head, dual
   assert.ok(secondPacket > 0.8, `working dual-packet mode energizes opposite phase (${secondPacket})`);
   const jellySrc = fs.readFileSync(path.join(process.cwd(), "src/codexJellyfish.ts"), "utf8");
   assert.ok(!/Natural blink: curved upper/.test(jellySrc), "eyelid blink rendering is removed");
-  assert.ok(/evalCircuitVeinCurrent\(/.test(jellySrc), "sclera circuit veins render live current supply");
+  assert.match(jellySrc, /const charge\s*=\s*mesh\[j\s*\+\s*3\]/, "renderer consumes the live fourth mesh component");
+  const { kernel, floats } = await loadTsModule("src/pulseKernel.ts");
+  floats(10).set([0,0,1,0.6,0, 0,1,0,0.1,0]);
+  kernel().set_sphere(2);
+  kernel().sphere_frame(0,0,0.6,0,2);
+  assert.equal(floats(8)[3], atHead);
+  assert.equal(floats(8)[7], secondPacket);
 });
 
 // 37. Idle curiosity state transitions
@@ -1191,6 +1228,7 @@ test("48. Wave 2: mergeUnifiedTimeline orders Bot, Codex, Relay, and Conflict ev
       sparkUntilMs: 5700,
     },
   ];
+  for (const entry of [...codexHistory, ...relays]) entry.taskId = "t1";
   const merged = mergeUnifiedTimeline({ botRecords, codexHistory, relays, filterTaskId: "t1" });
   assert.deepEqual(
     merged.map((m) => [m.ts, m.source]),

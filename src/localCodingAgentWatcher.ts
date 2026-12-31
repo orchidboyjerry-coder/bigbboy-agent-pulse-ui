@@ -1,8 +1,9 @@
+import { kernel, lineWindow } from "./pulseKernel";
 /**
  * Phase 1 — Unified local coding-agent watcher (read-only).
  *
- * Codex keeps its existing CodexSessionWatcher untouched (100% behaviour preserved); this module
- * observes Codex session files read-only purely to know which agent is driving, and adds
+ * Codex uses its dedicated CodexSessionWatcher for thread and turn ownership; this module
+ * receives Codex activity from that watcher without scanning its logs a second time and adds
  * toggleable tail watchers for Claude Code, Cursor Agent, Windsurf, Aider, Gemini CLI,
  * OpenCode and GitHub Copilot CLI. Missing directories are silently ignored.
  */
@@ -97,6 +98,7 @@ export function defaultAgentDirs(home = os.homedir(), env: NodeJS.ProcessEnv = p
 
 const LOG_EXT = /\.(jsonl|json|md|log|txt)$/i;
 const MAX_READ = 32 * 1024;
+const RECENT_LOG_MS = 6 * 3600_000;
 
 export interface ParsedAgentLine {
   state: CodexJellyfishSignal["state"];
@@ -127,7 +129,6 @@ export function parseAgentLine(agent: LocalAgentId, line: string): ParsedAgentLi
   if (obj) {
     const flat = JSON.stringify(obj).slice(0, 8192);
     const errFlag = obj.is_error === true || obj.error !== undefined || /"status"\s*:\s*"(error|failed)"/i.test(flat);
-    if (errFlag && /\.md\b/i.test(flat)) return { state: "error", mode: "error", text: flat };
     const toolNames: string[] = [];
     const collect = (v: unknown, depth: number) => {
       if (depth > 6 || !v || typeof v !== "object") return;
@@ -140,13 +141,13 @@ export function parseAgentLine(agent: LocalAgentId, line: string): ParsedAgentLi
     };
     collect(obj, 0);
     const joined = toolNames.join(" ");
-    if (WRITE_TOOLS.test(joined)) return { state: "writing", mode: "write", text: flat };
-    if (/\b(bash|shell|run_command|execute|terminal)\b/i.test(joined)) {
-      const m = inferCommandMode(flat);
-      return { state: m.state, mode: m.mode, text: flat };
-    }
-    if (READ_TOOLS.test(joined)) return { state: "reading", mode: "read", text: flat };
-    if (/\.md\b/i.test(flat)) return { state: "thinking", mode: "amber", text: flat };
+    const mode = kernel().agent_mode(+errFlag, +/\.md\b/i.test(flat), +WRITE_TOOLS.test(joined),
+      +/\b(bash|shell|run_command|execute|terminal)\b/i.test(joined), +READ_TOOLS.test(joined));
+    if (mode === 4) return { state: "error", mode: "error", text: flat };
+    if (mode === 2) return { state: "writing", mode: "write", text: flat };
+    if (mode === 3) return { ...inferCommandMode(flat), text: flat };
+    if (mode === 1) return { state: "reading", mode: "read", text: flat };
+    if (mode === 5) return { state: "thinking", mode: "amber", text: flat };
     return null;
   }
   if (!/\.md\b/i.test(text)) return null;
@@ -156,7 +157,9 @@ export function parseAgentLine(agent: LocalAgentId, line: string): ParsedAgentLi
 
 interface Tracked {
   offset: number;
-  remainder: string;
+  seenAt: number;
+  remainder?: Buffer;
+  skipping?: boolean;
 }
 
 export interface AgentActivity {
@@ -170,10 +173,10 @@ export interface AgentActivity {
 export class LocalCodingAgentWatcher {
   private tracked = new Map<string, Tracked>();
   private timer: number | null = null;
-  private scanning = false;
+  private generation = 0;
   private cfg: LocalAgentConfig = { enabled: {}, dirs: {} };
   private last = new Map<LocalAgentId, AgentActivity>();
-  private resolvedDirs = new Map<LocalAgentId, string[]>();
+
 
   constructor(
     private app: App,
@@ -183,10 +186,9 @@ export class LocalCodingAgentWatcher {
 
   public configure(cfg: LocalAgentConfig): void {
     this.cfg = cfg;
-    this.resolvedDirs.clear();
-    const anyOn = LOCAL_AGENT_IDS.some((a) => this.isEnabled(a));
+    const anyOn = LOCAL_AGENT_IDS.some((a) => a !== "codex" && this.isEnabled(a));
     if (anyOn && this.timer === null) {
-      this.timer = window.setInterval(() => void this.scan(), 2200);
+      this.timer = window.setInterval(() => { if (!this.scanInFlight) void this.scan(); }, 2200);
       void this.scan();
     } else if (!anyOn) {
       this.stop();
@@ -199,6 +201,8 @@ export class LocalCodingAgentWatcher {
   }
 
   public stop(): void {
+    this.generation++;
+    this.rescanQueued = false;
     if (this.timer !== null) {
       window.clearInterval(this.timer);
       this.timer = null;
@@ -222,13 +226,15 @@ export class LocalCodingAgentWatcher {
 
   private async listFiles(a: LocalAgentId, dir: string): Promise<Array<{ p: string; m: number; s: number }>> {
     const out: Array<{ p: string; m: number; s: number }> = [];
-    const cutoff = Date.now() - 6 * 3600_000;
+    const cutoff = Date.now() - RECENT_LOG_MS;
+    const generation = this.generation;
     const maxDepth = a === "aider" ? 0 : 5;
     const walk = async (d: string, depth: number) => {
-      if (depth > maxDepth) return;
+      if (depth > maxDepth || generation !== this.generation) return;
       let ents: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
       try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
       for (const e of ents) {
+        if (generation !== this.generation) return;
         const full = path.join(d, e.name);
         if (e.isDirectory()) {
           if (e.name === "node_modules" || e.name.startsWith(".") && depth > 0) continue;
@@ -237,14 +243,16 @@ export class LocalCodingAgentWatcher {
           if (a === "aider" ? !/^\.aider\.chat\.history\.md$/i.test(e.name) : !LOG_EXT.test(e.name)) continue;
           try {
             const st = await fs.promises.stat(full);
-            if (st.mtimeMs >= cutoff) out.push({ p: full, m: st.mtimeMs, s: Number(st.size) });
+            if (st.mtimeMs < cutoff || (out.length === 3 && st.mtimeMs <= out[2].m)) continue;
+            out.push({ p: full, m: st.mtimeMs, s: Number(st.size) });
+            out.sort((x, y) => y.m - x.m);
+            if (out.length > 3) out.pop();
           } catch { /* ignore */ }
         }
       }
     };
     await walk(dir, 0);
-    out.sort((x, y) => y.m - x.m);
-    return out.slice(0, 3);
+    return out;
   }
 
   private scanInFlight: Promise<void> | null = null;
@@ -264,65 +272,79 @@ export class LocalCodingAgentWatcher {
 
   private async runScan(): Promise<void> {
     this.rescanQueued = false;
-    this.scanning = true;
-    try {
-      for (const a of LOCAL_AGENT_IDS) {
-        if (!this.isEnabled(a)) continue;
-        for (const dir of this.dirsFor(a)) {
-          let files: Array<{ p: string; m: number; s: number }>;
-          try { files = await this.listFiles(a, dir); } catch { continue; }
-          for (const f of files) await this.tail(a, f);
+    const generation = this.generation;
+    const started = Date.now();
+    for (const a of LOCAL_AGENT_IDS) {
+      if (a === "codex" || !this.isEnabled(a)) continue;
+      for (const dir of this.dirsFor(a)) {
+        if (generation !== this.generation) return;
+        let files: Array<{ p: string; m: number; s: number }>;
+        try { files = await this.listFiles(a, dir); } catch { continue; }
+        for (const f of files) {
+          if (generation !== this.generation) return;
+          await this.tail(a, f, generation);
         }
       }
-    } finally {
-      this.scanning = false;
+    }
+    if (generation !== this.generation) return;
+    for (const [key,tr] of this.tracked) {
+      if (started - tr.seenAt > RECENT_LOG_MS) this.tracked.delete(key);
+      else if (tr.seenAt < started && tr.remainder) {
+        // A dormant file needs only its cursor. Resume at the first incomplete
+        // byte, so a split UTF-8 sequence survives a change of active log.
+        tr.offset -= tr.remainder.length;
+        tr.remainder = undefined;
+      }
     }
   }
 
-  private async tail(a: LocalAgentId, f: { p: string; m: number; s: number }): Promise<void> {
+  private async tail(a: LocalAgentId, f: { p: string; m: number; s: number }, generation: number): Promise<void> {
     const key = a + "\u0000" + f.p;
-    let tr = this.tracked.get(key);
+    const tr = this.tracked.get(key);
     if (!tr) {
-      this.tracked.set(key, { offset: f.s, remainder: "" });
+      this.tracked.set(key, { offset: f.s, seenAt: Date.now() });
       return; // start at EOF: only new activity
     }
-    if (f.s < tr.offset) { tr.offset = f.s; tr.remainder = ""; return; }
+    tr.seenAt = Date.now();
+    if (f.s < tr.offset) { tr.offset = f.s; tr.remainder = undefined; tr.skipping = false; return; }
     if (f.s === tr.offset) return;
-    if (f.s - tr.offset > 256 * 1024) { tr.offset = f.s - MAX_READ; tr.remainder = ""; }
+    if (f.s - tr.offset > 256 * 1024) { tr.offset = f.s - MAX_READ; tr.remainder = undefined; tr.skipping = true; }
     const len = Math.min(f.s - tr.offset, MAX_READ);
     let fh: FsNS.promises.FileHandle | null = null;
     try {
       fh = await fs.promises.open(f.p, "r");
       const buf = Buffer.allocUnsafe(len);
       const res = await fh.read(buf, 0, len, tr.offset);
+      if (generation !== this.generation) return;
       const slice = buf.subarray(0, res.bytesRead);
-      const nl = slice.lastIndexOf(0x0a);
-      if (nl < 0) return;
-      tr.offset += nl + 1;
-      const lines = (tr.remainder + slice.subarray(0, nl + 1).toString("utf8")).split(/\r?\n/);
-      tr.remainder = "";
-      this.consume(a, lines);
+      const part = lineWindow(slice, tr.skipping, tr.remainder?.length, MAX_READ * 4);
+      const chunk = slice.subarray(part.start, part.end);
+      const data = part.end && tr.remainder ? Buffer.concat([tr.remainder, chunk]) : chunk;
+      if (part.end) tr.remainder = undefined;
+      tr.skipping = part.skip;
+      const tail = slice.subarray(part.end);
+      if (part.skip) tr.remainder = undefined;
+      else if (tail.length) tr.remainder = tr.remainder ? Buffer.concat([tr.remainder, tail]) : Buffer.from(tail);
+      tr.offset += res.bytesRead;
+      if (data.length) this.consume(a, data.toString("utf8").split(/\r?\n/));
     } catch {
-      tr.offset = f.s;
+      // Keep the last complete cursor on a transient lock.
     } finally {
       if (fh) await fh.close().catch(() => {});
     }
   }
 
   public consume(a: LocalAgentId, lines: string[]): void {
-    const notes = this.app.vault.getMarkdownFiles().map((x) => x.path);
+    let notes: string[] | undefined;
     const base = this.vaultBase();
     for (const ln of lines) {
       const p = parseAgentLine(a, ln);
       if (!p) continue;
-      const paths = extractVaultNotes(p.text, base, notes);
+      const paths = /\.md/i.test(p.text)
+        ? extractVaultNotes(p.text, base, notes ??= this.app.vault.getMarkdownFiles().map(x => x.path))
+        : [];
       const prev = this.last.get(a);
       const now = Date.now();
-      if (a === "codex") {
-        // Codex signals are emitted by the original watcher; only record activity here.
-        this.last.set(a, { agent: a, at: now, state: p.state, paths, mode: p.mode });
-        continue;
-      }
       if (paths.length === 0 && p.state !== "error") {
         this.last.set(a, { agent: a, at: now, state: p.state, paths: prev?.paths || [], mode: p.mode });
         continue;
@@ -351,6 +373,10 @@ export class LocalCodingAgentWatcher {
       paths: (signal.targets || []).map((t) => t.query),
       mode: signal.state === "writing" ? "write" : "read",
     });
+  }
+
+  public recentOthers(): AgentActivity[] {
+    return [...this.last.values()].filter(s=>s.agent!=="codex" && this.isEnabled(s.agent) && Date.now()-s.at<120000);
   }
 
   public getActiveAgent(withinMs = 120_000): AgentActivity | null {

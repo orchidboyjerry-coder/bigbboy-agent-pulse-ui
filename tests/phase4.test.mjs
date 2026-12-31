@@ -5,7 +5,8 @@ import path from "node:path";
 import fs from "node:fs";
 import esbuild from "esbuild";
 
-const root = "/workspace/obsidian-agent-constellation";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 async function load(entry, platform = "node") {
   const res = await esbuild.build({
@@ -189,15 +190,15 @@ test("phase 4 i18n: 8 locales, identical keys, no empty values, no Traditional C
   assert.notEqual(map.en.centerTitle, map.zh.centerTitle);
 });
 
-test("phase 4: wiring, version 0.15.0, zero purple, allowed z-index, no writes, npm test wiring", () => {
+test("phase 4: wiring, version 0.16.0, zero purple, allowed z-index, no writes, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const ov = rd("src/nativeGraphOverlay.ts");
   assert.ok(ov.includes("renderPhase4CenterSection"));
   assert.ok(ov.includes("this.renderPhase4CenterSection();"));
   const st = rd("src/settings.ts");
   for (const k of ["phase4Enabled", "phase4AlertCenter", "phase4IncludeHealth", "phase4IncludeConflicts", "phase4IncludeBlocked", "phase4IncludeRadar", "phase4IncludePlatform", "phase4SnoozeMin", "phase4Overview"]) assert.ok(st.includes(k), k);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.15.0");
-  assert.equal(JSON.parse(rd("package.json")).version, "0.15.0");
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.0");
+  assert.equal(JSON.parse(rd("package.json")).version, "0.16.0");
   const css = rd("styles.css");
   const p4 = css.slice(css.indexOf("Phase 4: unified operations center"));
   assert.ok(p4.length > 100);
@@ -385,4 +386,34 @@ test("phase 4 insights: wiring, settings, toggles, read-only, browser bundle, ph
   assert.equal((p3.match(/"docker", \["ps"/g) || []).length, 1, "docker ps called from one branch only");
   const css = rd("styles.css");
   assert.ok(css.includes("Phase 4: knowledge evolution & smart insights"));
+});
+
+test("R08 typed alert priorities include exact thresholds, dedupe and process severity",()=>{
+  const gotchas=[2,3].map(n=>({label:"Error "+n,signature:"sig"+n,notes:Array(n).fill("A.md")}));
+  const sessions=new Map([["actor",{state:"waiting",isStalled:true,isError:true,bot:{name:"actor"},processLabel:"process"}]]);
+  const radar={available:true,tests:{fail:1,buildOk:false,passRate:20},ports:[],resources:{},resourceVerdict:{}};
+  const platform=[{id:"process",name:"proc",kind:"process",status:"alert",detail:"test"}];
+  const pairs=[0.84999,0.85,0.85].map(score=>({a:"a",b:"b",score}));
+  const result=C.collectAlerts({sessions,radar,platform,gotchas,similar:pairs},{},42);
+  assert.deepEqual(result.map(x=>[x.code,x.severity]),[["error","alert"],["buildFailed","alert"],["gotcha","warn"],["process","warn"],["duplicate","info"],["gotcha","info"]]);
+  assert.equal(result[0].detail,"");
+});
+test("R08 repeated signatures: unique file membership, duplicate inputs and stable order",()=>{
+  const note=p=>({path:p,basename:p,content:"TS2000 TS1000 TS1000",links:[]});
+  const items=K.findRecurringGotchas(["B","A","A","old/C"].map(note),2,["old"]);
+  assert.deepEqual(items.map(i=>[i.signature,i.occurrences,i.notes]),[
+    ["code:TS1000",3,["A","B"]],["code:TS2000",3,["A","B"]]
+  ]);
+  assert.equal(K.findRecurringGotchas([note("A"),note("A")],2).length,0);
+});
+test("R08 reading session keeps exactly fifty recent opens, gap boundary, reverse links and pairing order",()=>{
+  const book=new K.ReadingTracker(10);
+  for(let i=0;i<51;i++)book.recordOpen("n"+i,i*10);
+  book.recordOpen("n50",501);book.recordOpen("🧭.md",511);
+  const paired=book.coReadSuggestions((x,y)=>x==="🧭.md"&&y==="n2",1,5000).filter(x=>x.b==="🧭.md");
+  assert.equal(paired.length,49);assert.ok(!paired.find(p=>p.a==="n0"||p.a==="n2"));
+  assert.equal(book.heatOf("n50"),2);
+  assert.equal(book.coReadSuggestions(()=>false,1,3).length,3);
+  book.recordOpen("gap",522);assert.equal(book.coReadSuggestions(()=>false,1,5000).some(p=>p.a==="gap"||p.b==="gap"),false);
+  assert.deepEqual(Object.keys(book.snapshot()),["heat"]);
 });

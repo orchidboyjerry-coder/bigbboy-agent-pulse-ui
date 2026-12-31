@@ -1,3 +1,4 @@
+import { floats, kernel, plan } from "./pulseKernel";
 /**
  * Phase 1 — Eyeball x Avatar dual-core synergy (pure logic).
  * Tracks write actors per note and detects concurrent writes by distinct actors.
@@ -26,24 +27,20 @@ export class WriteConflictTracker {
   /** Record a write. Returns a conflict when >= 2 distinct actors wrote within windowMs. */
   public record(path: string, touch: WriteTouch, windowMs: number): WriteConflict | null {
     if (!path || !touch.actorId) return null;
-    const w = Math.max(1000, windowMs || 15000);
-    const list = (this.touches.get(path) || []).filter((t) => touch.ts - t.ts <= w && t.ts - touch.ts <= w);
-    // Same actor repeated writes just refresh its timestamp.
-    const idx = list.findIndex((t) => t.actorId === touch.actorId);
-    if (idx >= 0) list.splice(idx, 1);
+    const prev = this.touches.get(path) || [];
+    const v = floats(prev.length * 2 + 3);
+    for (let i = 0; i < prev.length; i++) {
+      v[i * 2 + 3] = prev[i].ts;
+      v[i * 2 + 4] = +(prev[i].actorId === touch.actorId);
+    }
+    const n = kernel().touch_window(prev.length, touch.ts, windowMs);
+    const list = Array.from({ length: n }, (_, i) => prev[v[3 + i]]);
     list.push(touch);
     this.touches.set(path, list);
-    const distinct = new Map<string, WriteTouch>();
-    for (const t of list) distinct.set(t.actorId, t);
-    if (distinct.size < 2) return null;
-    const ts = list.map((t) => t.ts);
-    const conflict: WriteConflict = {
-      path,
-      actors: [...distinct.values()].map((t) => ({ id: t.actorId, name: t.actorName || t.actorId, kind: t.kind })),
-      firstTs: Math.min(...ts),
-      lastTs: Math.max(...ts),
-      windowMs: w,
-    };
+    if (!n) return null;
+    const conflict: WriteConflict = {      path,
+      actors: list.map(t => ({ id: t.actorId, name: t.actorName || t.actorId, kind: t.kind })),
+      firstTs: v[0], lastTs: v[1], windowMs: v[2]    };
     this.lastConflictAt.set(path, touch.ts);
     this.conflicts.push(conflict);
     if (this.conflicts.length > 100) this.conflicts.shift();
@@ -55,9 +52,11 @@ export class WriteConflictTracker {
   }
 
   public activeConflictPaths(now: number, holdMs = 20000): string[] {
-    const out: string[] = [];
-    for (const [p, at] of this.lastConflictAt) if (now - at <= holdMs) out.push(p);
-    return out;
+    const entries = [...this.lastConflictAt];
+    const v = floats(entries.length);
+    for (let i = 0; i < entries.length; i++)v[i] = entries[i][1];
+    const n = kernel().admitted(entries.length, now, holdMs, 1);
+    return Array.from({ length: n }, (_, i) => entries[v[i]][0]);
   }
 
   public conflictAt(path: string): number {
@@ -103,6 +102,5 @@ export class DebouncedNoteQueue {
 
 /** Build the dispatch text: note link + anomaly summary. Never includes secret values. */
 export function buildIssueDispatchHint(path: string, anomalies: string[]): string {
-  const list = anomalies.filter(Boolean).slice(0, 8).join("; ");
-  return `[[${path.replace(/\.md$/i, "")}]] — ${list}`;
+  return plan<string>("hint", [path, anomalies]);
 }

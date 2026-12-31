@@ -1,3 +1,4 @@
+import { kernel, floats } from "./pulseKernel";
 /**
  * Phase 3 runtime — read-only local engineering radar. Node builtins (fs, os, net, child_process)
  * are loaded lazily inside functions, never via top-level static "node:*" imports, so browser
@@ -133,12 +134,13 @@ export class Phase3Runtime {
   private cpuTotals(): { idle: number; total: number } | null {
     const os = mod<OsLike>("os");
     if (!os) return null;
-    let idle = 0, total = 0;
-    for (const c of os.cpus()) {
-      idle += c.times.idle;
-      total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+    const samples = os.cpus(), data = floats(Math.max(2, 5 * samples.length));
+    let i = 0;
+    for (const { times: t } of samples) {
+      data[i++] = t.user; data[i++] = t.nice; data[i++] = t.sys; data[i++] = t.idle; data[i++] = t.irq;
     }
-    return { idle, total };
+    kernel().cpu_times(samples.length);
+    return { idle: data[0], total: data[1] };
   }
 
   private async scanHot(dirs: string[], now: number): Promise<void> {
@@ -215,7 +217,7 @@ export class Phase3Runtime {
           snap.resources.cpuPct = cpuPercentBetween(this.prevCpu, cur);
           this.prevCpu = cur;
         }
-        if (os && os.totalmem() > 0) snap.resources.memPct = Math.round((1 - os.freemem() / os.totalmem()) * 1000) / 10;
+        if (os && os.totalmem() > 0) snap.resources.memPct = kernel().usage(os.freemem(), os.totalmem());
         const fs = mod<FsLike>("fs");
         const diskPath = (s.phase3DiskPath || "").trim();
         if (fs && fs.promises.statfs && diskPath) {

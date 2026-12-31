@@ -2,7 +2,7 @@
  * v2.4 Gargantua galaxy + unified war-room drawer + graphical settings strings.
  * 8 languages, strict 1:1 key parity. zh = Simplified Chinese (default).
  */
-import type { LangCode } from "./i18n";
+import { languageTable, chooseLanguage,type LangCode } from "./i18n";
 
 export interface V24Strings {
   l3Orbit: string;
@@ -106,7 +106,7 @@ export interface V24Strings {
   assignLocal: string;
 }
 
-const zh: V24Strings = {
+const zh = (): V24Strings => ({
   dimLinks: "链接", dimContent: "内容", dimRelation: "关联", dimFresh: "时效", dimConsistent: "一致", dimSafe: "安全", recentTouch: "最近碰过", snoozed: "已静音该节点提醒 1 小时", dragSnooze: "松开以静音 1 小时", recycled: "本小时回收", offline: "离线", l1Auto: "L1 自动修复", idlePatrolCtl: "待机巡检", assignLocal: "已派给",
   l3Orbit: "🔒 L3 外环只读保护轨（零粒子被黑洞吸入）",
   legendActive: "活跃", legendHealed: "治愈/通过", legendStalled: "90s假活", legendConflict: "冲突", legendRecur: "复发", legendL3: "L3锁", legendCore: "中心黑洞",
@@ -133,9 +133,9 @@ const zh: V24Strings = {
   probes: "点击图标即触发纯内存演练", probeConflict: "同步冲突", probeRecur: "复发停手", probeStall: "90s假活", probeOffline: "离线态", probeHeal: "自愈波", probeCollide: "写撞车", probeRedact: "脱敏检", probeReset: "复位",
   zeroWrite: "0 写盘", phase3Removed: "Phase 3 硬件雷达已移除",
   corePill: "🕳 中心黑洞 · 🔒 L3 锁 · 强制脱敏 · 点击打开战情室",
-};
+});
 
-const en: V24Strings = {
+const en = (): V24Strings => ({
   dimLinks: "Links", dimContent: "Content", dimRelation: "Relations", dimFresh: "Freshness", dimConsistent: "Consistency", dimSafe: "Safety", recentTouch: "Recently touched by", snoozed: "Alerts for this node muted for 1 hour", dragSnooze: "Release to mute for 1 hour", recycled: "Recycled this hour", offline: "Offline", l1Auto: "L1 auto-repair", idlePatrolCtl: "Idle patrol", assignLocal: "Assigned to",
   l3Orbit: "🔒 L3 outer read-only shield orbit (nothing pulled into the black hole)",
   legendActive: "Active", legendHealed: "Healed / passed", legendStalled: "90s stalled", legendConflict: "Conflict", legendRecur: "Recurring", legendL3: "L3 lock", legendCore: "Center black hole",
@@ -162,9 +162,9 @@ const en: V24Strings = {
   probes: "Click an icon to run an in-memory drill", probeConflict: "Sync conflict", probeRecur: "Recur stop", probeStall: "90s stall", probeOffline: "Offline", probeHeal: "Heal wave", probeCollide: "Write collision", probeRedact: "Redaction check", probeReset: "Reset",
   zeroWrite: "0 disk writes", phase3Removed: "Phase 3 hardware radar removed",
   corePill: "🕳 Center black hole · 🔒 L3 lock · Redaction on · Click to open War-Room",
-};
+});
 
-const ja: V24Strings = {
+const ja = (): V24Strings => ({
   dimLinks: "リンク", dimContent: "内容", dimRelation: "関連", dimFresh: "鮮度", dimConsistent: "一貫性", dimSafe: "安全", recentTouch: "最近触れた", snoozed: "このノードの通知を1時間ミュートしました", dragSnooze: "離すと1時間ミュート", recycled: "この1時間の回収", offline: "オフライン", l1Auto: "L1 自動修復", idlePatrolCtl: "待機パトロール", assignLocal: "割り当て先",
   l3Orbit: "🔒 L3 外周の読み取り専用保護軌道（ブラックホールに吸い込まれない）",
   legendActive: "稼働中", legendHealed: "修復/合格", legendStalled: "90秒停滞", legendConflict: "競合", legendRecur: "再発", legendL3: "L3ロック", legendCore: "中心ブラックホール",
@@ -191,9 +191,9 @@ const ja: V24Strings = {
   probes: "アイコンをクリックするとメモリ内ドリルを実行", probeConflict: "同期競合", probeRecur: "再発停止", probeStall: "90秒停滞", probeOffline: "オフライン", probeHeal: "修復ウェーブ", probeCollide: "書き込み衝突", probeRedact: "マスク検査", probeReset: "リセット",
   zeroWrite: "ディスク書き込み 0", phase3Removed: "Phase 3 ハードウェアレーダーは削除済み",
   corePill: "🕳 中心ブラックホール · 🔒 L3ロック · マスキング有効 · クリックで作戦室を開く",
-};
+});
 
-const ko: V24Strings = {
+const ko = (): V24Strings => ({
   dimLinks: "링크", dimContent: "내용", dimRelation: "연관", dimFresh: "최신성", dimConsistent: "일관성", dimSafe: "안전", recentTouch: "최근 작업자", snoozed: "이 노드 알림을 1시간 동안 껐습니다", dragSnooze: "놓으면 1시간 동안 알림 끄기", recycled: "이번 시간 회수", offline: "오프라인", l1Auto: "L1 자동 복구", idlePatrolCtl: "대기 순찰", assignLocal: "배정 대상",
   l3Orbit: "🔒 L3 외곽 읽기 전용 보호 궤도(블랙홀로 빨려 들지 않음)",
   legendActive: "활성", legendHealed: "치유/통과", legendStalled: "90초 멈춤", legendConflict: "충돌", legendRecur: "재발", legendL3: "L3 잠금", legendCore: "중심 블랙홀",
@@ -220,9 +220,9 @@ const ko: V24Strings = {
   probes: "아이콘을 클릭하면 메모리 내 훈련 실행", probeConflict: "동기화 충돌", probeRecur: "재발 중지", probeStall: "90초 멈춤", probeOffline: "오프라인", probeHeal: "치유 파동", probeCollide: "쓰기 충돌", probeRedact: "마스킹 검사", probeReset: "초기화",
   zeroWrite: "디스크 쓰기 0", phase3Removed: "Phase 3 하드웨어 레이더 제거됨",
   corePill: "🕳 중심 블랙홀 · 🔒 L3 잠금 · 비식별화 적용 · 클릭하면 작전실 열기",
-};
+});
 
-const de: V24Strings = {
+const de = (): V24Strings => ({
   dimLinks: "Links", dimContent: "Inhalt", dimRelation: "Bezug", dimFresh: "Aktualität", dimConsistent: "Konsistenz", dimSafe: "Sicherheit", recentTouch: "Zuletzt bearbeitet von", snoozed: "Hinweise für diesen Knoten 1 Stunde stumm", dragSnooze: "Loslassen, um 1 Stunde stummzuschalten", recycled: "Diese Stunde recycelt", offline: "Offline", l1Auto: "L1-Autoreparatur", idlePatrolCtl: "Leerlauf-Patrouille", assignLocal: "Zugewiesen an",
   l3Orbit: "🔒 Äußere L3-Schutzbahn, nur Lesen (nichts wird ins Schwarze Loch gezogen)",
   legendActive: "Aktiv", legendHealed: "Geheilt / bestanden", legendStalled: "90 s Stillstand", legendConflict: "Konflikt", legendRecur: "Wiederholt", legendL3: "L3-Sperre", legendCore: "Zentrales Schwarzes Loch",
@@ -249,9 +249,9 @@ const de: V24Strings = {
   probes: "Symbol anklicken startet eine Übung im Speicher", probeConflict: "Sync-Konflikt", probeRecur: "Wiederholungsstopp", probeStall: "90 s Stillstand", probeOffline: "Offline", probeHeal: "Heilungswelle", probeCollide: "Schreibkollision", probeRedact: "Schwärzungscheck", probeReset: "Zurücksetzen",
   zeroWrite: "0 Schreibvorgänge", phase3Removed: "Phase-3-Hardware-Radar entfernt",
   corePill: "🕳 Zentrales Schwarzes Loch · 🔒 L3-Sperre · Schwärzung aktiv · Klicken öffnet den Lage-Raum",
-};
+});
 
-const fr: V24Strings = {
+const fr = (): V24Strings => ({
   dimLinks: "Liens", dimContent: "Contenu", dimRelation: "Relations", dimFresh: "Fraîcheur", dimConsistent: "Cohérence", dimSafe: "Sécurité", recentTouch: "Touché récemment par", snoozed: "Alertes de ce nœud coupées pendant 1 heure", dragSnooze: "Relâchez pour couper pendant 1 heure", recycled: "Recyclés cette heure", offline: "Hors ligne", l1Auto: "Réparation auto L1", idlePatrolCtl: "Patrouille au repos", assignLocal: "Assigné à",
   l3Orbit: "🔒 Orbite externe L3 en lecture seule (rien n'est aspiré par le trou noir)",
   legendActive: "Actif", legendHealed: "Guéri / réussi", legendStalled: "Bloqué 90 s", legendConflict: "Conflit", legendRecur: "Récidive", legendL3: "Verrou L3", legendCore: "Trou noir central",
@@ -278,9 +278,9 @@ const fr: V24Strings = {
   probes: "Cliquer une icône lance un exercice en mémoire", probeConflict: "Conflit de synchro", probeRecur: "Arrêt récidive", probeStall: "Blocage 90 s", probeOffline: "Hors ligne", probeHeal: "Vague de guérison", probeCollide: "Collision d'écriture", probeRedact: "Contrôle masquage", probeReset: "Réinitialiser",
   zeroWrite: "0 écriture disque", phase3Removed: "Radar matériel Phase 3 retiré",
   corePill: "🕳 Trou noir central · 🔒 Verrou L3 · Masquage actif · Cliquer pour ouvrir la salle de crise",
-};
+});
 
-const es: V24Strings = {
+const es = (): V24Strings => ({
   dimLinks: "Enlaces", dimContent: "Contenido", dimRelation: "Relación", dimFresh: "Actualidad", dimConsistent: "Coherencia", dimSafe: "Seguridad", recentTouch: "Tocado recientemente por", snoozed: "Alertas de este nodo silenciadas 1 hora", dragSnooze: "Suelta para silenciar 1 hora", recycled: "Reciclados esta hora", offline: "Desconectado", l1Auto: "Reparación auto L1", idlePatrolCtl: "Patrulla en reposo", assignLocal: "Asignado a",
   l3Orbit: "🔒 Órbita exterior L3 de solo lectura (nada es absorbido por el agujero negro)",
   legendActive: "Activo", legendHealed: "Curado / aprobado", legendStalled: "Detenido 90 s", legendConflict: "Conflicto", legendRecur: "Reincidente", legendL3: "Bloqueo L3", legendCore: "Agujero negro central",
@@ -307,9 +307,9 @@ const es: V24Strings = {
   probes: "Pulsa un icono para un simulacro en memoria", probeConflict: "Conflicto de sincronización", probeRecur: "Parada por reincidencia", probeStall: "Detenido 90 s", probeOffline: "Sin conexión", probeHeal: "Onda de curación", probeCollide: "Colisión de escritura", probeRedact: "Control de redacción", probeReset: "Restablecer",
   zeroWrite: "0 escrituras en disco", phase3Removed: "Radar de hardware Phase 3 eliminado",
   corePill: "🕳 Agujero negro central · 🔒 Bloqueo L3 · Redacción activa · Clic para abrir la sala de control",
-};
+});
 
-const pt: V24Strings = {
+const pt = (): V24Strings => ({
   dimLinks: "Links", dimContent: "Conteúdo", dimRelation: "Relação", dimFresh: "Atualidade", dimConsistent: "Consistência", dimSafe: "Segurança", recentTouch: "Tocado recentemente por", snoozed: "Alertas deste nó silenciados por 1 hora", dragSnooze: "Solte para silenciar por 1 hora", recycled: "Reciclados nesta hora", offline: "Offline", l1Auto: "Reparo auto L1", idlePatrolCtl: "Patrulha ociosa", assignLocal: "Atribuído a",
   l3Orbit: "🔒 Órbita externa L3 somente leitura (nada é sugado pelo buraco negro)",
   legendActive: "Ativo", legendHealed: "Curado / aprovado", legendStalled: "Parado 90 s", legendConflict: "Conflito", legendRecur: "Reincidente", legendL3: "Trava L3", legendCore: "Buraco negro central",
@@ -336,22 +336,15 @@ const pt: V24Strings = {
   probes: "Clique num ícone para um exercício em memória", probeConflict: "Conflito de sincronização", probeRecur: "Parada por reincidência", probeStall: "Parado 90 s", probeOffline: "Offline", probeHeal: "Onda de cura", probeCollide: "Colisão de escrita", probeRedact: "Checagem de redação", probeReset: "Redefinir",
   zeroWrite: "0 gravações em disco", phase3Removed: "Radar de hardware Phase 3 removido",
   corePill: "🕳 Buraco negro central · 🔒 Trava L3 · Redação ativa · Clique para abrir a sala de controle",
-};
+});
 
-export const V24_STRINGS: Record<LangCode, V24Strings> = { zh, en, ja, ko, de, fr, es, pt };
+export const V24_STRINGS = languageTable<V24Strings>({ zh, en, ja, ko, de, fr, es, pt });
 
 export function getV24Strings(pref?: string): V24Strings {
-  const code = (pref || "zh") as LangCode;
-  return V24_STRINGS[code] || zh;
+  return V24_STRINGS[resolveV24Lang(pref)];
 }
 
 /** Resolve "auto" against the Obsidian UI language, defaulting to Simplified Chinese. */
 export function resolveV24Lang(pref: string | undefined, obsLocale?: string): LangCode {
-  if (pref && pref !== "auto" && (V24_STRINGS as Record<string, V24Strings>)[pref]) return pref as LangCode;
-  if (pref === "auto" && obsLocale) {
-    const l = obsLocale.toLowerCase();
-    for (const c of ["zh", "ja", "ko", "de", "fr", "es", "pt"] as LangCode[]) if (l.startsWith(c)) return c;
-    if (l.startsWith("en")) return "en";
-  }
-  return "zh";
+  return chooseLanguage(pref,obsLocale||"",true);
 }

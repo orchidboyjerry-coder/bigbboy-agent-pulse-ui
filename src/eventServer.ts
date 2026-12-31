@@ -1,6 +1,8 @@
+import { kernel, plan, words, lineWindow } from "./pulseKernel";
+import { redactExportText } from "./v24Guard";
 import * as http from "http";
+import { randomUUID } from "crypto";
 import * as fs from "fs";
-import * as path from "path";
 import {
   AgentProfile,
   ConstellationEvent,
@@ -15,6 +17,8 @@ export interface EventServerCallbacks {
   getAgents: () => AgentProfile[];
   onSyncAgents: (agents: AgentProfile[], replace: boolean) => Promise<void> | void;
   onEvent: (event: ConstellationEvent) => void;
+  onReceipt?: (token: string, payload: unknown) => number;
+  acceptExternal?: (event: ConstellationEvent) => boolean;
   onStatusChange?: () => void;
   getTelemetry?: (nodePath?: string) => unknown;
   getGraphContext?: (nodePath: string) => unknown;
@@ -43,18 +47,23 @@ interface RawAgentPayload {
   aliases?: string[];
 }
 
-function isAllowedOrigin(origin: string | undefined): string | null {
-  if (!origin) return null;
-  const lower = origin.toLowerCase();
-  if (
-    lower === "app://obsidian.md" ||
-    lower === "capacitor://localhost" ||
-    lower.startsWith("http://127.0.0.1") ||
-    lower.startsWith("http://localhost")
-  ) {
-    return origin;
+// Node owns HTTP, URL parsing, authentication material and backpressure.
+// The policy sees only the path, request verb and Origin.
+function accepted(list: ConstellationEvent[]) {
+  const ids = words(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const id = list[i]?.bot_id;
+    ids[i] = typeof id === "string" ? id.trim().length : 0;
   }
-  return null;
+  const n = kernel().accepted(list.length);
+  const events: ConstellationEvent[] = [];
+  for (let i = 0; i < n; i++) {
+    const ev = list[ids[i]];
+    if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
+    if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
+    events.push(ev);
+  }
+  return events;
 }
 
 const JSONL_CHUNK_BYTES = 256 * 1024;
@@ -64,8 +73,10 @@ export class ConstellationEventServer {
   private server: http.Server | null = null;
   private sseClients = new Set<http.ServerResponse>();
   private jsonlOffset = 0;
+  private jsonlSkipping = false;
   private jsonlTimer: ReturnType<typeof setInterval> | null = null;
   private boundPort = 0;
+  private instanceId = "";
   private lastError = "";
   private lastPacketAt = 0;
   private callbacks: EventServerCallbacks;
@@ -77,47 +88,115 @@ export class ConstellationEventServer {
     this.callbacks = callbacks;
   }
 
-  public start(port: number): void {
+  private identity() {
+    return {
+      plugin: "bigbboy-agent-pulse-ui", version: this.callbacks.getVersion(),
+      port: this.boundPort, instanceId: this.instanceId,
+      authEnabled: Boolean(this.callbacks.getAuthToken().trim()),
+    };
+  }
+
+  // Use the actual HTTP routes and auth middleware, never application activity.
+  // A fresh binding owns a fresh id. No credentials on standalone health checks.
+  public async checkLoopback(port: number, pulse: boolean,
+    readHealth?: () => Promise<{ status: number; json: unknown }>): Promise<void> {
+    const server = this.server;
+    const identity = this.identity();
+    const current = () => !!server?.listening && this.server === server &&
+      this.instanceId === identity.instanceId && this.boundPort === port && port > 0;
+    if (!current()) throw new Error(this.lastError || "HTTP offline");
+    const matches = (status: number, data: unknown, probeId: string | null) => {
+      if (!current() || !data || typeof data !== "object") return false;
+      const { ok, plugin, version, port, instanceId, authEnabled, probeId: echoed, selfCheck } = data as Record<string, unknown>;
+      const receipt = { ok, plugin, version, port, instanceId, authEnabled, probeId: echoed, selfCheck };
+      return plan<boolean>("host-match", { ...identity, status, probeId, receipt });
+    };
+    // The plain, credential-free status button uses Obsidian's HTTP client.
+    // The authenticated round trip below needs control of socket reuse.
+    if (!pulse && readHealth) {
+      const response = await readHealth();
+      if (!matches(response.status, response.json, null)) throw new Error("/health · HTTP " + response.status);
+      return;
+    }
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const exchange = (probeId: string | null) => new Promise<void>((resolve, reject) => {
+      const path = probeId ? "/event" : "/health";
+      const invalid = new Error(path + " · unverifiable");
+      const req = http.request({ host: "127.0.0.1", port, agent, path, method: probeId ? "POST" : "GET" }, res => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", chunk => {
+          raw += chunk;
+          if (raw.length > 8192) res.destroy(invalid);
+        });
+        res.on("error", () => reject(invalid));
+        res.on("end", () => {
+          if (res.statusCode !== 200) return reject(new Error(path + " · HTTP " + res.statusCode));
+          try {
+            if (matches(res.statusCode, JSON.parse(raw), probeId)) resolve();
+            else reject(invalid);
+          } catch { reject(invalid); }
+        });
+      });
+      req.on("error", () => reject(invalid));
+      req.setTimeout(3000, () => req.destroy(invalid));
+      req.setHeader("X-Pulse-Check", "1");
+      if (probeId) {
+        // Bind authorization to the previously verified TCP connection.
+        req.once("socket", socket => {
+          if (!current() || !req.reusedSocket || socket.destroyed) return req.destroy(invalid);
+          try {
+            const token = this.callbacks.getAuthToken().trim();
+            if (token) req.setHeader("Authorization", "Bearer " + token);
+            req.setHeader("Content-Type", "application/json");
+            req.end(JSON.stringify({ selfCheck: true, instanceId: identity.instanceId, probeId }));
+          } catch { req.destroy(invalid); }
+        });
+      } else req.end();
+    });
+    try {
+      await exchange(null);
+      if (pulse && current()) await exchange(randomUUID());
+      if (!current()) throw new Error("HTTP offline");
+    } finally { agent.destroy(); }
+  }
+
+  public start(port: number, settled?: (ok: boolean) => void): void {
     this.stopServerOnly();
     this.lastError = "";
 
+    this.instanceId = randomUUID();
     const server = http.createServer((req, res) => {
-      const allowed = isAllowedOrigin(req.headers.origin);
-      if (allowed) {
-        res.setHeader("Access-Control-Allow-Origin", allowed);
+      if (server !== this.server) return res.destroy();
+      const [route, needsAuth, maxBytes, allow] = plan<[string, boolean, number, boolean]>("route", [
+        req.method || "", (req.url || "/").split("?")[0], String(req.headers.origin || "").toLowerCase()
+      ]);
+      if (allow && req.headers.origin) {
+        res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
         res.setHeader("Vary", "Origin");
       }
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Pulse-Token");
 
-      if (req.method === "OPTIONS") {
+      if (route === "options") {
         res.statusCode = 204;
         res.end();
         return;
       }
 
-      const urlPath = (req.url || "/").split("?")[0];
-
-      if (req.method === "GET" && urlPath === "/health") {
-        const diag = this.callbacks.getDiagnostics();
+      if (route === "health") {
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.end(
-          JSON.stringify({
-            ok: true,
-            plugin: "bigbboy-agent-pulse-ui",
-            version: this.callbacks.getVersion(),
-            port: this.boundPort,
-            authEnabled: Boolean(this.callbacks.getAuthToken().trim()),
-            lastPacketAt: this.lastPacketAt,
-            agentsCount: this.callbacks.getAgents().length,
-            ...diag,
-          })
-        );
+        res.setHeader("Cache-Control", "no-store");
+        const diag = req.headers["x-pulse-check"] === "1" ? {} : {
+          ...this.callbacks.getDiagnostics(),
+          lastPacketAt: this.lastPacketAt, agentsCount: this.callbacks.getAgents().length,
+        };
+        res.end(JSON.stringify({ ...diag, ...this.identity(), ok: true }));
         return;
       }
 
-      if (req.method === "GET" && urlPath === "/agents") {
+      if (route === "agents") {
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(
@@ -129,12 +208,20 @@ export class ConstellationEventServer {
         return;
       }
 
+      // A task bearer can only update that task. Never let one fall through to legacy routes.
+      const scoped = /^Bearer\s+(bbp12\..*)$/i.exec(req.headers.authorization || "");
+      if (scoped) {
+        if (route !== "event" || !this.callbacks.onReceipt) { res.statusCode=403; res.end(); return; }
+        this.readJsonBody(req,res,maxBytes,parsed=>{
+          const status = this.callbacks.onReceipt!(scoped[1],parsed);
+          res.statusCode = status;
+          if(status===200) this.lastPacketAt=Date.now();
+          res.setHeader("Content-Type","application/json; charset=utf-8");
+          res.end(JSON.stringify({ok:status===200}));
+        });
+        return;
+      }
       const configuredToken = this.callbacks.getAuthToken().trim();
-      const needsAuth =
-        req.method === "POST" ||
-        urlPath === "/telemetry" ||
-        urlPath === "/graph/context" ||
-        urlPath === "/stream";
       if (configuredToken && needsAuth) {
         const authHeader = String(req.headers.authorization || "");
         const xToken = String(req.headers["x-pulse-token"] || "");
@@ -152,7 +239,7 @@ export class ConstellationEventServer {
         }
       }
 
-      if (req.method === "GET" && urlPath === "/telemetry") {
+      if (route === "telemetry") {
         const rawUrl = req.url || "/telemetry";
         const qIdx = rawUrl.indexOf("?");
         let nodeParam: string | undefined;
@@ -170,7 +257,7 @@ export class ConstellationEventServer {
         return;
       }
 
-      if (req.method === "GET" && urlPath === "/graph/context") {
+      if (route === "context") {
         const rawUrl = req.url || "/graph/context";
         const qIdx = rawUrl.indexOf("?");
         const nodeParam = qIdx >= 0 ? (new URLSearchParams(rawUrl.slice(qIdx + 1)).get("node") || "").trim() : "";
@@ -181,7 +268,7 @@ export class ConstellationEventServer {
         return;
       }
 
-      if (req.method === "GET" && urlPath === "/stream") {
+      if (route === "stream") {
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
@@ -195,8 +282,8 @@ export class ConstellationEventServer {
         return;
       }
 
-      if (req.method === "POST" && urlPath === "/agents/sync") {
-        this.readJsonBody(req, res, 2 * 1024 * 1024, async (parsed) => {
+      if (route === "sync") {
+        this.readJsonBody(req, res, maxBytes, async parsed => {
           const obj = parsed as { agents?: RawAgentPayload[]; replace?: boolean } | RawAgentPayload[];
           const list = Array.isArray(obj) ? obj : Array.isArray(obj.agents) ? obj.agents : [];
           const replace = !Array.isArray(obj) && Boolean(obj.replace);
@@ -236,17 +323,25 @@ export class ConstellationEventServer {
         return;
       }
 
-      if (req.method === "POST" && urlPath === "/event") {
-        this.readJsonBody(req, res, 512 * 1024, (parsed) => {
-          const ev = parsed as ConstellationEvent;
-          if (!ev || typeof ev.bot_id !== "string" || !ev.bot_id.trim()) {
+      if (route === "event") {
+        this.readJsonBody(req, res, maxBytes, parsed => {
+          const probe = parsed as { selfCheck?: boolean; instanceId?: string; probeId?: string };
+          if (probe?.selfCheck === true || req.headers["x-pulse-check"] === "1") {
+            const ok = server === this.server && probe?.selfCheck === true && probe.instanceId === this.instanceId &&
+              typeof probe.probeId === "string" && /^[a-f0-9-]{36}$/.test(probe.probeId);
+            res.statusCode = ok ? 200 : 400;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify(ok ? { ...this.identity(), ok, selfCheck: true, probeId: probe.probeId } : { ok }));
+            return;
+          }
+          const [ev] = accepted([parsed as ConstellationEvent]);
+          if (!ev) {
             res.statusCode = 400;
             res.setHeader("Content-Type", "application/json; charset=utf-8");
             res.end(JSON.stringify({ ok: false, error: "bot_id is required" }));
             return;
           }
-          if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
-          if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
+          if(this.callbacks.acceptExternal?.(ev)===false){res.statusCode=403;res.end();return;}
           this.callbacks.onEvent(ev);
           this.lastPacketAt = Date.now();
           res.statusCode = 200;
@@ -256,22 +351,16 @@ export class ConstellationEventServer {
         return;
       }
 
-      if (req.method === "POST" && urlPath === "/events/batch") {
-        this.readJsonBody(req, res, 1024 * 1024, (parsed) => {
+      if (route === "batch") {
+        this.readJsonBody(req, res, maxBytes, parsed => {
           const obj = parsed as { events?: ConstellationEvent[] } | ConstellationEvent[];
           const list = Array.isArray(obj) ? obj : Array.isArray(obj.events) ? obj.events : [];
-          let accepted = 0;
-          for (const ev of list) {
-            if (!ev || typeof ev.bot_id !== "string" || !ev.bot_id.trim()) continue;
-            if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
-            if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
-            this.callbacks.onEvent(ev);
-            accepted++;
-          }
+          const events = accepted(list).filter(e=>this.callbacks.acceptExternal?.(e)!==false);
+          for (const ev of events) this.callbacks.onEvent(ev);
           this.lastPacketAt = Date.now();
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ ok: true, accepted }));
+          res.end(JSON.stringify({ ok: true, accepted: events.length }));
         });
         return;
       }
@@ -281,19 +370,22 @@ export class ConstellationEventServer {
       res.end(JSON.stringify({ ok: false, error: "not_found" }));
     });
 
-    server.on("error", (err: NodeJS.ErrnoException) => {
-      this.lastError = err.message || String(err);
-      this.boundPort = 0;
-      this.callbacks.onStatusChange?.();
-    });
-
-    server.listen(port, "127.0.0.1", () => {
-      this.boundPort = port;
-      this.lastError = "";
-      this.callbacks.onStatusChange?.();
-    });
-
     this.server = server;
+    const finish = (err?: Error) => {
+      if (server !== this.server) {
+        if (server.listening) server.close();
+        return;
+      }
+      const addr = server.address();
+      this.boundPort = !err && addr && typeof addr !== "string" ? addr.port : 0;
+      this.lastError = err?.message || "";
+      this.callbacks.onStatusChange?.();
+      settled?.(this.isListening());
+      settled = undefined;
+    };
+    server.on("error", finish);
+    try { server.listen(port, "127.0.0.1", () => finish()); }
+    catch (err) { finish(err as Error); }
   }
 
   public configureJsonlTail(filePath: string): void {
@@ -326,6 +418,7 @@ export class ConstellationEventServer {
       const stat = fs.statSync(this.jsonlPath);
       if (stat.size < this.jsonlOffset) {
         this.jsonlOffset = 0;
+        this.jsonlSkipping = false;
       }
       if (stat.size <= this.jsonlOffset) return;
 
@@ -335,9 +428,8 @@ export class ConstellationEventServer {
         const buf = Buffer.alloc(bytesToRead);
         const readLen = fs.readSync(fd, buf, 0, bytesToRead, this.jsonlOffset);
         const slice = buf.subarray(0, readLen);
-        const lastNl = slice.lastIndexOf(0x0a);
-
-        if (lastNl < 0) {
+        const part = lineWindow(slice, this.jsonlSkipping, 0, JSONL_CHUNK_BYTES);
+        if (!part.end) {
           // If a single line exceeds 256KB, scan forward to the next newline (or cap skip) so jsonlOffset never wedges!
           if (readLen >= JSONL_CHUNK_BYTES) {
             let scanPos = this.jsonlOffset + readLen;
@@ -349,29 +441,29 @@ export class ConstellationEventServer {
               if (n <= 0) break;
               const nl = scanBuf.subarray(0, n).indexOf(0x0a);
               if (nl >= 0) {
+                this.jsonlSkipping = false;
                 this.jsonlOffset = scanPos + nl + 1;
                 return;
               }
               scanPos += n;
             }
+            this.jsonlSkipping = true;
             this.jsonlOffset = scanPos;
           }
           return;
         }
-
-        const consumeLen = lastNl + 1;
-        this.jsonlOffset += consumeLen;
-        const text = slice.subarray(0, consumeLen).toString("utf-8");
+        this.jsonlOffset += part.end;
+        this.jsonlSkipping = false;
+        const text = slice.subarray(part.start, part.end).toString("utf-8");
         const lines = text.split(/\r?\n/);
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed) continue;
           try {
             const ev = JSON.parse(trimmed) as ConstellationEvent;
-            if (ev && typeof ev.bot_id === "string" && ev.bot_id.trim()) {
-              if (ev.avatar_url) ev.avatar_url = sanitizeAvatarUrl(ev.avatar_url);
-              if (ev.avatar) ev.avatar = sanitizeAvatarUrl(ev.avatar);
-              this.callbacks.onEvent(ev);
+            const [clean] = accepted([ev]);
+            if (clean && this.callbacks.acceptExternal?.(clean)!==false) {
+              this.callbacks.onEvent(clean);
               this.lastPacketAt = Date.now();
             }
           } catch {
@@ -393,6 +485,7 @@ export class ConstellationEventServer {
     }
     this.jsonlPath = "";
     this.jsonlOffset = 0;
+    this.jsonlSkipping = false;
   }
 
   private readJsonBody(
@@ -465,7 +558,7 @@ export class ConstellationEventServer {
   }
 
   public isListening(): boolean {
-    return this.boundPort > 0;
+    return this.boundPort > 0 && !!this.server?.listening;
   }
 
   public getBoundPort(): number {
@@ -490,7 +583,12 @@ export class ConstellationEventServer {
 
   public broadcastStreamEvent(evt: Record<string, unknown>): void {
     if (this.sseClients.size === 0) return;
-    const chunk = `data: ${JSON.stringify(evt)}\n\n`;
+    const clean = plan<Record<string, unknown>>("stream", {
+      type: evt.type, ts: evt.ts, node: evt.node, done: evt.done, total: evt.total, count: evt.count,
+      bot_id: evt.bot_id, state: evt.state, target_path: evt.target_path
+    });
+    for (const key of Object.keys(clean)) if (typeof clean[key] === "string") clean[key] = redactExportText(clean[key] as string);
+    const chunk = `data: ${JSON.stringify(clean)}\n\n`;
     for (const client of this.sseClients) {
       try {
         client.write(chunk);

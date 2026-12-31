@@ -1,3 +1,5 @@
+import { kernel, floats, words, putText, eraseText } from "./pulseKernel";
+import { HEALTH_CHECK_IDS } from "./vaultHealth";
 /** v25 four-platform model: pure logic over existing health, repair and activity data. */
 import type { HealthCheckId, HealthFinding } from "./vaultHealth";
 import type { RepairIssue } from "./vaultRepairEngine";
@@ -39,39 +41,33 @@ export const RADAR_DIMS: Array<{ key: "dimLinks" | "dimContent" | "dimRelation" 
   { key: "dimSafe", issues: ["secrets", "protectedGuard"] },
 ];
 
-const WEIGHT: Record<V25Issue, number> = {
-  brokenLinks: 14, brokenAttachments: 12, orphans: 10, emptyNotes: 12, yaml: 12, duplicates: 12,
-  staleOverdue: 10, secrets: 40, protectedGuard: 40, syncConflicts: 22, writeConflict: 30, other: 8,
-};
-
+const kinds: V25Issue[] = [...HEALTH_CHECK_IDS, "writeConflict", "other"];
+const positions = new Map(kinds.map((k, i) => [k, i]));
+const issueByCode = new Map<string, V25Issue>();
 export function repairCodeToIssue(code: string): V25Issue {
-  if (code.startsWith("broken-link")) return "brokenLinks";
-  if (code === "missing-attachment") return "brokenAttachments";
-  if (code.startsWith("yaml") || code === "control-chars") return "yaml";
-  if (code === "empty-note") return "emptyNotes";
-  if (code === "orphan-node") return "orphans";
-  if (code.startsWith("duplicate")) return "duplicates";
-  if (code === "secret-risk") return "secrets";
-  return "other";
+  const known = issueByCode.get(code);
+  if (known) return known;
+  putText(code);
+  try {
+    const k = kinds[kernel().issue_code(code.length)];
+    if (issueByCode.size < 128) issueByCode.set(code, k);
+    return k;
+  } finally { eraseText(code.length); }
 }
 
-export function nodeScore(issues: Map<V25Issue, number>): number {
-  let loss = 0;
-  for (const [k, n] of issues) if (n > 0) loss += WEIGHT[k] + Math.min(3, n - 1) * 4;
-  return Math.max(5, Math.round(100 - loss));
+const WIDTH = 26;
+function putIssues(v: Float64Array, j: number, issues: Map<V25Issue, number>) {
+  for (const [k, n] of issues) v[j + (positions.get(k) ?? 11)] = n;
 }
-
-/** Six radar values in 0..1; 1 is fully healthy. */
-export function radarValues(issues: Map<V25Issue, number>): number[] {
-  return RADAR_DIMS.map((d) => {
-    let loss = 0;
-    for (const k of d.issues) {
-      const n = issues.get(k) || 0;
-      if (n > 0) loss += Math.min(1, WEIGHT[k] / 40 + (n - 1) * 0.1);
-    }
-    return Math.max(0.12, 1 - loss);
-  });
+function profile(issues: Map<V25Issue, number>) {
+  const v = floats(WIDTH);
+  v.fill(0, 0, WIDTH);
+  putIssues(v, 0, issues);
+  kernel().statuses(1);
+  return v;
 }
+export function nodeScore(issues: Map<V25Issue, number>) { return profile(issues)[12]; }
+export function radarValues(issues: Map<V25Issue, number>) { return Array.from(profile(issues).subarray(13, 19)); }
 
 export function scoreColor(score: number, p: V25Palette): string {
   return score >= 85 ? p.ok : score >= 55 ? p.warn : p.err;
@@ -110,7 +106,7 @@ export function buildNodeStatuses(input: {
   }
   for (const [p, m] of rep) {
     const r = get(p);
-    for (const [k, n] of m) r.issues.set(k, Math.max(n, r.issues.get(k) || 0));
+    for (const k of m.keys()) if (!r.issues.has(k)) r.issues.set(k, 0);
   }
   for (const p of input.conflicts) {
     const r = get(p);
@@ -122,12 +118,25 @@ export function buildNodeStatuses(input: {
     if (!r.issues.has("orphans")) r.issues.set("orphans", 1);
   }
   const out = new Map<string, NodeStatus>();
+  // Resolve callbacks before borrowing a scratch array.
+  const locked = Array.from(raw.keys(), p => input.isProtected(p));
+  const batch = floats(raw.size * WIDTH);
+  batch.fill(0, 0, raw.size * WIDTH);
+  let cursor = 0;
   for (const [path, r] of raw) {
-    out.set(path, {
-      path, issues: r.issues, duplicates: r.dups,
-      tier: input.isProtected(path) ? "l3" : r.tier,
-      score: nodeScore(r.issues), radar: radarValues(r.issues),
-    });
+    const j = cursor * WIDTH, fixes = rep.get(path);
+    putIssues(batch, j, r.issues);
+    if (fixes) putIssues(batch, j + 12, fixes);
+    batch[j + 24] = +(r.tier === "l2"); batch[j + 25] = +locked[cursor++];
+  }
+  kernel().statuses(raw.size);
+  cursor = 0;
+  for (const [path, r] of raw) {
+    const j = cursor++ * WIDTH;
+    for (const k of r.issues.keys()) r.issues.set(k, batch[j + positions.get(k)!]);
+    out.set(path, {      path, issues: r.issues, duplicates: r.dups,
+      tier: batch[j + 19] === 3 ? "l3" : batch[j + 19] === 2 ? "l2" : "l1",
+      score: batch[j + 12], radar: Array.from(batch.subarray(j + 13, j + 19))    });
   }
   return out;
 }
@@ -147,14 +156,12 @@ export function warRoomSummary(items: Array<{ tier: "l1" | "l2" | "l3" }>, total
 
 /** Same formula as the war-room health KPI. */
 export function vaultHealthScore(pending: number, totalNotes: number): number {
-  return totalNotes > 0 ? Math.max(0, Math.round(100 - (pending / totalNotes) * 100)) : 100;
+  return kernel().health_score(pending, totalNotes);
 }
 
 /** 0 = current blue halo (>=80), 1 = full amber (<=40). */
 export function haloAmberMix(score: number): number {
-  if (!Number.isFinite(score) || score >= 80) return 0;
-  if (score <= 40) return 1;
-  return (80 - score) / 40;
+  return kernel().amber(score);
 }
 
 export const HALO_TRANSITION_MS = 1500;
@@ -163,8 +170,7 @@ export class HaloTween {
   private to = 0;
   private at = 0;
   public value(now: number): number {
-    const u = Math.max(0, Math.min(1, (now - this.at) / HALO_TRANSITION_MS));
-    return this.from + (this.to - this.from) * u;
+    return kernel().interpolate(this.from, this.to, now - this.at, HALO_TRANSITION_MS);
   }
   public set(target: number, now: number): void {
     if (Math.abs(target - this.to) < 1e-4) return;
@@ -177,20 +183,23 @@ export class HaloTween {
 
 export const REPAIR_RIPPLE_MS = 900;
 export function repairRipple(elapsed: number, nodeR: number): { r: number; alpha: number; width: number } | null {
-  if (elapsed < 0 || elapsed >= REPAIR_RIPPLE_MS) return null;
-  const u = elapsed / REPAIR_RIPPLE_MS;
-  return { r: nodeR * (1 + 3 * u), alpha: 0.8 * (1 - u), width: 2 };
+  const v = floats(2);
+  if (!kernel().ripple(elapsed, nodeR, REPAIR_RIPPLE_MS)) return null;
+  return { r: v[0], alpha: v[1], width: 2 };
 }
 
 /** Paths whose repaired issues are gone after the re-check. */
 export function verifiedRepairs(fixed: string[], before: RepairIssue[], after: RepairIssue[]): string[] {
-  const out: string[] = [];
-  for (const p of new Set(fixed)) {
-    const b = before.filter((i) => i.path === p);
-    const a = after.filter((i) => i.path === p);
-    if (a.length < b.length) out.push(p);
-  }
-  return out;
+  const paths = [...new Set(fixed)];
+  if (!paths.length) return [];
+  const index = new Map(paths.map((p, i) => [p, i]));
+  const length = Math.max(paths.length, before.length + after.length);
+  const v = words(length);
+  let cursor = 0;
+  for (const list of [before, after]) for (const issue of list) v[cursor++] = index.get(issue.path) ?? paths.length;
+  const n = kernel().verified(paths.length, before.length, after.length);
+  const result = words(length);
+  return Array.from({ length: n }, (_, i) => paths[result[i]]);
 }
 
 /** Tracks repaired issues that come back. */
@@ -205,16 +214,34 @@ export class RecurrenceTracker {
     this.active.delete(path);
   }
   public observe(issues: Array<{ path: string; code: string }>): void {
-    const seen = new Set<string>();
-    for (const i of issues) {
-      if (!this.fixed.get(i.path)?.has(i.code)) continue;
-      seen.add(i.path);
-      if (!this.active.has(i.path)) {
-        this.active.add(i.path);
-        this.counts.set(i.path, (this.counts.get(i.path) || 0) + 1);
+    if (!this.fixed.size) return;
+    const paths = [...this.fixed.keys()], ids = new Map(paths.map((p, i) => [p, i]));
+    const codes = new Map<string, number>();
+    let fixes = 0;
+    for (const set of this.fixed.values()) fixes += set.size;
+    const length = paths.length + (fixes + issues.length) * 2;
+    let v = words(length), k = paths.length;
+    for (let i = 0; i < paths.length; i++) {
+      v[i] = +this.active.has(paths[i]);
+      for (const c of this.fixed.get(paths[i])!) {
+        if (!codes.has(c)) codes.set(c, codes.size);
+        v[k++] = i; v[k++] = codes.get(c)!;
       }
     }
-    for (const p of [...this.active]) if (!seen.has(p)) this.active.delete(p);
+    for (const issue of issues) {
+      v[k++] = ids.get(issue.path) ?? paths.length;
+      v[k++] = codes.get(issue.code) ?? codes.size;
+    }
+    const n = kernel().recurrence(paths.length, fixes, issues.length);
+    v = words(length);
+    for (let i = 0; i < paths.length; i++)if (!v[i]) this.active.delete(paths[i]);
+    for (let j = 0; j < n; j++) {
+      const id = v[paths.length + j], path = paths[id];
+      if (v[id] === 2) {
+        this.active.add(path);
+        this.counts.set(path, (this.counts.get(path) || 0) + 1);
+      }
+    }
   }
   public forget(path: string): void { this.fixed.delete(path); this.active.delete(path); }
   public count(path: string): number { return this.active.has(path) ? this.counts.get(path) || 0 : 0; }
@@ -276,15 +303,11 @@ export class BeamBudget {
 
 /** Eight buckets of real activity for one avatar over the last windowMs. */
 export function activityBars(trail: Array<{ botId: string; ts: number }>, botId: string, now: number, windowMs = 120_000): number[] {
-  const b = new Array(8).fill(0);
-  for (const a of trail) {
-    if (a.botId !== botId) continue;
-    const age = now - a.ts;
-    if (age < 0 || age >= windowMs) continue;
-    b[7 - Math.floor((age / windowMs) * 8)]++;
-  }
-  const max = Math.max(1, ...b);
-  return b.map((v) => v / max);
+  const v = floats(Math.max(8, trail.length));
+  let n = 0;
+  for (const row of trail) if (row.botId === botId) v[n++] = row.ts;
+  kernel().activity(n, now, windowMs);
+  return Array.from(v.subarray(0, 8));
 }
 
 export function isOfflineEvent(e: { state?: unknown; status?: unknown; activity?: unknown } | undefined): boolean {
@@ -307,16 +330,16 @@ export function l1AutoCandidates(issues: RepairIssue[], opts: {
   enabled: boolean; isProtected: (p: string) => boolean; blocked: (p: string) => boolean; limit?: number;
 }): RepairIssue[] {
   if (!opts.enabled) return [];
-  const paths = new Set<string>();
-  const out: RepairIssue[] = [];
-  for (const i of issues) {
-    if (i.tier !== "auto" || !i.autoFix) continue;
-    if (opts.isProtected(i.path) || opts.blocked(i.path)) continue;
-    if (!paths.has(i.path) && paths.size >= (opts.limit ?? 3)) continue;
-    paths.add(i.path);
-    out.push(i);
+  const eligible = issues.filter(i => i.tier === "auto" && i.autoFix && !opts.isProtected(i.path) && !opts.blocked(i.path));
+  const ids = new Map<string, number>(), v = words(eligible.length);
+  for (let i = 0; i < eligible.length; i++) {
+    const path = eligible[i].path;
+    if (!ids.has(path)) ids.set(path, ids.size);
+    v[i] = ids.get(path)!;
   }
-  return out;
+  const n = kernel().repair_batch(eligible.length, opts.limit ?? 3);
+  const out = words(eligible.length);
+  return Array.from({ length: n }, (_, i) => eligible[out[i]]);
 }
 
 /** Pick a hover-card position that avoids the black hole and as many nodes as possible. */
@@ -324,20 +347,9 @@ export function placeCard(o: {
   ax: number; ay: number; w: number; h: number; vw: number; vh: number;
   core?: { x: number; y: number; r: number } | null; nodes?: Array<{ x: number; y: number }>;
 }): { left: number; top: number } {
-  const g = 18;
-  const cands = [
-    [o.ax + g, o.ay + 12], [o.ax - o.w - g, o.ay + 12], [o.ax + g, o.ay - o.h - 12], [o.ax - o.w - g, o.ay - o.h - 12],
-  ];
-  let best = { left: 12, top: 12 }, bestCost = Infinity;
-  cands.forEach(([x, y], i) => {
-    const left = Math.max(12, Math.min(o.vw - o.w - 12, x));
-    const top = Math.max(12, Math.min(o.vh - o.h - 12, y));
-    let cost = i * 0.5 + (Math.abs(left - x) + Math.abs(top - y)) * 0.05;
-    const inside = (px: number, py: number, r: number) => px + r > left && px - r < left + o.w && py + r > top && py - r < top + o.h;
-    if (inside(o.ax, o.ay, 8)) cost += 1000;
-    if (o.core && inside(o.core.x, o.core.y, o.core.r)) cost += 500;
-    for (const n of o.nodes || []) if (inside(n.x, n.y, 0)) cost += 1;
-    if (cost < bestCost) { bestCost = cost; best = { left, top }; }
-  });
-  return best;
+  const nodes = o.nodes ?? [], v = floats(Math.max(2, nodes.length * 2));
+  let i = 0;
+  for (const p of nodes) { v[i++] = p.x; v[i++] = p.y; }
+  kernel().card(o.ax, o.ay, o.w, o.h, o.vw, o.vh, o.core?.x ?? 0, o.core?.y ?? 0, o.core?.r ?? -1, nodes.length);
+  return { left: v[0], top: v[1] };
 }

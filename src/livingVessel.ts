@@ -1,3 +1,4 @@
+import { floats, kernel } from "./pulseKernel";
 type Pt = { x: number; y: number };
 
 /** Section 17: vessels stay only for real traffic between the eyeball and nodes. */
@@ -7,7 +8,7 @@ interface Palette { wall: string; glow: string; core: string }
 
 export function vesselPalette(style: VesselStyle, dark: boolean): Palette {
   switch (style) {
-    case "patrol": return dark ? { wall: "#a8324a", glow: "#c23a55", core: "#56e4d6" } : { wall: "#8a2234", glow: "#a8324a", core: "#22c7b8" };
+    case "patrol":
     case "read": return dark ? { wall: "#3f8fc8", glow: "#4895c9", core: "#7dd3fc" } : { wall: "#0284c7", glow: "#0ea5e9", core: "#bae6fd" };
     case "heal": return dark ? { wall: "#1fae7f", glow: "#34d399", core: "#a7f3d0" } : { wall: "#059669", glow: "#10b981", core: "#d1fae5" };
     case "capillary": return dark ? { wall: "#b04a60", glow: "#c23a55", core: "#7ee8dc" } : { wall: "#9b3448", glow: "#a8324a", core: "#5eead4" };
@@ -17,7 +18,7 @@ export function vesselPalette(style: VesselStyle, dark: boolean): Palette {
 
 /** Section 19: ~60% of the old width (old: eyeR * 0.22 clamped 4..9). */
 export function vesselWidth(eyeR: number): number {
-  return Math.max(2.4, Math.min(5.5, eyeR * 0.13));
+  return kernel().vessel_width(eyeR);
 }
 
 export const VESSEL_EXTEND_MS = 180;
@@ -26,20 +27,17 @@ export const VESSEL_STAGGER_MS = 30;
 
 /** Extend: 0.18s, quadratic ease-out (fast then slow). */
 export function vesselExtendEase(u: number): number {
-  const t = Math.max(0, Math.min(1, u));
-  return 1 - (1 - t) * (1 - t);
+  return kernel().growth(u);
 }
 
 /** Retract: remaining reach over 0.22s, slow -> fast -> stop (smoothstep). */
 export function vesselRetractRemain(u: number): number {
-  const t = Math.max(0, Math.min(1, u));
-  return 1 - t * t * (3 - 2 * t);
+  return kernel().shrink(u);
 }
 
 /** Opacity while retracting: stays opaque, fades only in the last 20%. */
 export function vesselRetractAlpha(u: number): number {
-  const t = Math.max(0, Math.min(1, u));
-  return t <= 0.8 ? 1 : Math.max(0, (1 - t) / 0.2);
+  return kernel().fade(u);
 }
 
 /**
@@ -49,35 +47,17 @@ export function vesselRetractAlpha(u: number): number {
  * Retraction runs in reverse order.
  */
 export function vesselGroupReach(i: number, n: number, extendMs: number, retractMs: number, heldReach = 1): { reach: number; alpha: number; retracting: boolean } {
-  if (retractMs >= 0) {
-    const order = Math.max(0, n - 1 - i);
-    const u = (retractMs - order * VESSEL_STAGGER_MS) / VESSEL_RETRACT_MS;
-    return { reach: heldReach * vesselRetractRemain(u), alpha: vesselRetractAlpha(u), retracting: true };
-  }
-  const u = (extendMs - i * VESSEL_STAGGER_MS) / VESSEL_EXTEND_MS;
-  return { reach: vesselExtendEase(u), alpha: 1, retracting: false };
+  const v = floats(2); kernel().reach(i, n, extendMs, retractMs, heldReach);
+  return { reach: v[0], alpha: v[1], retracting: retractMs >= 0 };
 }
 
-const TAU = Math.PI * 2;
 
 export function vesselCurve(a: Pt, b: Pt, style: VesselStyle, now: number, seed = 0, reach = 1, segs = 24): Pt[] {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len;
-  const side = seed % 2 === 0 ? 1 : -1;
-  const sway = Math.sin((now / 3000) * TAU + seed * 1.3);
-  const amp = style === "capillary" ? Math.min(6, len * 0.05) : style === "grapple" ? Math.min(8, len * 0.06) : Math.min(22, len * 0.14);
-  const out: Pt[] = [];
-  const rr = Math.max(0, Math.min(1, reach));
-  const n = Math.max(2, Math.round(segs * rr));
-  for (let k = 0; k <= n; k++) {
-    const u = (k / n) * rr;
-    const env = Math.sin(u * Math.PI);
-    let off = side * amp * (0.75 + 0.25 * sway) * env;
-    if (style !== "capillary") off += Math.sin(u * TAU - (now / 3000) * TAU + seed) * amp * 0.55 * env;
-    out.push({ x: a.x + dx * u + nx * off, y: a.y + dy * u + ny * off });
-  }
-  return out;
+  const v = floats(2 * (Math.max(2, Math.ceil(segs)) + 1));
+  const count = kernel().vessel_curve(a.x, a.y, b.x, b.y, style === "capillary" ? 1 : style === "grapple" ? 2 : 0, now, seed, reach, segs);
+  const pts: Pt[] = [];
+  for (let i = 0; i < count; i++)pts.push({ x: v[2 * i], y: v[2 * i + 1] });
+  return pts;
 }
 
 export interface VesselOpts {
@@ -107,10 +87,11 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
   if (reach <= 0.005) return;
   const scale = style === "capillary" ? 0.5 : 1;
   const W = o.width * scale;
-  const inward = style === "read";
-  const period = 800; // heartbeat every 0.8s (section 19)
+  const inward = style === "read" || style === "patrol";
+  const period = style === "patrol" ? 1480 : 800; // Local checks flow more slowly than file I/O.
   const phase = now / period + seed * 0.27;
-  const kind = inward ? "vein" : "artery";
+  const profile = floats(n * 7);
+  kernel().vessel_profile(n, W, alpha, inward ? 1 : style === "heal" ? 2 : style === "capillary" ? 3 : 0, phase, reach);
   const surgeAt = (u: number, ph: number): number => {
     // Heartbeat bulge travelling along the vessel.
     const c = inward ? 1 - ((ph % 1) + 1) % 1 : ((ph % 1) + 1) % 1;
@@ -125,39 +106,27 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
   ctx.lineJoin = "round";
 
   for (let k = 0; k < n; k++) {
-    const u = ((k + 0.5) / n) * reach;
-    let surge: number;
-    if (style === "heal") {
-      const c = phase % 1;
-      const d = Math.abs(((u - c + 1.5) % 1) - 0.5);
-      const d2 = Math.abs(((u - c + 1) % 1) - 0.5);
-      surge = Math.max(Math.exp(-(d * d) / 0.012), 0.8 * Math.exp(-(d2 * d2) / 0.012));
-    } else {
-      surge = surgeAt(u, phase);
-    }
-    let taper = 1 - 0.6 * u;
-    if (style === "capillary") taper = 1 - 0.25 * Math.abs(u - 0.5) * 2;
-    const w = Math.max(0.9, W * taper * (1 + 0.4 * surge));
+    const idx = k * 7, w = profile[idx];
     const p0 = pts[k], p1 = pts[k + 1];
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
     ctx.lineTo(p1.x, p1.y);
-    ctx.globalAlpha = (0.14 + 0.16 * surge) * alpha;
+    ctx.globalAlpha = profile[idx + 1];
     ctx.strokeStyle = pal.glow;
     ctx.lineWidth = w * 1.6;
     ctx.stroke();
-    ctx.globalAlpha = (0.88 + 0.1 * surge) * alpha;
+    ctx.globalAlpha = profile[idx + 2];
     ctx.strokeStyle = pal.wall;
     ctx.lineWidth = w;
     ctx.stroke();
-    ctx.globalAlpha = Math.min(1, (0.35 + 0.65 * surge) * alpha);
+    ctx.globalAlpha = profile[idx + 3];
     ctx.strokeStyle = core;
-    ctx.lineWidth = Math.max(0.6, w * (0.3 + 0.25 * surge));
+    ctx.lineWidth = profile[idx + 4];
     ctx.stroke();
-    if (surge > 0.65) {
-      ctx.globalAlpha = ((surge - 0.65) / 0.35) * 0.6 * alpha;
+    if (profile[idx + 5] > 0) {
+      ctx.globalAlpha = profile[idx + 5];
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = Math.max(0.4, w * 0.14);
+      ctx.lineWidth = profile[idx + 6];
       ctx.stroke();
     }
   }
@@ -210,6 +179,25 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
   ctx.restore();
 }
 
+/** A single fading glint, driven by the existing contact clock. */
+export function drawContactLight(ctx: CanvasRenderingContext2D, c: Pt, r: number, ageMs: number,
+  color: string, alpha: number, reduced = false): void {
+  if (reduced || ageMs < 0 || ageMs >= 320 || alpha <= 0 || !ctx.createRadialGradient) return;
+  const power = 1 - kernel().ease_out(ageMs / 320);
+  const extent = Math.max(8, Math.min(42, r + 5));
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.scale(2.6 + 1.2 * power, 0.105);
+  const light = ctx.createRadialGradient(0, 0, 0, 0, 0, extent);
+  light.addColorStop(0, "#ffffff");
+  light.addColorStop(0.26, color);
+  light.addColorStop(1, "transparent");
+  ctx.fillStyle = light;
+  ctx.globalAlpha = 0.95 * alpha * power;
+  ctx.fillRect(-extent, -extent, extent * 2, extent * 2);
+  ctx.restore();
+}
+
 /** Brief flash of the node outer ring right after a vessel tip touches it, then it settles. */
 export function drawTouchFlash(ctx: CanvasRenderingContext2D, c: Pt, r: number, ageMs: number, color: string, alpha = 1): void {
   if (ageMs < 0 || ageMs > 320) return;
@@ -251,8 +239,7 @@ export function drawHealWrap(ctx: CanvasRenderingContext2D, c: Pt, r: number, fr
 }
 
 export function trimEnds(a: Pt, b: Pt, ra: number, rb: number): [Pt, Pt] | null {
-  const d = Math.hypot(b.x - a.x, b.y - a.y);
-  if (d <= ra + rb + 2) return null;
-  const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
-  return [{ x: a.x + ux * ra, y: a.y + uy * ra }, { x: b.x - ux * rb, y: b.y - uy * rb }];
+  const v = floats(4);
+  if (!kernel().trim(a.x, a.y, b.x, b.y, ra, rb, 2)) return null;
+  return [{ x: v[0], y: v[1] }, { x: v[2], y: v[3] }];
 }

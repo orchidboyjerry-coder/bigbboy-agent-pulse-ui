@@ -1,3 +1,4 @@
+import { textPrefix, plan, putText, eraseText, kernel, floats } from "./pulseKernel";
 /**
  * Phase 3 — Local engineering radar + platform/device/external-channel avatars. Pure logic:
  * no DOM, no Node imports (Node access lives in phase3Runtime.ts behind lazy loaders).
@@ -43,15 +44,7 @@ export function phase3On(s: Phase3SettingsLike, key: (typeof PHASE3_MONITOR_KEYS
 
 /** "18923" or "18923:events" -> { port, label }. Invalid entries dropped. */
 export function parsePortList(list: string[] | undefined): Array<{ port: number; label: string }> {
-  const out: Array<{ port: number; label: string }> = [];
-  for (const raw of list || []) {
-    const m = String(raw).trim().match(/^(\d{1,5})(?:\s*[:=]\s*(.+))?$/);
-    if (!m) continue;
-    const port = Number(m[1]);
-    if (port < 1 || port > 65535) continue;
-    out.push({ port, label: (m[2] || String(port)).trim() });
-  }
-  return out;
+  return plan("ports", (list || []).map(String));
 }
 
 export interface GitStatusSummary {
@@ -64,22 +57,12 @@ export interface GitStatusSummary {
 
 /** Parse "git status --porcelain=v1 -b" output. */
 export function parseGitStatus(text: string): GitStatusSummary {
-  const out: GitStatusSummary = { dirty: 0, staged: 0, unstaged: 0, untracked: 0, branch: "" };
-  for (const line of String(text || "").split(/\r?\n/)) {
-    if (!line) continue;
-    if (line.startsWith("## ")) {
-      out.branch = line.slice(3).split("...")[0].trim();
-      continue;
-    }
-    if (line.length < 3) continue;
-    out.dirty++;
-    const x = line[0];
-    const y = line[1];
-    if (x === "?" && y === "?") { out.untracked++; continue; }
-    if (x !== " " && x !== "?") out.staged++;
-    if (y !== " " && y !== "?") out.unstaged++;
-  }
-  return out;
+  const src = String(text || "");
+  floats(6); putText(src);
+  try { kernel().git_status(src.length); }
+  finally { eraseText(src.length); }
+  const [dirty, staged, unstaged, untracked, from, to] = floats(6);
+  return { dirty, staged, unstaged, untracked, branch: src.slice(from, to).trim() };
 }
 
 export interface TestSummary {
@@ -97,20 +80,13 @@ export function parseTestSummary(text: string): TestSummary {
     const m = t.match(re);
     return m ? Number(m[1]) : null;
   };
-  let tests = num(/^#\s*tests\s+(\d+)/m) ?? num(/Tests:\s+(?:\d+\s+failed,\s+)?(?:\d+\s+skipped,\s+)?(\d+)\s+total/i);
-  let pass = num(/^#\s*pass\s+(\d+)/m) ?? num(/Tests:\s+.*?(\d+)\s+passed/i);
-  let fail = num(/^#\s*fail\s+(\d+)/m) ?? num(/Tests:\s+.*?(\d+)\s+failed/i);
-  if (tests === null || pass === null) {
-    const frac = t.match(/\b(\d+)\s*\/\s*(\d+)\s*(?:PASS|passed|tests?)/i);
-    if (frac) { pass = pass ?? Number(frac[1]); tests = tests ?? Number(frac[2]); }
-  }
-  if (fail === null && tests !== null && pass !== null) fail = Math.max(0, tests - pass);
-  if (tests === null && pass !== null && fail !== null) tests = pass + fail;
-  const passRate = tests && pass !== null ? Math.round((pass / tests) * 1000) / 10 : null;
-  let buildOk: boolean | null = null;
-  if (/(build (failed|error)|error TS\d+|Could not resolve|BUILD FAILURE)/i.test(t)) buildOk = false;
-  else if (/(build (succeeded|ok|passed)|built in\s)/i.test(t)) buildOk = true;
-  return { tests, pass, fail, passRate, buildOk };
+  const tests = num(/^#\s*tests\s+(\d+)/m) ?? num(/Tests:\s+(?:\d+\s+failed,\s+)?(?:\d+\s+skipped,\s+)?(\d+)\s+total/i);
+  const pass = num(/^#\s*pass\s+(\d+)/m) ?? num(/Tests:\s+.*?(\d+)\s+passed/i);
+  const fail = num(/^#\s*fail\s+(\d+)/m) ?? num(/Tests:\s+.*?(\d+)\s+failed/i);
+  const frac = t.match(/\b(\d+)\s*\/\s*(\d+)\s*(?:PASS|passed|tests?)/i);
+  return plan("tests", [tests, pass, fail, frac ? Number(frac[1]) : null, frac ? Number(frac[2]) : null,
+    /(build (failed|error)|error TS\d+|Could not resolve|BUILD FAILURE)/i.test(t),
+    /(build (succeeded|ok|passed)|built in\s)/i.test(t)]);
 }
 
 export function testSeverity(s: TestSummary | null): RadarSeverity {
@@ -145,19 +121,16 @@ export function judgeResources(r: ResourceSample, s: Phase3SettingsLike): Resour
   const memWarn = s.phase3MemWarnPct ?? 90;
   const diskWarn = s.phase3DiskWarnFreePct ?? 15;
   const diskAlert = s.phase3DiskAlertFreePct ?? 5;
-  const cpu: RadarSeverity = r.cpuPct === null ? "unknown" : r.cpuPct >= cpuWarn ? "warn" : "ok";
-  const mem: RadarSeverity = r.memPct === null ? "unknown" : r.memPct >= memWarn ? "warn" : "ok";
-  const disk: RadarSeverity = r.diskFreePct === null ? "unknown" : r.diskFreePct <= diskAlert ? "alert" : r.diskFreePct <= diskWarn ? "warn" : "ok";
-  return { cpu, mem, disk, worst: worstSeverity([cpu, mem, disk]) };
+  const v = floats(4);
+  kernel().resources(r.cpuPct ?? NaN, r.memPct ?? NaN, r.diskFreePct ?? NaN, cpuWarn, memWarn, diskWarn, diskAlert);
+  return { cpu: severity[v[0]], mem: severity[v[1]], disk: severity[v[2]], worst: severity[v[3]] };
 }
 
 /** CPU percent between two os.cpus() snapshots. */
 export function cpuPercentBetween(a: { idle: number; total: number } | null, b: { idle: number; total: number }): number | null {
   if (!a) return null;
-  const dt = b.total - a.total;
-  const di = b.idle - a.idle;
-  if (dt <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round((1 - di / dt) * 1000) / 10));
+  const usage = kernel().usage(b.idle - a.idle, b.total - a.total);
+  return usage < 0 ? null : usage;
 }
 
 export interface HotFileEntry { path: string; mtimeMs: number; size: number }
@@ -166,13 +139,15 @@ export interface HotChange { path: string; kind: "new" | "updated"; ts: number }
 /** Compare two directory snapshots; first snapshot (prev null) is the baseline and reports nothing. */
 export function diffHotSnapshot(prev: Map<string, HotFileEntry> | null, next: Map<string, HotFileEntry>, now: number): HotChange[] {
   if (!prev) return [];
-  const out: HotChange[] = [];
-  for (const [p, e] of next) {
-    const old = prev.get(p);
-    if (!old) out.push({ path: p, kind: "new", ts: now });
-    else if (e.mtimeMs > old.mtimeMs || e.size !== old.size) out.push({ path: p, kind: "updated", ts: now });
+  const paths = Array.from(next.keys());
+  const input = floats(paths.length * 4);
+  let i = 0;
+  for (const [path, row] of next) {
+    const old = prev.get(path);
+    input[i++] = row.mtimeMs; input[i++] = row.size; input[i++] = old?.mtimeMs ?? NaN; input[i++] = old?.size ?? 0;
   }
-  return out;
+  const count = kernel().changed_files(paths.length);
+  return Array.from({ length: count }, (_, i) => ({ path: paths[Math.abs(input[i]) - 1], kind: input[i] > 0 ? "new" : "updated", ts: now }));
 }
 
 // ---- Platform avatars ----
@@ -203,19 +178,7 @@ export function parseGithubSnapshot(text: string): Phase3Avatar | null {
   const ci = String(j.ci ?? j.ciStatus ?? "").toLowerCase();
   const release = String(j.release ?? j.latestRelease ?? "");
   const repo = String(j.repo ?? j.repository ?? "GitHub");
-  const failed = /(fail|error|cancel)/.test(ci);
-  const parts = ["PR " + prs, "Issue " + issues];
-  if (ci) parts.push("CI " + ci);
-  if (release) parts.push(release);
-  return {
-    id: "github:" + repo,
-    kind: "github",
-    name: repo,
-    status: failed ? "alert" : prs + issues > 0 || ci === "pending" || ci === "in_progress" ? "active" : "dormant",
-    badge: failed ? "CI" : String(prs + issues),
-    detail: parts.join(" · "),
-    health: failed ? 0 : ci === "success" || ci === "passed" ? 1 : null,
-  };
+  return plan("github", [repo, ci, release, prs, issues]);
 }
 
 /** Hosts snapshot: [{ name, online?, lastSeen?, version? }]. Offline when online=false or heartbeat older than offlineSec. */
@@ -228,9 +191,8 @@ export function parseHostsSnapshot(text: string, now: number, offlineSec = 120):
     const h = raw as Record<string, unknown>;
     const name = String(h.name ?? h.host ?? h.id ?? "").trim();
     if (!name) continue;
-    let online = h.online !== false;
     const seen = typeof h.lastSeen === "number" ? h.lastSeen : typeof h.lastSeen === "string" ? Date.parse(h.lastSeen) : NaN;
-    if (Number.isFinite(seen) && now - seen > offlineSec * 1000) online = false;
+    const online = !!kernel().host_online(+(h.online !== false), seen, now, offlineSec);
     const version = String(h.version ?? "").trim();
     out.push({
       id: "host:" + name,
@@ -282,29 +244,14 @@ export function parseChannelEvents(text: string): ChannelEvent[] {
     const channel = String(e.channel ?? e.source ?? "").trim();
     if (!channel) continue;
     const ts = typeof e.ts === "number" ? e.ts : typeof e.ts === "string" ? Date.parse(e.ts) : Date.now();
-    out.push({ channel, kind: String(e.kind ?? e.type ?? "event").slice(0, 40), count: typeof e.count === "number" ? e.count : 1, ts: Number.isFinite(ts) ? ts : Date.now() });
+    out.push({ channel, kind: textPrefix(String(e.kind ?? e.type ?? "event"), 40), count: typeof e.count === "number" ? e.count : 1, ts: Number.isFinite(ts) ? ts : Date.now() });
   }
   return out;
 }
 
 export function channelAvatars(events: ChannelEvent[], now: number, activeWindowMs = 30 * 60000): Phase3Avatar[] {
-  const by = new Map<string, { count: number; last: number; kinds: Set<string> }>();
-  for (const e of events) {
-    const cur = by.get(e.channel) || { count: 0, last: -Infinity, kinds: new Set<string>() };
-    cur.count += e.count;
-    cur.last = Math.max(cur.last, e.ts);
-    cur.kinds.add(e.kind);
-    by.set(e.channel, cur);
-  }
-  return [...by.entries()].map(([channel, v]) => ({
-    id: "channel:" + channel,
-    kind: "channel" as const,
-    name: channel,
-    status: now - v.last <= activeWindowMs ? "active" as const : "dormant" as const,
-    badge: String(v.count),
-    detail: [...v.kinds].slice(0, 4).join(", "),
-    health: null,
-  }));
+  // Never pass message bodies through with the public channel metadata.
+  return plan("channels", [events.map(({ channel, kind, count, ts }) => ({ channel, kind, count, ts })), now, activeWindowMs]);
 }
 
 export interface RadarPortStatus { port: number; label: string; up: boolean | null }
@@ -336,9 +283,9 @@ export function emptyRadarSnapshot(): RadarSnapshot {
   };
 }
 
+const severity: RadarSeverity[] = ["unknown", "ok", "warn", "alert"];
 export function radarOverall(s: RadarSnapshot): RadarSeverity {
-  const list: RadarSeverity[] = [s.resourceVerdict.worst, testSeverity(s.tests)];
-  if (s.ports.some((p) => p.up === false)) list.push("warn");
-  if (s.avatars.some((a) => a.status === "alert")) list.push("warn");
-  return worstSeverity(list);
+  const tests = testSeverity(s.tests);
+  return severity[kernel().radar_verdict(SEV_RANK[s.resourceVerdict.worst], +(tests !== "unknown"), +(tests === "alert"),
+    +s.ports.some(p => p.up === false), +s.avatars.some(a => a.status === "alert"))];
 }

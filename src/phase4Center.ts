@@ -1,3 +1,4 @@
+import { floats, kernel, ranked, plan } from "./pulseKernel";
 /**
  * Phase 4 — Unified operations center: merges Phase 1 vault-health findings and write conflicts,
  * Phase 2 blocked / awaiting-decision avatars, and Phase 3 radar warnings into one severity-sorted
@@ -63,66 +64,55 @@ export interface P4Inputs {
   similar?: Array<{ a: string; b: string; score: number }>;
 }
 
+// Each row contains only raw status or counters. User-facing text, filenames,
+// locale selection and any legacy isBlocked callback stay in the host.
 export function collectAlerts(inp: P4Inputs, s: Phase4SettingsLike, now = Date.now()): P4Alert[] {
-  const out: P4Alert[] = [];
-  if (s.phase4Enabled === false || s.phase4AlertCenter === false) return out;
-  if (phase4On(s, "phase4IncludeHealth") && inp.health) {
-    for (const [path, fs] of inp.health) {
-      for (const f of fs) {
-        out.push({ key: "health:" + path + ":" + f.check + ":" + (f.rule || ""), source: "health", severity: f.severity, subject: path, code: f.check, detail: f.rule || f.detail || "", ts: now });
-      }
+  if (s.phase4Enabled === false || s.phase4AlertCenter === false) return [];
+  const cases: unknown[][] = [], labels: (Omit<P4Alert,"severity"> & {errorText?:string})[] = [];
+  const add = (facts:unknown[], key:string, source:P4Source, subject:string, code:string, detail:string, ts=now) => {
+    cases.push(facts); labels.push({key,source,subject,code,detail,ts});
+  };
+  if (phase4On(s,"phase4IncludeHealth") && inp.health) {
+    for (const [path, issues] of inp.health) for (const f of issues)
+      add(["health",f.severity],"health:"+path+":"+f.check+":"+(f.rule||""),"health",path,f.check,f.rule||f.detail||"");
+  }
+  if (phase4On(s,"phase4IncludeConflicts")) for (const c of inp.conflicts || [])
+    add(["conflict"],"conflict:"+c.path,"conflict",c.path,"conflict",c.actors.map(a=>a.name).join(" / "),c.lastTs);
+  if (phase4On(s,"phase4IncludeBlocked") && inp.sessions) {
+    for (const [id,v] of inp.sessions) {
+      const external=inp.isBlocked?.({state:v.state,status_text:v.statusText,process_label:v.processLabel});
+      add(["session",v.state,!!v.isError,!!v.isStalled,!!external],"blocked:"+id,"blocked",v.bot?.name||id,"blocked",v.statusText||v.processLabel||"",v.updatedAt||now);
+      labels[labels.length-1].errorText=v.statusText;
     }
   }
-  if (phase4On(s, "phase4IncludeConflicts") && inp.conflicts) {
-    for (const c of inp.conflicts) {
-      out.push({ key: "conflict:" + c.path, source: "conflict", severity: "alert", subject: c.path, code: "conflict", detail: c.actors.map((a) => a.name).join(" / "), ts: c.lastTs });
-    }
+  const r=inp.radar;
+  if (phase4On(s,"phase4IncludeRadar") && r?.available) {
+    for (const port of r.ports) add(["port",port.up],"radar:port:"+port.label,"radar",port.label,"portDown","");
+    const percent=(n:number|null)=> n===null ? "" : n+"%";
+    if (r.tests) add(["tests",r.tests.buildOk,r.tests.fail],"radar:tests","radar","tests","",percent(r.tests.passRate));
+    add(["disk",r.resourceVerdict.disk],"radar:disk","radar","disk","diskLow",percent(r.resources.diskFreePct));
+    add(["resource",r.resourceVerdict.cpu],"radar:cpu","radar","cpu","cpuHigh",percent(r.resources.cpuPct));
+    add(["resource",r.resourceVerdict.mem],"radar:mem","radar","mem","memHigh",percent(r.resources.memPct));
   }
-  if (phase4On(s, "phase4IncludeBlocked") && inp.sessions) {
-    for (const [id, sess] of inp.sessions) {
-      const blocked = sess.state === "waiting" || Boolean(sess.isStalled) || Boolean(inp.isBlocked && inp.isBlocked({ state: sess.state, status_text: sess.statusText, process_label: sess.processLabel }));
-      const name = sess.bot?.name || id;
-      if (sess.isError) out.push({ key: "blocked:" + id + ":error", source: "blocked", severity: "alert", subject: name, code: "error", detail: sess.statusText || "", ts: sess.updatedAt || now });
-      else if (blocked) out.push({ key: "blocked:" + id, source: "blocked", severity: "warn", subject: name, code: "blocked", detail: sess.statusText || sess.processLabel || "", ts: sess.updatedAt || now });
-    }
-  }
-  const r = inp.radar;
-  if (phase4On(s, "phase4IncludeRadar") && r && r.available) {
-    for (const p of r.ports) if (p.up === false) out.push({ key: "radar:port:" + p.label, source: "radar", severity: "warn", subject: p.label, code: "portDown", detail: "", ts: now });
-    if (r.tests && ((r.tests.fail ?? 0) > 0 || r.tests.buildOk === false)) {
-      out.push({ key: "radar:tests", source: "radar", severity: "alert", subject: "tests", code: r.tests.buildOk === false ? "buildFailed" : "testsFailed", detail: r.tests.passRate !== null ? r.tests.passRate + "%" : "", ts: now });
-    }
-    const rv = r.resourceVerdict;
-    if (rv.disk === "alert" || rv.disk === "warn") out.push({ key: "radar:disk", source: "radar", severity: rv.disk, subject: "disk", code: "diskLow", detail: r.resources.diskFreePct !== null ? r.resources.diskFreePct + "%" : "", ts: now });
-    if (rv.cpu === "warn") out.push({ key: "radar:cpu", source: "radar", severity: "warn", subject: "cpu", code: "cpuHigh", detail: r.resources.cpuPct !== null ? r.resources.cpuPct + "%" : "", ts: now });
-    if (rv.mem === "warn") out.push({ key: "radar:mem", source: "radar", severity: "warn", subject: "mem", code: "memHigh", detail: r.resources.memPct !== null ? r.resources.memPct + "%" : "", ts: now });
-  }
-  if (phase4On(s, "phase4IncludePlatform") && inp.platform) {
-    for (const a of inp.platform) {
-      if (a.status === "alert") out.push({ key: "platform:" + a.id, source: "platform", severity: a.kind === "process" ? "warn" : "alert", subject: a.name, code: a.kind, detail: a.detail, ts: now });
-    }
-  }
-  if (phase4On(s, "phase4IncludeGotcha") && inp.gotchas) {
-    for (const g of inp.gotchas) {
-      out.push({ key: "gotcha:" + g.signature, source: "gotcha", severity: g.notes.length >= 3 ? "warn" : "info", subject: g.notes[0] || g.label, code: "gotcha", detail: g.label + " \u00d7" + g.notes.length, ts: now });
-    }
-  }
-  if (phase4On(s, "phase4IncludeSimilar") && inp.similar) {
-    for (const m of inp.similar) {
-      if (m.score < 0.85) continue;
-      out.push({ key: "duplicate:" + m.a + "|" + m.b, source: "duplicate", severity: "info", subject: m.a, code: "duplicate", detail: (m.b.split("/").pop() || m.b) + " " + Math.round(m.score * 100) + "%", ts: now });
-    }
-  }
-  return sortAlerts(dedupe(out));
-}
-
-function dedupe(list: P4Alert[]): P4Alert[] {
-  const seen = new Set<string>();
-  return list.filter((a) => (seen.has(a.key) ? false : (seen.add(a.key), true)));
+  if (phase4On(s,"phase4IncludePlatform")) for (const agent of inp.platform || [])
+    add(["platform",agent.status,agent.kind],"platform:"+agent.id,"platform",agent.name,agent.kind,agent.detail);
+  if (phase4On(s,"phase4IncludeGotcha")) for (const g of inp.gotchas || [])
+    add(["gotcha",g.notes.length],"gotcha:"+g.signature,"gotcha",g.notes[0]||g.label,"gotcha",g.label+" ×"+g.notes.length);
+  if (phase4On(s,"phase4IncludeSimilar")) for (const p of inp.similar || [])
+    add(["similar",p.score],"duplicate:"+p.a+"|"+p.b,"duplicate",p.a,"duplicate",(p.b.split("/").pop()||p.b)+" "+Math.round(p.score*100)+"%");
+  if (!cases.length) return [];
+  const selected=plan<[number,P4Severity,string][]>("alerts",cases);
+  const alerts=selected.map(([i,severity,code]) => {
+    const row=labels[i];
+    const error=code==="error";
+    return {key:row.key+(error ? ":error" : ""), source:row.source, severity, subject:row.subject,
+      code:code||row.code, detail:error ? row.errorText||"" : row.detail, ts:row.ts};
+  });
+  return ranked(alerts, a=>a.key, a=>a.ts, a=>SEV_RANK[a.severity], true);
 }
 
 export function sortAlerts(list: P4Alert[]): P4Alert[] {
-  return list.slice().sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity] || b.ts - a.ts || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return ranked(list, a => a.key, a => a.ts, a => SEV_RANK[a.severity]);
 }
 
 /** In-memory acknowledge / snooze state (never persisted, never written to disk). */
@@ -138,11 +128,13 @@ export class P4AckStore {
   public reset(): void { this.acked.clear(); this.snoozed.clear(); }
 
   public visible(list: P4Alert[], now = Date.now()): P4Alert[] {
-    return list.filter((a) => {
-      if (this.acked.has(a.key)) return false;
-      const until = this.snoozed.get(a.key);
-      return !(until !== undefined && until > now);
-    });
+    const v = floats(list.length);
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i].key;
+      v[i] = this.acked.has(k) ? Infinity : this.snoozed.get(k) ?? -Infinity;
+    }
+    const n = kernel().admitted(list.length, now, 0, 0);
+    return Array.from({ length: n }, (_, i) => list[v[i]]);
   }
 
   /** Drop acks for alerts that no longer exist, so a recurring problem re-alerts. */

@@ -1,3 +1,4 @@
+import { kernel, words, floats, putText, eraseText } from "./pulseKernel";
 /**
  * Phase 2 — Cross-platform avatar ecosystem, grouped avatar bar, workflow beam semantics,
  * dispatch/handoff arcs, blocked badges and load rings. Pure logic, no DOM, no Node imports.
@@ -37,40 +38,26 @@ export interface ActorLike {
   toolName?: string;
 }
 
-const SOURCE_RULES: Array<[ActorSource, RegExp]> = [
-  ["self", /(^|[\s:_-])(self|me|jerry|focus|human-focus)($|[\s:_-])/i],
-  ["human", /(^|[\s:_-])(human|person|collaborator|teammate|user)($|[\s:_-])/i],
-  ["routine", /(cron|routine|schedul|timer|\u4f8b\u7a0b|\u5b9a\u65f6)/i],
-  ["mcp", /(^|[\s:_-])mcp($|[\s:_-])/i],
-  ["ollama", /ollama/i],
-  ["chatgpt", /(chatgpt|openai|gpt-?\d|\bgpt\b)/i],
-  ["claude", /claude/i],
-  ["gemini", /gemini/i],
-  ["codex", /codex/i],
-  ["localAgent", /(cursor|windsurf|aider|opencode|copilot)/i],
-  ["domain", /(^|[\s:_-])(domain|folder|directory|vault)($|[\s:_-])/i],
-  ["device", /(device|host|machine|server|docker|github)/i],
-];
-
+const classes = new WeakMap<ActorLike, { id: string; name?: string; duty?: string; source?: string; tool?: string; result: ActorSource }>();
 export function classifyActorSource(a: ActorLike): ActorSource {
-  const pid = String(a.id || "");
-  if (pid.startsWith("github:")) return "github";
-  if (pid.startsWith("host:")) return "host";
-  if (pid.startsWith("process:")) return "process";
-  if (pid.startsWith("channel:")) return "channel";
-  const explicit = String(a.source || "").trim();
-  if (explicit && (ACTOR_SOURCES as string[]).includes(explicit)) return explicit as ActorSource;
-  const hay = `${a.id || ""} ${a.name || ""} ${a.duty || ""} ${a.toolName || ""}`;
-  for (const [src, re] of SOURCE_RULES) if (re.test(hay)) return src;
-  return "team";
+  const cached = classes.get(a);
+  if (cached && cached.id === a.id && cached.duty === a.duty && cached.name === a.name && cached.source === a.source && cached.tool === a.toolName) return cached.result;
+  const id = String(a.id || ""), fields = [id, a.name || "", a.duty || "", a.toolName || ""].join(" ");
+  const explicit = ACTOR_SOURCES.indexOf(String(a.source || "").trim() as ActorSource);
+  putText(fields);
+  try {
+    const result = ACTOR_SOURCES[kernel().actor_source(id.length, fields.length, explicit)];
+    classes.set(a, { id: a.id, name: a.name, duty: a.duty, source: a.source, tool: a.toolName, result });
+    return result;
+  } finally { eraseText(fields.length); }
 }
 
-export function groupOfSource(s: ActorSource): AvatarGroup {
-  if (s === "codex" || s === "localAgent" || s === "mcp" || s === "ollama") return "localTools";
-  if (s === "routine" || s === "human" || s === "github" || s === "channel") return "external";
-  if (s === "domain" || s === "device" || s === "host") return "devices";
-  if (s === "process") return "localTools";
-  return "aiTeam";
+export function groupOfSource(source: ActorSource): AvatarGroup {
+  return AVATAR_GROUPS[kernel().actor_group(ACTOR_SOURCES.indexOf(source))];
+}
+const statuses: ActorStatus[] = ["alert", "blocked", "active", "dormant"];
+export function actorStatus(live: boolean, error: boolean, blocked: boolean, stalled: boolean, patrol: boolean): ActorStatus {
+  return statuses[kernel().actor_status(+live, +error, +blocked, +stalled, +patrol)];
 }
 
 export type Phase2Preset = "minimal" | "standard" | "full";
@@ -97,37 +84,24 @@ export interface Phase2Flags {
 
 export const PHASE2_FLAG_KEYS: Array<keyof Phase2Flags> = ["groupedBar", "workflowBeams", "beamAggregation", "dispatchArcs", "blockedBadge", "loadRing"];
 
-export function presetSources(p: Phase2Preset): Record<ActorSource, boolean> {
-  const out = {} as Record<ActorSource, boolean>;
-  for (const s of ACTOR_SOURCES) {
-    if (p === "full") out[s] = true;
-    else if (p === "minimal") out[s] = s === "team" || s === "codex" || s === "self";
-    else out[s] = s !== "device";
+function settingsMask<T extends string>(keys: T[], preset: string | undefined, values: Partial<Record<string, boolean>> | undefined, features: boolean) {
+  let mask = 0, on = 0;
+  if (values) for (let i = 0; i < keys.length; i++) {
+    const value = values[keys[i]];
+    if (typeof value === "boolean") { mask |= 1 << i; if (value) on |= 1 << i; }
   }
-  return out;
+  const flags = kernel().actor_flags(preset === "minimal" ? 0 : preset === "full" ? 2 : 1, mask, on, +features);
+  const result = {} as Record<T, boolean>;
+  for (let i = 0; i < keys.length; i++)result[keys[i]] = !!(flags & (1 << i));
+  return result;
 }
-
-export function effectiveSources(s: Phase2SettingsLike): Record<ActorSource, boolean> {
-  const p: Phase2Preset = s.phase2Preset === "minimal" || s.phase2Preset === "full" ? s.phase2Preset : "standard";
-  const out = presetSources(p);
-  for (const k of ACTOR_SOURCES) {
-    const v = s.phase2Sources?.[k];
-    if (typeof v === "boolean") out[k] = v;
-  }
-  return out;
-}
-
+export function presetSources(p: Phase2Preset) { return settingsMask(ACTOR_SOURCES, p, undefined, false); }
+export function effectiveSources(s: Phase2SettingsLike) { return settingsMask(ACTOR_SOURCES, s.phase2Preset, s.phase2Sources, false); }
 export function effectiveFlags(s: Phase2SettingsLike): Phase2Flags {
-  const minimal = s.phase2Preset === "minimal";
-  const pick = (v: boolean | undefined, def: boolean) => (typeof v === "boolean" ? v : def);
-  return {
-    groupedBar: pick(s.phase2GroupedBar, true),
-    workflowBeams: pick(s.phase2WorkflowBeams, !minimal),
-    beamAggregation: pick(s.phase2BeamAggregation, true),
-    dispatchArcs: pick(s.phase2DispatchArcs, !minimal),
-    blockedBadge: pick(s.phase2BlockedBadge, true),
-    loadRing: pick(s.phase2LoadRing, !minimal),
-  };
+  return settingsMask(PHASE2_FLAG_KEYS, s.phase2Preset, {
+    groupedBar: s.phase2GroupedBar, workflowBeams: s.phase2WorkflowBeams, beamAggregation: s.phase2BeamAggregation,
+    dispatchArcs: s.phase2DispatchArcs, blockedBadge: s.phase2BlockedBadge, loadRing: s.phase2LoadRing,
+  }, true);
 }
 
 export function sourceVisible(a: ActorLike, s: Phase2SettingsLike): boolean {
@@ -156,21 +130,17 @@ export function layoutGroups(
   expanded: Partial<Record<AvatarGroup, boolean>>,
   groupingOn: boolean
 ): GroupLayout[] {
-  const out: GroupLayout[] = [];
-  for (const g of AVATAR_GROUPS) {
-    const list = items.filter((i) => groupOfSource(i.source) === g);
-    if (list.length === 0) continue;
-    const rank = (s: ActorStatus) => (s === "alert" || s === "blocked" ? 0 : s === "active" ? 1 : 2);
-    list.sort((a, b) => rank(a.status) - rank(b.status));
-    const showAll = !groupingOn || expanded[g] === true;
-    const visible = showAll ? list : list.filter((i) => i.status !== "dormant");
-    out.push({
-      group: g,
-      items: list,
-      visible,
-      collapsedCount: list.length - visible.length,
-      hasAlert: list.some((i) => i.status === "alert" || i.status === "blocked"),
-    });
+  const v = words(16 + items.length);
+  for (let i = 0; i < items.length; i++)v[i] = ACTOR_SOURCES.indexOf(items[i].source) * 4 + statuses.indexOf(items[i].status);
+  const expandedMask = AVATAR_GROUPS.reduce((a, k, i) => expanded[k] ? a | (1 << i) : a, 0);
+  const count = kernel().actor_layout(items.length, groupingOn ? expandedMask : 15);
+  const r = words(16 + items.length), out: GroupLayout[] = [];
+  let cursor = 16;
+  for (let i = 0; i < count; i++) {
+    const k = i * 4;
+    const group = AVATAR_GROUPS[r[k]], list = Array.from({ length: r[k + 1] }, () => items[r[cursor++]]);
+    const visible = list.slice(0, r[k + 2]);
+    out.push({ group, items: list, visible, collapsedCount: list.length - visible.length, hasAlert: !!r[k + 3] });
   }
   return out;
 }
@@ -189,13 +159,10 @@ export interface WorkflowInput {
 export function classifyWorkflowPhase(e: WorkflowInput): WorkflowPhase {
   const hay = `${e.stage || ""} ${e.processLabel || ""} ${e.action || ""} ${e.statusText || ""}`.toLowerCase();
   const st = String(e.state || "").toLowerCase();
-  if (/(review[-_ ]?return|reject|returned|changes[-_ ]requested|\u6253\u56de|\u9000\u56de|\u9a73\u56de|\u590d\u6838\u6253\u56de)/.test(hay) || st === "rejected") return "reviewReturn";
-  if (/(archive|archiv|\u5f52\u6863|snapshot saved|meditate)/.test(hay)) return "archive";
-  if (/(research|verify|verification|investigat|audit|\u67e5\u8bc1|\u8c03\u7814|\u6838\u5b9e|\u9a8c\u8bc1|fact[-_ ]check)/.test(hay)) return "research";
-  if (/(draft|\u8d77\u8349|\u64b0\u5199|writing draft)/.test(hay)) return "draft";
-  if (String(e.direction || "").toLowerCase() === "write" || st === "writing") return "draft";
-  if (st === "reading" || st === "thinking") return "research";
-  return "other";
+  putText(hay);
+  try {    return PHASE_PRIORITY[kernel().workflow(hay.length, +(st === "rejected"),
+      +(String(e.direction || "").toLowerCase() === "write" || st === "writing"), +(st === "reading" || st === "thinking"))];  }
+  finally { eraseText(hay.length); }
 }
 
 export const WORKFLOW_STYLE: Record<WorkflowPhase, { color: string; rgb: string; dash: number[] }> = {
@@ -226,23 +193,22 @@ const PHASE_PRIORITY: WorkflowPhase[] = ["reviewReturn", "draft", "archive", "re
 
 /** Merge concurrent beams with the same bot+node into one bundle (anti-congestion). */
 export function aggregateBeams(events: BeamEvent[], windowMs = 4000, now = Date.now()): AggregatedBeam[] {
-  const map = new Map<string, AggregatedBeam>();
-  for (const e of events) {
-    if (now - e.ts > windowMs) continue;
-    const key = e.botId + "\u0000" + e.nodeId;
-    let agg = map.get(key);
-    if (!agg) {
-      agg = { botId: e.botId, nodeId: e.nodeId, phase: e.phase, count: 0, phases: {}, lastTs: 0 };
-      map.set(key, agg);
-    }
-    agg.count++;
-    agg.phases[e.phase] = (agg.phases[e.phase] || 0) + 1;
-    agg.lastTs = Math.max(agg.lastTs, e.ts);
+  if (!events.length) return [];
+  const size = events.length * 9;
+  const v = floats(size), ids = new Map<string, number>();
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i], key = e.botId + "\0" + e.nodeId;
+    if (!ids.has(key)) ids.set(key, ids.size);
+    v[i * 3] = ids.get(key)!; v[i * 3 + 1] = PHASE_PRIORITY.indexOf(e.phase); v[i * 3 + 2] = e.ts;
   }
-  for (const agg of map.values()) {
-    agg.phase = PHASE_PRIORITY.find((p) => (agg.phases[p] || 0) > 0) || "other";
-  }
-  return [...map.values()];
+  const n = kernel().bundles(events.length, windowMs, now);
+  const data = floats(size);
+  return Array.from({ length: n }, (_, i) => {
+    const j = i * 9, { botId, nodeId } = events[data[j]];
+    const phases: AggregatedBeam["phases"] = {};
+    for (let k = 0; k < 5; k++)if (data[j + 4 + k]) phases[PHASE_PRIORITY[k]] = data[j + 4 + k];
+    return { botId, nodeId, count: data[j + 1], lastTs: data[j + 2], phase: PHASE_PRIORITY[data[j + 3]], phases };
+  });
 }
 
 export interface DispatchArc {
@@ -263,12 +229,13 @@ export function detectDispatchArc(e: {
   const from = String(e.bot_id || "").trim();
   if (!from) return null;
   const hay = `${e.action || ""} ${e.stage || ""} ${e.process_label || ""}`.toLowerCase();
-  const dispatch = /(dispatch|assign|\u6d3e\u5355|\u59d4\u6d3e|\u5206\u6d3e)/.test(hay);
-  const to = String(e.handoff_to || "").trim();
-  if (to && to !== from) return { from, to, kind: dispatch ? "dispatch" : "handoff", ts };
-  const parent = String(e.parent_bot_id || "").trim();
-  if (parent && parent !== from) return { from: parent, to: from, kind: dispatch ? "dispatch" : "handoff", ts };
-  return null;
+  const to = String(e.handoff_to || "").trim(), parent = String(e.parent_bot_id || "").trim();
+  putText(hay);
+  try {
+    const code = kernel().arc(hay.length, +(!!to && to !== from), +(!!parent && parent !== from));
+    if (!code) return null;
+    return { from: code > 0 ? from : parent, to: code > 0 ? to : from, kind: Math.abs(code) === 2 ? "dispatch" : "handoff", ts };
+  } finally { eraseText(hay.length); }
 }
 
 export function isBlockedOrAwaiting(e: { state?: string; status?: string; stage?: string; status_text?: string; process_label?: string }): boolean {
@@ -280,11 +247,7 @@ export function isBlockedOrAwaiting(e: { state?: string; status?: string; stage?
 
 /** 0..1 load ratio for the outer ring. Quota wins when provided, else concurrent targets vs capacity. */
 export function computeLoadRatio(opts: { activeTargets: number; capacity?: number; quotaUsed?: number; quotaLimit?: number }): number {
-  if (opts.quotaLimit && opts.quotaLimit > 0 && typeof opts.quotaUsed === "number") {
-    return Math.max(0, Math.min(1, opts.quotaUsed / opts.quotaLimit));
-  }
-  const cap = Math.max(1, opts.capacity ?? 6);
-  return Math.max(0, Math.min(1, (opts.activeTargets || 0) / cap));
+  return kernel().load_ratio(opts.activeTargets || 0, opts.capacity ?? 6, opts.quotaUsed ?? 0, opts.quotaLimit ?? 0, +(typeof opts.quotaUsed === "number"));
 }
 
 export function loadRingColor(ratio: number): string {
@@ -326,13 +289,27 @@ export class Phase2Tracker {
     if (this.arcs.length > 32) this.arcs.shift();
   }
 
+  // Frame readers need a snapshot, but the backing list can be reused.
+  // Events may arrive out of order; keep their object identities for the overlay WeakSet.
+  private prune<T extends { ts: number }>(rows: T[], now: number, lifetime: number): number {
+    let kept = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (now - rows[i].ts <= lifetime) {
+        if (kept !== i) rows[kept] = rows[i];
+        kept++;
+      }
+    }
+    if (kept !== rows.length) rows.length = kept;
+    return kept;
+  }
+
   public recentBeams(now = Date.now()): Phase2BeamRecord[] {
-    this.beams = this.beams.filter((b) => now - b.ts <= this.windowMs);
+    this.prune(this.beams, now, this.windowMs);
     return this.beams.slice();
   }
 
   public activeArcs(now = Date.now()): Phase2ArcRecord[] {
-    this.arcs = this.arcs.filter((a) => now - a.ts <= this.arcMs);
+    this.prune(this.arcs, now, this.arcMs);
     return this.arcs.slice();
   }
 
@@ -347,7 +324,7 @@ export class Phase2Tracker {
   }
 
   public hasLive(now = Date.now()): boolean {
-    return this.recentBeams(now).length > 0 || this.activeArcs(now).length > 0;
+    return this.prune(this.beams, now, this.windowMs) + this.prune(this.arcs, now, this.arcMs) > 0;
   }
 
   public clear(): void {

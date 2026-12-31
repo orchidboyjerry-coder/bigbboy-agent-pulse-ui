@@ -1,3 +1,4 @@
+import { textPrefix, kernel, words, putText, eraseText } from "./pulseKernel";
 /** Pure note-path / command helpers shared with the Codex watcher logic (no Node imports, browser-bundle safe). */
 import type { CodexJellyfishSignal, CodexTargetMode } from "./codexJellyfish";
 
@@ -11,112 +12,47 @@ export function extractVaultNotes(
   vaultNotePaths: string[]
 ): string[] {
   if (!rawText) return [];
-  const sample = rawText.length > 4096 ? rawText.slice(0, 4096) : rawText;
+  const sample = textPrefix(rawText, 4096);
   const normalized = normalizeSlash(sample);
-  const found: string[] = [];
-  const seen = new Set<string>();
-
-  const pushUnique = (p: string) => {
-    const key = p.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      found.push(p);
-    }
-  };
-
+  const lower = normalized.toLowerCase();
+  if (!lower.includes(".md")) return [];
+  // Keep the original ECMAScript token boundaries and vault-relative spelling.
+  // The kernel resolves exact names, basename fallback, order and deduplication.
+  const absolute: string[] = [];
   if (vaultBasePath) {
-    const base = normalizeSlash(vaultBasePath).replace(/\/+$/, "");
-    const lowerText = normalized.toLowerCase();
-    const lowerBase = base.toLowerCase() + "/";
-    let pos = 0;
-    while (pos < lowerText.length && found.length < 4) {
-      const idx = lowerText.indexOf(lowerBase, pos);
-      if (idx < 0) break;
-      const rest = normalized.slice(idx + lowerBase.length);
+    const base = normalizeSlash(vaultBasePath).replace(/\/+$/, "").toLowerCase() + "/";
+    let cursor = 0;
+    while (cursor < lower.length) {
+      const at = lower.indexOf(base, cursor);
+      if (at < 0) break;
+      cursor = at + base.length;
+      const rest = normalized.slice(cursor);
       const mdMatch = rest.match(/^([^"'`\r\n|;&<>]+?\.md)(?=$|[\s"'`|;&<>),\]])/i);
-      if (mdMatch?.[1]) {
-        const cand = mdMatch[1].replace(/^\/+/, "");
-        const exact = vaultNotePaths.find((p) => p.toLowerCase() === cand.toLowerCase());
-        pushUnique(exact || cand);
-      }
-      pos = idx + lowerBase.length;
+      if (mdMatch) absolute.push(mdMatch[1].replace(/^\/+/, ""));
     }
   }
-
-  if (vaultNotePaths.length > 0 && found.length < 4) {
-    const lowerNorm = normalized.toLowerCase();
-    const matchCandidate = (rawCand: string): boolean => {
-      const cleanTok = rawCand.trim().replace(/^\.?\//, "").toLowerCase();
-      if (!cleanTok || !cleanTok.endsWith(".md")) return false;
-      const exact = vaultNotePaths.find((p) => p.toLowerCase() === cleanTok);
-      if (exact) {
-        pushUnique(exact);
-        return true;
-      }
-      const baseName = cleanTok.split("/").pop() || "";
-      if (baseName.length >= 4) {
-        const byName = vaultNotePaths.find(
-          (p) => (p.split("/").pop() || "").toLowerCase() === baseName
-        );
-        if (byName) {
-          pushUnique(byName);
-          return true;
-        }
-      }
-      return false;
-    };
-
-    // Support Emoji, CJK, Chinese punctuation, parentheses, brackets, and spaces in relative .md paths
-    const mdTokens = normalized.match(/[^\r\n"'`|;&<>?*=]+?\.md(?=$|[\s"'`|;&<>),\]])/gi);
-    if (mdTokens) {
-      for (const token of mdTokens) {
-        if (found.length >= 4) break;
-        const trimmed = token.trim();
-        if (matchCandidate(trimmed)) continue;
-        // If command prefixes precede a spaced filename (e.g. "rg foo notes/My Project Index.md"),
-        // progressively trim leading space-delimited command words.
-        let rest = trimmed;
-        while (rest.includes(" ")) {
-          const sp = rest.indexOf(" ");
-          rest = rest.slice(sp + 1).trimStart();
-          if (matchCandidate(rest)) break;
-        }
-      }
-    }
-
-    // Fallback direct substring match for vault notes with Emoji/spaces when embedded in unquoted CLI text
-    if (found.length < 4 && lowerNorm.includes(".md")) {
-      for (const p of vaultNotePaths) {
-        if (found.length >= 4) break;
-        const lp = p.toLowerCase();
-        const lb = (lp.split("/").pop() || "");
-        if (lowerNorm.includes(lp) || (lb.length >= 5 && lowerNorm.includes(lb))) {
-          pushUnique(p);
-        }
-      }
-    }
-  }
-  return found.slice(0, 4);
+  const mdTokens = normalized.match(/[^\r\n"'`|;&<>?*=]+?\.md(?=$|[\s"'`|;&<>),\]])/gi);
+  const fields = [...vaultNotePaths, ...absolute, ...(mdTokens ?? []).map(t => t.trim()), normalized];
+  const v = words(Math.max(4, fields.length));
+  let len = 0;
+  const strings = fields.map((t, i) => {
+    const value = t.toLowerCase(); len += value.length; v[i] = len; return value;
+  });
+  putText(strings.join(""));
+  try {
+    const count = kernel().note_hits(vaultNotePaths.length, absolute.length, mdTokens?.length ?? 0);
+    const hits = words(fields.length);
+    return Array.from({ length: count }, (_, i) => fields[hits[i]]);
+  } finally { eraseText(len); }
 }
 
 export function inferCommandMode(command: string): { mode: CodexTargetMode; state: CodexJellyfishSignal["state"] } {
-  const c = (command || "").slice(0, 1024).toLowerCase();
-  // Check write / redirect / patch FIRST so mixed read+write commands classify accurately as write
-  const hasWriteCmd =
-    /\b(apply_patch|set-content|out-file|add-content|new-item|remove-item|copy-item|move-item|sed\s+-i|tee|mv|cp|mkdir|rm)\b/.test(
-      c
-    );
-  const hasRedirect = /(?:^|[\s"'\w)\]])>{1,2}(?![=&])\s*[^\s&|;]/.test(c);
-  if (hasWriteCmd || hasRedirect) {
-    return { mode: "write", state: "writing" };
-  }
-  if (
-    /\b(rg|grep|find|ls|dir|cat|head|tail|type|get-content|get-childitem|git\s+(status|log|diff|show))\b/.test(
-      c
-    )
-  ) {
-    return { mode: "read", state: "reading" };
-  }
-  return { mode: "amber", state: "command" };
+  const value = textPrefix(command || "", 1024).toLowerCase();
+  putText(value);
+  try {
+    const mode = kernel().command_mode(value.length);
+    if (mode === 2) return { mode: "write", state: "writing" };
+    if (mode === 1) return { mode: "read", state: "reading" };
+    return { mode: "amber", state: "command" };
+  } finally { eraseText(value.length); }
 }
-

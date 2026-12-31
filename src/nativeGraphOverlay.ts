@@ -1,8 +1,11 @@
+import { kernel, floats } from "./pulseKernel";
 import { drawVessel, vesselCurve, vesselWidth, drawHealWrap, drawTouchFlash, trimEnds, vesselGroupReach, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS } from "./livingVessel";
 import { redactExportText, isL3UuidProjectPath, isL3Mc04LockedFile } from "./v24Guard";
-import { GargantuaRenderer, GARGANTUA_WORLD_ANCHOR, coreRepulsionOffset, hitTestCore, makeCoreField } from "./gargantuaCore";
+import { GargantuaRenderer, GARGANTUA_WORLD_ANCHOR, hitTestCore, makeCoreField } from "./gargantuaCore";
 import { V24WarRoom, scoreForSeverity, type WarRoomModel, type WarRoomItem } from "./v24WarRoom";
 import { getV24Strings, resolveV24Lang } from "./v24I18n";
+import { cx as codexText } from "./codexI18n";
+import { NoteGraph } from "./noteGraph";
 import { stepElasticCameraFollow } from "./jellyfishPhysics";
 import { EYEBALL_RADIUS } from "./jellyfishPhysics";
 import {
@@ -74,7 +77,6 @@ import { heatColor } from "./phase4Insights";
 import { radarOverall, testSeverity, type RadarSeverity } from "./phase3Radar";
 import { getPhase1Strings } from "./featureI18n";
 import { getExtStrings, getFeatureStrings, getRuntimeStrings, getStrings, resolveLang, SUPPORTED_LANGS, type LangCode } from "./i18n";
-import { computeAdaptiveDriftStride } from "./jellyfishPhysics";
 import { BeamRenderer } from "./beamRenderer";
 import { CodexJellyfishHoverInfo, CodexJellyfishInspectSnapshot, CodexJellyfishRenderer, CodexJellyfishSignal } from "./codexJellyfish";
 import {
@@ -87,6 +89,7 @@ import {
   RepairScanReport,
   RepairTier,
   RepairUndoSnapshot,
+  RepairUndoResult,
   scanVaultForRepair,
   undoLastRepair,
 } from "./vaultRepairEngine";
@@ -102,6 +105,7 @@ import {
   dispatchNodesToBot,
   mergeUnifiedTimeline,
   saveRoundBattleReportToVault,
+  createFreshReport,
 } from "./interactiveBridge";
 import { DockPanel, HealthInfo } from "./dockPanel";
 import { ix } from "./interactionI18n";
@@ -122,14 +126,19 @@ import {
   NativeGraphRendererLike,
   EyeballZones,
   NativeNodeAmbientFloat,
+  NativeNodeLabels,
   ScreenPoint,
   applyNativeNodeDimming,
   applyTribalPackingAndFit,
   panToNode,
+  findNativeCanvas,
   readNativeNodeCoords,
   syncLiveEnginePhysics,
 } from "./graphLayout";
-import { MonitorRoleHint, NodeTelemetrySnapshot, NodeTelemetryStore, TelemetryMonitorPulse } from "./nodeTelemetry";
+import { GraphLinks, NodeSignals, Action } from "./graphLinks";
+import { linkDegrees } from "./vaultHealth";
+import { observeNote, scanState } from "./scanReads";
+import { detectSecretRisk, MonitorRoleHint, NodeTelemetrySnapshot, NodeTelemetryStore, TelemetryMonitorPulse } from "./nodeTelemetry";
 import { SessionStore } from "./sessionStore";
 import {
   ActivityRecord,
@@ -143,10 +152,18 @@ import {
   extractFallbackGlyph,
   hexToRgbString,
   isPathProtected,
+  normalizeEvent,
   normalizePathSlash,
 } from "./types";
 
+import { ChangedNotes } from "./changedNotes";
+import { monitorTitle } from "./monitorI18n";
 export interface OverlayManagerCallbacks {
+  onMonitor?: (id?:string)=>void;
+  onGrokDrop?: (bot:AgentProfile, paths:string[])=>boolean;
+  onCodexDrop?: (paths: string[], fromGraph: boolean, files?: TFile[]) => void;
+  onPair?: (mode:"compare"|"route", files:TFile[])=>void;
+  onCodexTasks?: (path?: string, original?: TFile) => void;
   getVersion: () => string;
   getSettings: () => ConstellationSettings;
   saveSettings: () => Promise<void>;
@@ -160,7 +177,6 @@ export interface OverlayManagerCallbacks {
   };
   onActivityChange: () => void;
   onTriggerTest: () => void;
-  onStopTest: (clearSessions: boolean) => void;
   isTestLoopRunning: () => boolean;
   onReconnectServer: () => void;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
@@ -180,10 +196,16 @@ const HEALTH_FLAGS: Record<HealthView, "showHeatmap" | "showMissingLinks" | "sho
 
 class GraphLeafOverlay {
   private leaf: WorkspaceLeaf;
+  private readonly mountedView: WorkspaceLeaf["view"];
+
+  // Obsidian can reuse a leaf while replacing both the view and its canvas.
+  // A disconnected tab alone is not proof of a replacement.
+  public mountedOn(leaf: WorkspaceLeaf): boolean {
+    const container = leaf.view.containerEl;
+    return this.mountedView === leaf.view && this.hostEl === (container.querySelector(".view-content") || container);
+  }
   private manager: NativeGraphOverlayManager;
   private hostEl: HTMLElement;
-  private veilCanvasEl: HTMLCanvasElement;
-  private veilCtx: CanvasRenderingContext2D | null;
   private gargantuaCanvasEl: HTMLCanvasElement;
   private gargantuaCtx: CanvasRenderingContext2D | null;
   private gargantua = new GargantuaRenderer();
@@ -197,12 +219,14 @@ class GraphLeafOverlay {
   private gargantuaPillSig = "";
   private gargantuaDownPt: { x: number; y: number } | null = null;
   private warRoom!: V24WarRoom;
-  private v24UndoLog: Array<{ ts: number; path: string }> = [];
   private canvasEl: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private renderer: BeamRenderer;
   private nodeFloat = new NativeNodeAmbientFloat();
   private codexJellyfish: CodexJellyfishRenderer;
+  // Only the visible eye is stepped and drawn. Keep the real task state and
+  // bounded history intact while the temporary demo owns the graph.
+  private liveEye?: CodexJellyfishRenderer;
   private dock: DockPanel;
 
   private rafId: number | null = null;
@@ -217,25 +241,41 @@ class GraphLeafOverlay {
   private lastNativeNodeCount = 0;
   private lastCoordTier = "none";
   private lastFollowNote = "";
+  private lastFollowBot = "";
   private nodesDimmed = false;
+  private readonly graphLinks = new GraphLinks();
+  private readonly harvestNodes = new Set<string>();
+  private readonly nodeSignals = new NodeSignals();
+  private readonly motionPreference?: MediaQueryList;
   private lastFitW = 0;
   private lastFitH = 0;
   private frozenPerfNow: number | null = null;
+  private frozenAt = 0;
 
   private hostClickHandler: (e: MouseEvent) => void;
   private hostMoveHandler: (e: MouseEvent) => void;
   private hostLeaveHandler: () => void;
   private hostDblClickHandler: (e: MouseEvent) => void;
   private hostContextMenuHandler: (e: MouseEvent) => void;
+  private menuContext?: { x: number; y: number; attached: boolean };
+  private recordContext = (e: MouseEvent): void => {
+    const r = this.hostEl.getBoundingClientRect();
+    const context = { x: e.clientX - r.left, y: e.clientY - r.top, attached: false };
+    // Obsidian may construct its file menu on right-button down, before contextmenu bubbles.
+    if (e.type === "contextmenu" && this.menuContext?.attached &&
+        Math.hypot(this.menuContext.x - context.x, this.menuContext.y - context.y) < 8) return;
+    this.menuContext = context;
+    this.scheduleTimeout(() => { if (this.menuContext === context) this.menuContext = undefined; }, 1200);
+  };
   private hoverCardEl: HTMLDivElement;
   private hoverTimer: number | null = null;
   private hoverLeaveTimer: number | null = null;
   private hoverNodeId: string | null = null;
   private summonHighlight: { nodeId: string; neighbors: string[]; untilMs: number } | null = null;
   private lastCoords: Map<string, ScreenPoint> = new Map();
-  private harvestLabelFade: Map<string, { lastActiveMs: number; color: string; isPrimary?: boolean }> = new Map();
   private frameCanvasMetrics: { offsetX: number; offsetY: number; bufferRatio: number; invRatio: number } | null = null;
   private nativeCanvasEl: HTMLCanvasElement | null = null;
+  private frameDark?: boolean;
   private pendingTimers = new Set<number>();
 
   private scheduleTimeout(fn: () => void, ms: number): void {
@@ -251,7 +291,7 @@ class GraphLeafOverlay {
   private nativeGraphCanvas(): HTMLCanvasElement | null {
     const cached = this.nativeCanvasEl;
     if (cached && cached.isConnected && this.hostEl.contains(cached)) return cached;
-    this.nativeCanvasEl = this.hostEl.querySelector<HTMLCanvasElement>("canvas:not(.t1p-overlay-canvas)");
+    this.nativeCanvasEl = findNativeCanvas(this.hostEl);
     return this.nativeCanvasEl;
   }
 
@@ -283,12 +323,10 @@ class GraphLeafOverlay {
   private phase1AgentBadgeEl!: HTMLDivElement;
   private jellyPopTab: "live" | "reconcile" = "live";
   private botLedgerEl: HTMLDivElement;
-  private botLedgerBotId: string | null = null;
   private codexReplayBarEl: HTMLDivElement;
   private repairPanelEl: HTMLDivElement;
   private repairModeOpen = false;
   private repairUndoRounds = 0;
-  private driftFrameTick = 0;
   private isRepairScanning = false;
   private repairScanPromise: Promise<void> | null = null;
   private healthCacheAt = 0;
@@ -304,16 +342,12 @@ class GraphLeafOverlay {
   private ambientHealthDirty = false;
   private idleQuietSinceMs = 0;
   private patrolActive = false;
-  private patrolSlot = -1;
   private patrolBots = new Map<string, number>();
   private patrolTargets = new Map<string, string>();
-  private patrolRotateSeed = 0;
   // Eyeball-only idle health patrol (3-5 concurrent real nodes per stop)
-  private patrolInspectKey = "";
   private patrolInspectNodes: string[] = [];
   private patrolInspectAnchor = "";
   private patrolInspectStartedAt = 0;
-  private patrolInspectDoneAt = 0;
   private patrolInspectBusy = false;
   private patrolInspectGen = 0;
   private patrolInspectedAt = new Map<string, number>();
@@ -324,14 +358,12 @@ class GraphLeafOverlay {
     | { kind: "summary"; n: number; healthy: number; orphan: number; broken: number; other: number }
     | null = null;
   private patrolNodeResult = new Map<string, { at: number; kind: "green" | "yellow" | "red" }>();
-  private patrolBeamFadeAt = 0;
   // Four-tier smart patrol scheduler state (in-memory only; never written to the Vault)
   private patrolNodeStates = new Map<string, PatrolNodeState>();
   private patrolPhase: "glide" | "extend" | "check" | "retract" = "glide";
   private patrolPhaseAt = 0;
   private patrolPhaseDur = 1200;
   private patrolExtendDur = 180;
-  private patrolBatchTier = 0;
   public patrolBatchLog: Array<{ primary: string; tier: number; nodes: string[]; at: number }> = [];
   public patrolInspectLog: Array<{ anchor: string; nodes: string[]; results: Record<string, string>; at: number }> = [];
   /** Current batch completions in real asynchronous completion order (performance.now ms). */
@@ -376,11 +408,17 @@ class GraphLeafOverlay {
   private v25StatusSrcAt = -1;
   private v25L3: string[] = [];
   private v25L3At = 0;
-  private v25Hollow = new Map<string, { circle: { visible?: boolean; tint?: number; alpha?: number }; color: string }>();
+  private readonly nativeNodeLabels = new NativeNodeLabels();
+  private readonly systemPaint = new Map<number, string>();
   private codexReplaySliderEl: HTMLInputElement;
   private codexReplayPauseBtn: HTMLElement;
   private codexReplayLabelEl: HTMLSpanElement;
   private dragNodeId: string | null = null;
+  private dragFile: TFile | null = null;
+  private noteGraph = new NoteGraph();
+  private boxBar?: HTMLElement;
+  private plainDrag?: { id: string; x: number; y: number; pointer: number };
+  private dispatchPointer: number | null = null;
   private dragDropBotId: string | null = null;
   private dragDropEyeball = false;
   private dragCursorPt: ScreenPoint | null = null;
@@ -396,8 +434,10 @@ class GraphLeafOverlay {
 
   constructor(leaf: WorkspaceLeaf, manager: NativeGraphOverlayManager) {
     this.leaf = leaf;
+    this.mountedView = leaf.view;
     this.manager = manager;
     this.hostEl = leaf.view.containerEl.querySelector<HTMLElement>(".view-content") || leaf.view.containerEl;
+    this.motionPreference = this.hostEl.ownerDocument?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)");
     this.hostEl.addClass("t1p-graph-host");
     this.applySoftLinksClass();
 
@@ -405,8 +445,6 @@ class GraphLeafOverlay {
     this.gargantuaCanvasEl = this.hostEl.createEl("canvas", { cls: "t1p-gargantua-canvas" });
     this.hostEl.insertBefore(this.gargantuaCanvasEl, this.hostEl.firstChild);
     this.gargantuaCtx = this.gargantuaCanvasEl.getContext("2d");
-    this.veilCanvasEl = this.hostEl.createEl("canvas", { cls: "t1p-veil-canvas" });
-    this.veilCtx = this.veilCanvasEl.getContext("2d");
     this.canvasEl = this.hostEl.createEl("canvas", { cls: "t1p-overlay-canvas" });
     this.ctx = this.canvasEl.getContext("2d");
     this.renderer = new BeamRenderer();
@@ -428,6 +466,7 @@ class GraphLeafOverlay {
       getReplayProgress: () => this.manager.getReplayProgress(),
       isPresentationMode: () => this.manager.isPresentationMode(),
       isFrozen: () => this.manager.isFrozen(),
+      onMonitor: (id) => this.manager.monitor(id),
       onTogglePresentationMode: () => this.manager.togglePresentationMode(),
       onSetDockSide: (side) => void this.manager.setDockSide(side),
       onToggleRepair: () => void this.toggleRepairMode(),
@@ -539,12 +578,15 @@ class GraphLeafOverlay {
     };
     this.hostEl.addEventListener("click", this.hostClickHandler);
     this.hostEl.addEventListener("dblclick", this.hostDblClickHandler);
+    this.hostEl.addEventListener("contextmenu", this.recordContext, true);
     this.hostEl.addEventListener("contextmenu", this.hostContextMenuHandler);
     this.hostEl.addEventListener("mousemove", this.hostMoveHandler);
     this.hostEl.addEventListener("mouseleave", this.hostLeaveHandler);
     this.hostEl.addEventListener("pointerdown", this.hostPointerDownHandler, true);
     window.addEventListener("pointermove", this.hostPointerMoveHandler, true);
     window.addEventListener("pointerup", this.hostPointerUpHandler, true);
+    window.addEventListener("pointercancel", this.abortDispatch, true);
+    window.addEventListener("blur", this.abortDispatch);
     this.hostEl.addEventListener("wheel", this.hostWheelHandler, { passive: true, capture: true });
 
     this.resizeCanvas();
@@ -566,6 +608,7 @@ class GraphLeafOverlay {
       }
     });
     this.resizeObserver.observe(this.hostEl);
+    this.hostEl.ownerDocument.addEventListener("visibilitychange", this.onVisibility);
 
     if (this.manager.getSettings().autoFitGraphViewport) {
       this.initFitTimer = window.setTimeout(() => {
@@ -579,9 +622,10 @@ class GraphLeafOverlay {
 
   private applySoftLinksClass(): void {
     const settings = this.manager.getSettings();
-    const activeCount = this.manager.getActiveSessions().size;
-    this.hostEl.toggleClass("t1p-soft-links", Boolean(settings.softGraphLinks));
-    this.hostEl.toggleClass("t1p-links-busy", Boolean(settings.softGraphLinks) && activeCount > 0);
+    if (!settings.softGraphLinks) this.graphLinks.reset();
+    const soft = !!settings.softGraphLinks && !this.manager.isTestLoopRunning();
+    this.hostEl.toggleClass("t1p-soft-links", soft);
+    this.hostEl.toggleClass("t1p-links-busy", soft && this.manager.getActiveSessions().size > 0);
     this.hostEl.toggleClass("t1p-zen-mode", this.manager.isPresentationMode());
   }
 
@@ -596,7 +640,7 @@ class GraphLeafOverlay {
   }
 
   public setActiveEditorNode(nodePath: string | null): void {
-    this.codexJellyfish.setActiveEditorNode(nodePath);
+    (this.liveEye ?? this.codexJellyfish).setActiveEditorNode(nodePath);
     this.wakeLoop();
   }
 
@@ -607,16 +651,12 @@ class GraphLeafOverlay {
 
   private findNearestNodeAt(x: number, y: number, maxRadius?: number): string | null {
     const coords = this.lastCoords.size > 0 ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
-    let bestId: string | null = null;
-    let bestDist = maxRadius ?? this.getScaledNodeHitRadius();
-    for (const [nodeId, pt] of coords.entries()) {
-      const d = Math.hypot(pt.x - x, pt.y - y);
-      if (d < bestDist) {
-        bestDist = d;
-        bestId = nodeId;
-      }
-    }
-    return bestId;
+    const radius = maxRadius ?? this.getScaledNodeHitRadius();
+    const v = floats(coords.size * 2);
+    let j = 0;
+    for (const p of coords.values()) { v[j++] = p.x; v[j++] = p.y; }
+    const index = kernel().nearest(coords.size, x, y, radius);
+    return index < 0 ? null : Array.from(coords.keys())[index];
   }
 
   private summonEyeballToNode(nodeId: string): void {
@@ -630,7 +670,7 @@ class GraphLeafOverlay {
       neighbors,
       untilMs: Date.now() + 5500,
     };
-    this.crossPulse.push("codex", "dispatch", F.pulseSummonEyeball(label), 3000, "send", resolved);
+    this.crossPulse.push("local-edit", "scan", F.pulseSummonEyeball(label), 3000, "suck", resolved);
     new Notice(F.summonEyeballNotice(label, neighbors.length), 3600);
     this.wakeLoop();
   }
@@ -645,7 +685,8 @@ class GraphLeafOverlay {
       const pts: ScreenPoint[] = [];
       const brainPt = this.codexJellyfish.getBrainScreenPoint();
       if (brainPt) pts.push(brainPt);
-      for (const id of this.codexJellyfish.getActiveNodeIds()) {
+      const active = this.codexJellyfish.getActiveNodeIds();
+      for (const id of active.length || !this.patrolActive ? active : this.patrolInspectNodes) {
         const pt = this.lastCoords.get(id);
         if (pt) pts.push(pt);
       }
@@ -687,18 +728,14 @@ class GraphLeafOverlay {
     if (agents.length === 0) return;
     if (agents.length === 1) {
       const bot = agents[0];
-      void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
-      this.crossPulse.push(bot.id, "dispatch", getFeatureStrings(this.getLang()).pulseDispatch(bot.name), 3000, "send", nodeId);
-      this.wakeLoop();
+      this.manualDispatch(bot, nodeId);
       return;
     }
     const menu = new Menu();
     for (const bot of agents) {
       menu.addItem((item) => {
         item.setTitle(bot.name || bot.id).setIcon("send").onClick(() => {
-          void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
-          this.crossPulse.push(bot.id, "dispatch", getFeatureStrings(this.getLang()).pulseDispatch(bot.name), 3000, "send", nodeId);
-          this.wakeLoop();
+          this.manualDispatch(bot, nodeId);
         });
       });
     }
@@ -724,6 +761,7 @@ class GraphLeafOverlay {
 
   private handleHostContextMenu(e: MouseEvent): void {
     if (this.destroyed) return;
+    if (this.menuContext?.attached) { this.menuContext = undefined; this.hideHoverCard(); return; }
     const target = e.target as HTMLElement | null;
     if (target && target.closest(`.t1p-dock, .t1p-popover, ${CHROME_EXCLUSION}, .t1p-hover-card, .t1p-codex-replay-bar`)) {
       return;
@@ -738,6 +776,9 @@ class GraphLeafOverlay {
       e.stopPropagation();
       this.hideHoverCard();
       const menu = new Menu();
+      menu.addItem(item => item.setTitle(codexText(this.getLang(),"history")).setIcon("messages-square")
+        .onClick(() => this.manager.showCodexTasks()));
+      menu.addItem(item=>item.setTitle(monitorTitle(this.getLang())).setIcon("activity").onClick(()=>this.manager.monitor()));
       menu.addItem((item) => {
         item.setTitle(F.menuEyeballInspect).setIcon("eye").onClick(() => {
           this.showJellyfishInspectPopover(x, y);
@@ -771,15 +812,47 @@ class GraphLeafOverlay {
       e.preventDefault();
       e.stopPropagation();
       this.hideHoverCard();
+      // Keep a native file menu that was already displayed by the graph renderer.
+      if (Array.from(this.hostEl.ownerDocument.querySelectorAll<HTMLElement>(".menu .menu-item-title"))
+        .some(el => el.offsetWidth > 0 && el.textContent === codexText(this.getLang(), "history"))) return;
       const menu = new Menu();
+      const selected = this.manager.codexFile(hitNodeId);
+      menu.addItem(item => item.setTitle(codexText(this.getLang(),"send")).setIcon("send")
+        .onClick(() => this.manager.requestCodex([hitNodeId],false,selected)));
+      menu.addItem(item => item.setTitle(codexText(this.getLang(),"history")).setIcon("messages-square")
+        .onClick(() => this.manager.showCodexTasks(hitNodeId, selected)));
+      if(selected)for(const mode of ["route","compare"] as const)menu.addItem(item=>
+        item.setTitle(codexText(this.getLang(),mode)).setIcon(mode==="route"?"route":"columns-2")
+          .onClick(()=>this.manager.openPair(mode,[selected])));
+      menu.addSeparator();
+      this.appendGraphActions(menu, hitNodeId, x, y);
+      menu.showAtMouseEvent(e);
+    }
+  }
+
+  /** Add the existing graph controls to Obsidian's own file menu when the renderer provides one. */
+  public extendFileMenu(menu: Menu, path: string): void {
+    const c = this.menuContext;
+    if (!c || c.attached || !this.lastCoords.has(path)) return;
+    c.attached = true;
+    this.appendGraphActions(menu, path, c.x, c.y);
+  }
+
+  private appendGraphActions(menu: Menu, hitNodeId: string, x: number, y: number): void {
+      const F = getFeatureStrings(this.getLang());
+      const file=this.manager.codexFile(hitNodeId);
+      if(file)menu.addItem(item=>item.setTitle(codexText(this.getLang(),"box")).setIcon("box-select").onClick(()=>{
+        if(this.manager.codexFile(file.path)!==file){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
+        const chosen=this.noteGraph.selected;
+        if(chosen.has(file))chosen.delete(file);else chosen.add(file);
+        this.updateSelection();this.wakeLoop();
+      }));
       const agents = this.manager.getAgents();
       if (agents.length > 0) {
         for (const bot of agents.slice(0, 6)) {
           menu.addItem((item) => {
             item.setTitle(`${F.menuNodeDispatch}: ${bot.name || bot.id}`).setIcon("send").onClick(() => {
-              void dispatchNodesToBot(this.manager.getApp(), bot, [hitNodeId], undefined, this.getLang());
-              this.crossPulse.push(bot.id, "dispatch", F.pulseDispatch(bot.name), 3000, "send", hitNodeId);
-              this.wakeLoop();
+              this.manualDispatch(bot, hitNodeId);
             });
           });
         }
@@ -802,8 +875,6 @@ class GraphLeafOverlay {
           this.manager.openNoteByPath(hitNodeId);
         });
       });
-      menu.showAtMouseEvent(e);
-    }
   }
 
   private handleHostClick(e: MouseEvent): void {
@@ -911,20 +982,7 @@ class GraphLeafOverlay {
       }
     }
 
-    // 2. Active title pill click (Ctrl/Cmd+Click opens note, Click pans to note)
-    for (const pill of this.renderer.clickablePills) {
-      if (x >= pill.x1 && x <= pill.x2 && y >= pill.y1 && y <= pill.y2) {
-        e.stopPropagation();
-        if (e.ctrlKey || e.metaKey) {
-          this.manager.openNoteByPath(pill.nodeId);
-        } else {
-          this.panToNote(pill.nodeId);
-        }
-        return;
-      }
-    }
-
-    // 3. Offscreen radar arrow click -> fly to note
+    // 2. Offscreen radar arrow click -> fly to note
     for (const rad of this.renderer.clickableRadars) {
       if (x >= rad.x1 && x <= rad.x2 && y >= rad.y1 && y <= rad.y2) {
         e.stopPropagation();
@@ -952,14 +1010,16 @@ class GraphLeafOverlay {
     this.gargantuaCanvasEl.style.width = `${w}px`;
     this.gargantuaCanvasEl.style.height = `${h}px`;
     if (this.gargantuaCtx) this.gargantuaCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.veilCanvasEl.width = Math.round(w * dpr);
-    this.veilCanvasEl.height = Math.round(h * dpr);
-    this.veilCanvasEl.style.width = `${w}px`;
-    this.veilCanvasEl.style.height = `${h}px`;
-    if (this.veilCtx) this.veilCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   private galaxyFitted = false;
+
+  public flashGraphLinks(): void {
+    if (this.destroyed || this.manager.isFrozen() || !this.manager.getSettings().softGraphLinks) return;
+    const win = this.hostEl.ownerDocument.defaultView;
+    this.graphLinks.trigger(performance.now(), !!win?.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    this.wakeLoop();
+  }
 
   public fitGraphToViewport(rebalanceNodes: boolean): boolean {
     if (this.destroyed) return false;
@@ -975,6 +1035,7 @@ class GraphLeafOverlay {
       rebalanceNodes && !galaxyRadius,
       galaxyRadius
     );
+    if (ok && rebalanceNodes) this.flashGraphLinks();
     if (ok) this.wakeLoop();
     return ok;
   }
@@ -1032,6 +1093,7 @@ class GraphLeafOverlay {
   }
 
   public clearTestVisuals(): void {
+    this.demoEyes.clear();
     this.renderer.clearTestVisuals();
     this.wakeLoop();
   }
@@ -1069,50 +1131,43 @@ class GraphLeafOverlay {
     };
   }
 
+  // Every call, including those made inside renderFrame (auto-fit, follow,
+  // changing demo targets), goes through this single pending slot per leaf.
+  private readonly tick = (perfNow: number): void => {
+    this.rafId = null;
+    if (this.destroyed || this.hostEl.ownerDocument.hidden ||
+        !this.hostEl.clientWidth || !this.hostEl.clientHeight) return;
+    let keepGoing: boolean;
+    try { keepGoing = this.renderFrame(perfNow); }
+    finally { this.frameDark = undefined; }
+    if (keepGoing) this.wakeLoop();
+  };
+
+  private readonly onVisibility = (): void => {
+    if (this.hostEl.ownerDocument.hidden) this.cancelFrame();
+    else this.wakeLoop();
+  };
+
+  private cancelFrame(): void {
+    if (this.rafId === null) return;
+    (this.hostEl.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+  }
+
   public wakeLoop(): void {
-    if (this.destroyed || this.rafId !== null) return;
-    const tick = (perfNow: number) => {
-      this.rafId = null;
-      if (this.destroyed) return;
-      const keepGoing = this.renderFrame(perfNow);
-      if (keepGoing) {
-        this.rafId = window.requestAnimationFrame(tick);
-      }
-    };
-    this.rafId = window.requestAnimationFrame(tick);
+    if (this.destroyed || this.rafId !== null || this.hostEl.ownerDocument.hidden) return;
+    this.rafId = (this.hostEl.ownerDocument.defaultView ?? window).requestAnimationFrame(this.tick);
   }
 
   private resolveTargetNodeIds(session: BotSession, coords: Map<string, ScreenPoint>): string[] {
-    if (coords.size === 0) return [];
-    const allIds = Array.from(coords.keys());
+    if (coords.size === 0 || session.state==="unknown") return [];
     const matched: string[] = [];
     const seen = new Set<string>();
 
-    const queries = [...session.targetQueries];
-    const fallbackByMeta = this.manager.resolvePathsViaMetadataCache(
-      session.recordId,
-      session.aliases
-    );
-    for (const p of fallbackByMeta) {
-      if (!queries.includes(p)) queries.push(p);
-    }
-
-    for (const raw of queries) {
-      const q = raw.trim().replace(/\\/g, "/");
-      if (!q) continue;
-      let hit: string | undefined;
-      if (coords.has(q)) {
-        hit = q;
-      } else if (coords.has(`${q}.md`)) {
-        hit = `${q}.md`;
-      } else {
-        const lower = q.toLowerCase();
-        const baseLower = basenameOf(q).toLowerCase();
-        hit =
-          allIds.find((id) => id.toLowerCase() === lower) ||
-          allIds.find((id) => basenameOf(id).toLowerCase() === baseLower) ||
-          allIds.find((id) => id.toLowerCase().includes(baseLower));
-      }
+    // SessionStore has already resolved metadata and unambiguous paths
+    // at event time. Never rescan the vault from the frame loop.
+    for (const q of session.targetQueries) {
+      const hit=coords.has(q)?q:coords.has(q+".md")?q+".md":undefined;
       if (hit && !seen.has(hit)) {
         seen.add(hit);
         matched.push(hit);
@@ -1121,168 +1176,12 @@ class GraphLeafOverlay {
     return matched;
   }
 
-  private renderHarvestedNodeLabels(
-    ctx: CanvasRenderingContext2D,
-    coords: Map<string, ScreenPoint>,
-    allActiveIds: Set<string>,
-    codexIds: Set<string>,
-    primaryIds: Set<string>,
-    eyeballPt: ScreenPoint | null,
-    graphScale: number,
-    nowMs: number,
-    isDarkTheme: boolean,
-    showLabels: boolean
-  ): boolean {
-    if (!showLabels) {
-      this.harvestLabelFade.clear();
-      this.labelPillBoxes = [];
-      return false;
-    }
-    const FADE_MS = 420;
-    const MAX_LABELS = 12;
-
-    for (const id of allActiveIds) {
-      const isPrimary = primaryIds.has(id);
-      const color = codexIds.has(id) ? "#00d2ff" : isPrimary ? "#38bdf8" : "#10b981";
-      this.harvestLabelFade.set(id, { lastActiveMs: nowMs, color, isPrimary });
-    }
-
-    // Build duplicate basename set across Vault markdown files for same-name disambiguation
-    const baseCounts = new Map<string, number>();
-    for (const mf of this.manager.getApp().vault.getMarkdownFiles()) {
-      const b = mf.basename.toLowerCase();
-      baseCounts.set(b, (baseCounts.get(b) || 0) + 1);
-    }
-
-    const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-    const eyeSafeR = eyeballPt
-      ? Math.max(46, 56 * Math.min(1.8, Math.max(0.55, graphScale)))
-      : 0;
-    if (eyeballPt) {
-      placed.push({
-        x1: eyeballPt.x - eyeSafeR,
-        y1: eyeballPt.y - eyeSafeR,
-        x2: eyeballPt.x + eyeSafeR,
-        y2: eyeballPt.y + eyeSafeR,
-      });
-    }
-
-    // Reserve sidebar dock safe margin according to dockSide and expanded/mini mode
-    const settings = this.manager.getSettings();
-    const dockSide = settings.dockSide || "right";
-    const dockReserve = 96;
-    const minLeftX = Math.max(12, dockSide === "left" ? dockReserve + 10 : 12);
-    const maxRightX = Math.min(this.lastCanvasWidth - 12, dockSide === "right" ? this.lastCanvasWidth - dockReserve - 10 : this.lastCanvasWidth - 12);
-
-    // Collect valid entries and apply high-density soft cap (12), prioritizing primary > active > fading
-    const activeList: Array<{ id: string; entry: { lastActiveMs: number; color: string; isPrimary?: boolean }; elapsed: number }> = [];
-    for (const [id, entry] of Array.from(this.harvestLabelFade.entries())) {
-      const elapsed = nowMs - entry.lastActiveMs;
-      if (elapsed > FADE_MS) {
-        this.harvestLabelFade.delete(id);
-        continue;
-      }
-      if (!coords.has(id)) continue;
-      activeList.push({ id, entry, elapsed });
-    }
-    activeList.sort((a, b) => {
-      const aPri = a.entry.isPrimary ? 2 : a.elapsed <= 0 ? 1 : 0;
-      const bPri = b.entry.isPrimary ? 2 : b.elapsed <= 0 ? 1 : 0;
-      if (bPri !== aPri) return bPri - aPri;
-      return a.elapsed - b.elapsed;
-    });
-    const visibleList = activeList.slice(0, MAX_LABELS);
-
-    let stillFading = false;
-    ctx.save();
-    ctx.font = "600 11px var(--font-interface, sans-serif)";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-
-    for (const { id, entry, elapsed } of visibleList) {
-      const pt = coords.get(id)!;
-      const alpha = elapsed <= 0 ? 1 : Math.max(0, 1 - elapsed / FADE_MS);
-      if (elapsed > 0) stillFading = true;
-
-      const rawBase = basenameOf(id).replace(/\.md$/i, "");
-      let displayName = rawBase;
-      if ((baseCounts.get(rawBase.toLowerCase()) || 0) > 1) {
-        const parts = id.replace(/\\/g, "/").split("/");
-        const parentDir = parts.length >= 2 ? parts[parts.length - 2] : "";
-        if (parentDir) displayName = `${parentDir}/${rawBase}`;
-      }
-      const text = displayName.length > 22 ? `${displayName.slice(0, 21)}…` : displayName;
-      if (!text) continue;
-
-      const tw = ctx.measureText(text).width;
-      const pw = tw + 22;
-      const ph = 20;
-      const clampX = (x: number) => Math.max(minLeftX, Math.min(Math.max(minLeftX, maxRightX - pw), x));
-      const clampY = (y: number) => Math.max(28, Math.min(Math.max(28, this.lastCanvasHeight - 32 - ph), y));
-      const preferLeft = eyeballPt ? pt.x < eyeballPt.x : false;
-      const candidates: Array<{ x: number; y: number }> = [
-        { x: pt.x - pw * 0.5, y: pt.y - 24 - ph * 0.5 },
-        { x: pt.x - pw * 0.5, y: pt.y - 46 - ph * 0.5 },
-        { x: preferLeft ? pt.x - pw - 14 : pt.x + 14, y: pt.y - ph * 0.5 },
-        { x: pt.x - pw * 0.5, y: pt.y + 18 },
-        { x: pt.x - pw * 0.5, y: pt.y - 68 - ph * 0.5 },
-      ];
-
-      let px = clampX(candidates[0].x);
-      let py = clampY(candidates[0].y);
-      let foundClean = false;
-      for (const c of candidates) {
-        const cx = clampX(c.x);
-        const cy = clampY(c.y);
-        const collides = placed.some(
-          (b) => !(cx + pw < b.x1 - 4 || cx > b.x2 + 4 || cy + ph < b.y1 - 3 || cy > b.y2 + 3)
-        );
-        if (!collides) {
-          px = cx;
-          py = cy;
-          foundClean = true;
-          break;
-        }
-      }
-
-      // Outward push fallback: if all 5 candidates collide, push along normalize(pt - eyeballPt) clear of eyeball
-      if (!foundClean && eyeballPt) {
-        const vx = pt.x - eyeballPt.x;
-        const vy = pt.y - eyeballPt.y;
-        const vLen = Math.hypot(vx, vy) || 1;
-        const ux = vx / vLen;
-        const uy = vy / vLen;
-        const pushDist = eyeSafeR + 12 + Math.max(pw * 0.35, ph * 0.6);
-        px = clampX(eyeballPt.x + ux * pushDist - pw * 0.5);
-        py = clampY(eyeballPt.y + uy * pushDist - ph * 0.5);
-      }
-
-      placed.push({ x1: px, y1: py, x2: px + pw, y2: py + ph });
-
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(255, 255, 255, 0.94)";
-      ctx.strokeStyle = isDarkTheme
-        ? "rgba(160, 215, 235, 0.24)"
-        : entry.isPrimary ? "rgba(15, 23, 42, 0.52)" : "rgba(51, 65, 85, 0.34)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(px, py, pw, ph, ph * 0.5);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.fillStyle = entry.color;
-      ctx.arc(px + 9, py + ph * 0.5, 3.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = isDarkTheme ? "#f1f5f9" : "#0f172a";
-      ctx.fillText(text, px + 16, py + ph * 0.5 + 0.5);
-    }
-
-    ctx.restore();
-    // Publish placed label boxes (incl. eyeball safe zone) so handoff/dispatch capsules avoid them.
-    this.labelPillBoxes = placed.map((b) => ({ ...b }));
-    return stillFading;
+  /** Leave the eye and its single caption clear of moving handoff badges. */
+  private reserveEyeSpace(pt: ScreenPoint | null): void {
+    this.labelPillBoxes = this.eyeCaptionBox ? [this.eyeCaptionBox] : [];
+    if (!pt) return;
+    const r = this.codexJellyfish.getEyeballScreenRadius() + 10;
+    this.labelPillBoxes.push({x1:pt.x-r,y1:pt.y-r,x2:pt.x+r,y2:pt.y+r});
   }
 
   private screenToGraphWorld(pt: ScreenPoint): ScreenPoint | null {
@@ -1433,7 +1332,9 @@ class GraphLeafOverlay {
         cy - brainPt.y,
         this.eyeballFollowVelX,
         this.eyeballFollowVelY,
-        dt
+        dt,
+        // Track tangential orbital speed with a damped pursuit; retain the pan speed bound.
+        { stiffness: 44, damping: 11, deadzonePx: 14 }
       );
       this.eyeballFollowVelX = step.vx;
       this.eyeballFollowVelY = step.vy;
@@ -1450,24 +1351,6 @@ class GraphLeafOverlay {
     }
   }
 
-  private readNativeLinks(): Array<[string, string]> {
-    const out: Array<[string, string]> = [];
-    try {
-      const renderer = (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer;
-      const links = renderer?.links;
-      if (!Array.isArray(links)) return out;
-      for (let i = 0; i < links.length; i++) {
-        const lk = links[i];
-        const src = typeof lk.source === "string" ? lk.source : lk.source?.id;
-        const dst = typeof lk.target === "string" ? lk.target : lk.target?.id;
-        if (src && dst) out.push([src, dst]);
-      }
-    } catch {
-      // ignore
-    }
-    return out;
-  }
-
   private renderFrame(perfNow: number): boolean {
     if (!this.ctx) return false;
     this.resizeCanvas();
@@ -1475,8 +1358,17 @@ class GraphLeafOverlay {
 
     const frozen = this.manager.isFrozen();
     if (frozen) {
-      if (this.frozenPerfNow === null) this.frozenPerfNow = perfNow;
+      if (this.frozenPerfNow === null) {
+        this.frozenPerfNow = perfNow;
+        this.frozenAt = Date.now();
+      }
     } else {
+      if (this.frozenPerfNow !== null) {
+        const pause = Math.max(0,Date.now()-this.frozenAt);
+        if(this.patrolActive) this.patrolPhaseAt += pause;
+        if(this.patrolYield) this.patrolYield.at += pause;
+        this.frozenAt = 0;
+      }
       this.frozenPerfNow = null;
     }
     const effPerf = this.frozenPerfNow ?? perfNow;
@@ -1485,7 +1377,7 @@ class GraphLeafOverlay {
     if (fieldWidth !== this.gargantuaFieldWidth) {
       this.gargantuaFieldWidth = fieldWidth;
       const field = makeCoreField(fieldWidth);
-      this.nodeFloat.setRepulsion((x, y, seed) => coreRepulsionOffset(field, x, y, seed));
+      this.nodeFloat.setRepulsion(field);
       this.nodeFloat.setGalaxy(true, field.rx);
       (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer?.changed?.();
     }
@@ -1494,21 +1386,63 @@ class GraphLeafOverlay {
       this.galaxyFitted = true;
       if (this.manager.getSettings().autoFitGraphViewport) this.fitGraphToViewport(false);
     }
-    const { coords, count, tier } = readNativeNodeCoords(this.leaf, this.hostEl);
+    const { coords, count, tier } = readNativeNodeCoords(this.leaf, this.hostEl, this.nativeGraphCanvas());
     this.lastCoords = coords;
     this.lastNativeNodeCount = count;
     this.lastCoordTier = tier;
 
     const settings = this.manager.getSettings();
-    const isDarkTheme = this.detectDarkTheme();
+    // One consistent palette for this draw, including health and patrol.
+    // Calls outside this frame still see the latest theme immediately.
+    const isDarkTheme = this.frameDark = this.detectDarkTheme();
     this.hostEl.classList.toggle("t1p-bg-dark", isDarkTheme);
     // One scale read per frame: follow-pan only changes pan, never zoom.
     const frameGraphScale = this.readGraphScale();
+    const demo = this.manager.isTestLoopRunning();
+    if (demo && !frozen && !this.manager.isReplaying()) this.refreshDemoViewport(effPerf);
 
     this.v25Budget.reset();
     this.syncHandoffTraces(effPerf);
     this.v25Radii = this.readNodeRadii();
+    const nowMs = Date.now();
+    const graphScale = frameGraphScale;
+
+    // Phase 1: Advance eyeball physics & coordinates BEFORE labels & blood-droplet pulses (zero 1-frame lag)
+    this.codexJellyfish.setLanguage(settings.language);
+    this.codexJellyfish.setKeepOutZones(this.screenGalaxyZones(coords, graphScale), this.v25Radii, !!this.motionPreference?.matches);
+    {
+      const l2Live = this.v25L2 && Date.now() < this.v25L2.until ? this.v25L2.path : null;
+      const dragPt = this.dragNodeId && this.dragDropEyeball ? coords.get(this.dragNodeId) ?? null : null;
+      this.codexJellyfish.setEyeContext(l2Live, dragPt);
+    }
+    const patrolNodeIds = this.patrolActive && !this.patrolYield && this.patrolPhase !== "glide"
+        ? this.patrolInspectNodes.filter((_, i) => this.patrolVesselMotion(i, this.patrolInspectNodes.length, this.frozenAt || nowMs).reach > 0.005)
+        : undefined;
+    const hasJellyStep = this.codexJellyfish.step({
+      patrolNodeIds,
+      perfNow: effPerf,
+      nowMs,
+      isDarkTheme,
+      width: this.lastCanvasWidth,
+      height: this.lastCanvasHeight,
+      coords,
+      graphScale,
+    });
+
+    const eyeWork = this.codexJellyfish.getActiveNodeIds();
+    const eyeVesselIds = eyeWork.length ? eyeWork : patrolNodeIds ?? eyeWork;
+    this.harvestNodes.clear();
+    if (hasJellyStep) for (const id of eyeVesselIds) this.harvestNodes.add(id);
+    const eyeWrites = this.codexJellyfish.getActiveWriteNodeIds();
+    const signals = this.nodeSignals;
+    signals.clear();
+    const reduced = !!this.motionPreference?.matches;
+    const native = (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer;
+    let adjacency: Map<string,Set<string>> | undefined;
+    const neighbors = (id:string) => demo ? undefined : (adjacency ??= this.graphLinks.adjacency(native,this.harvestNodes)).get(id);
     const hasMotion = this.renderer.render(this.ctx, {
+      codexVesselNodeIds: eyeVesselIds,
+      demo,
       beamBudget: this.v25Budget,
       perfNow: effPerf,
       nowMs: Date.now(),
@@ -1525,75 +1459,63 @@ class GraphLeafOverlay {
       missingLinks: settings.showMissingLinks ? this.getHealthOverlays().missing.candidates : EMPTY_MISSING_LINKS,
       missingNodes: settings.showMissingLinks ? this.getHealthOverlays().missing.brokenNodes : undefined,
       nodeRadii: this.v25Radii,
+      reducedMotion: reduced,
       resolveTargetNodeIds: (s, c) => this.resolveTargetNodeIds(s, c),
       getBotAnchorPoint: (id) => this.dock.getBotAnchorPoint(id),
       getBotHandoffAnchorPoint: (id) => this.dock.getBotHandoffAnchorPoint(id),
-      getOneHopNeighbors: (p) => this.manager.getOneHopNeighbors(p),
-      veilCtx: this.veilCtx,
+      getOneHopNeighbors: (p) => Array.from(neighbors(p) ?? []),
+      hasNativeLink: (a,b) => neighbors(a)?.has(b) === true,
       getNodeTelemetry: (nodeId) => this.manager.getNodeTelemetry(nodeId),
       humanFocusNodeId: this.manager.getHumanFocusPath(),
       graphScale: frameGraphScale,
       conflictLabel: getFeatureStrings(this.getLang()).conflictShieldTitle,
       codexScreenPt: this.codexJellyfish.getBrainScreenPoint(),
       codexEyeR: this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS,
-      codexWriteNodeIds: this.codexJellyfish.getActiveWriteNodeIds(),
-      nativeLinks: isDarkTheme ? this.readNativeLinks() : undefined,
+      codexWriteNodeIds: eyeWrites,
     });
+    for (const edge of this.renderer.getRenderedLinks()) {
+      const state = edge.state;
+      const role = kernel().beam_signal(+(edge.isError || edge.isProtectedAlert || state === "error"),
+        +(state === "waiting" || edge.isStalled), +edge.isContext, +(edge.direction === "write"),
+        +(state === "reviewing" || state === "testing"), +(state === "thinking"));
+      signals.add(edge.nodeId,role);
+    }
     this.drawGargantuaUnderlay(isDarkTheme, effPerf, frozen);
+    // The underlay was repainted. The rest of this frame shares the
+    // current contrast; the preceding pass used the previous drawing.
+    this.frameDark = undefined;
+    this.frameDark = this.detectDarkTheme();
     const hasCoreMarks = this.renderV25CoreMarks(this.ctx, coords, effPerf, isDarkTheme);
 
-    const followId = settings.followBotId;
-    if (followId) {
+    const followId = settings.followBotId || "";
+    if (this.lastFollowBot !== followId) {
+      this.lastFollowBot = followId;
+      this.lastFollowNote = "";
+      if (followId && this.eyeballFollowLocked) this.releaseEyeballFollow();
+    }
+    if (followId && !this.eyeballFollowLocked && !frozen) {
       const fs = this.manager.getActiveSessions().get(followId);
-      const fNote = fs?.outputPath || fs?.inputPath || fs?.targetQueries?.[0];
+      const fNote = fs?.outputPath || fs?.inputPath || fs?.targetQueries?.[0] || fs?.contextPaths?.[0];
+      if (!fs) this.lastFollowNote = "";
       if (fNote && fNote !== this.lastFollowNote) {
         this.lastFollowNote = fNote;
         this.panToNote(fNote);
       }
     }
 
-    const nowMs = Date.now();
-    const graphScale = frameGraphScale;
-    const spotlightId = this.manager.getSpotlightBotId();
-
-    // Phase 1: Advance eyeball physics & coordinates BEFORE labels & blood-droplet pulses (zero 1-frame lag)
-    this.codexJellyfish.setLanguage(settings.language);
-    this.codexJellyfish.setKeepOutZones(this.screenGalaxyZones(coords, graphScale));
-    {
-      const l2Live = this.v25L2 && Date.now() < this.v25L2.until ? this.v25L2.path : null;
-      const dragPt = this.dragNodeId && this.dragDropEyeball ? coords.get(this.dragNodeId) ?? null : null;
-      this.codexJellyfish.setEyeContext(l2Live, dragPt);
-    }
-    const hasJellyStep = this.codexJellyfish.step({
-      perfNow: effPerf,
-      nowMs,
-      isDarkTheme,
-      width: this.lastCanvasWidth,
-      height: this.lastCanvasHeight,
-      coords,
-      graphScale,
-    });
-
-    const activeLinkedIds = this.renderer.getActiveLinkedNodeIds(spotlightId);
-    const codexIds = this.codexJellyfish.getActiveNodeIds();
+    const codexSnap = this.codexJellyfish.isVisible()
+      ? this.codexJellyfish.getInspectSnapshot()
+      : null;
+    this.updateEyeCaption(codexSnap, nowMs);
+    const activeLinkedIds = this.renderer.getActiveLinkedNodeIds(null);
+    const codexIds = eyeVesselIds;
     for (const jId of codexIds) {
       activeLinkedIds.add(jId);
     }
     for (const epId of this.crossPulse.getActiveEndpointNodeIds()) {
       activeLinkedIds.add(epId);
     }
-    const hasHarvestLabels = this.renderHarvestedNodeLabels(
-      this.ctx,
-      coords,
-      activeLinkedIds,
-      new Set(codexIds),
-      this.renderer.getPrimaryLabeledNodeIds(spotlightId),
-      this.codexJellyfish.getBrainScreenPoint(),
-      graphScale,
-      nowMs,
-      isDarkTheme,
-      settings.showNodeLabelsOnActive !== false
-    );
+    this.reserveEyeSpace(codexSnap?.brainPt ?? null);
     const hasRepairOverlay = this.renderRepairOverlayRings(this.ctx, coords, perfNow, isDarkTheme);
     if (this.ambientHealthDirty && Date.now() - this.ambientHealthScannedAt > 4000) {
       void this.refreshAmbientHealth(false);
@@ -1601,13 +1523,10 @@ class GraphLeafOverlay {
     const hasHealthMarkers = this.renderAmbientHealthMarkers(this.ctx, coords, isDarkTheme, effPerf);
     const hasPhase1 = this.renderPhase1Markers(this.ctx, coords, effPerf);
     this.renderPhase4InsightMarkers(this.ctx, coords);
-    const hasPhase2 = this.renderPhase2Visuals(this.ctx, coords, perfNow);
-    const hasIdlePatrol = this.stepIdlePatrol(this.ctx, coords, effPerf, nowMs, isDarkTheme);
+    const hasPhase2 = this.renderPhase2Visuals(this.ctx, coords);
+    const hasIdlePatrol = frozen ? this.patrolActive : this.stepIdlePatrol(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     this.drawEyeballPatrolBeams(this.ctx, coords, effPerf);
     // Cross-engine map-fixed blood-droplet paths render BELOW the eyeball so nothing ever covers the eyeball
-    const codexSnap = this.codexJellyfish.isVisible()
-      ? this.codexJellyfish.getInspectSnapshot()
-      : null;
     const planDiff = computePlanVsActual(
       this.manager.getActiveSessions(),
       codexSnap,
@@ -1617,6 +1536,11 @@ class GraphLeafOverlay {
     this.lastPlanDiff = planDiff;
     const hasCross = this.crossPulse.render(this.ctx, {
       takeBeam: () => this.v25Budget.take(),
+      onEndpoint: (id,kind) => {
+        activeLinkedIds.add(id);
+        signals.add(id,kind === "heal" ? Action.Heal : kind === "scan" ? Action.Patrol :
+          kind === "shield" || kind === "conflict" ? Action.Alert : Action.Context);
+      },
       nowMs,
       perfNow: effPerf,
       isDarkTheme,
@@ -1630,7 +1554,8 @@ class GraphLeafOverlay {
         const ids = this.resolveTargetNodeIds(s, coords);
         return ids[0] || null;
       },
-      codexNodeIds: this.codexJellyfish.getActiveNodeIds(),
+      codexNodeIds: eyeWork,
+      harvestNodes: this.harvestNodes,
       screenToWorld: (pt) => this.screenToGraphWorld(pt),
       worldToScreen: (pt) => this.graphWorldToScreen(pt),
       graphScale,
@@ -1643,12 +1568,29 @@ class GraphLeafOverlay {
 
     const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
+    if(this.noteGraph.active) {
+      if(this.noteGraph.box)this.updateSelection();
+      this.noteGraph.draw(this.ctx,this.manager.getApp(),coords,nowMs,isDarkTheme,
+        id=>this.v25BodyR(id),this.lastCanvasWidth,this.lastCanvasHeight);
+    }
 
     // Phase 2: Paint eyeball STRICTLY TOPMOST above all map elements & blood-droplet paths
     this.codexJellyfish.takeBeam = null;
     const hasHealBeam = this.renderV25HealBeam(this.ctx, coords, nowMs, isDarkTheme);
+    if (hasJellyStep) {
+      for (const id of eyeWork) signals.add(id,eyeWrites.includes(id) ? Action.Write : Action.Read);
+      if (this.patrolActive && !this.patrolYield && !eyeWork.length) {
+        for (const id of patrolNodeIds ?? []) signals.add(id,Action.Patrol);
+      }
+    }
+    signals.draw(this.ctx,coords,this.v25Radii,effPerf,isDarkTheme,reduced,this.lastCanvasWidth,this.lastCanvasHeight);
     const hasJellyfish = hasJellyStep ? this.codexJellyfish.draw(this.ctx) : false;
-    const hasEyeMarks = this.renderV25EyeMarks(this.ctx, coords, nowMs, isDarkTheme);
+    const tips = !hasJellyStep ? [] : eyeWork.length ? this.codexJellyfish.getLinkedTips() :
+      patrolNodeIds?.length ? this.patrolInspectNodes.filter((id,i) => this.harvestNodes.has(id) &&
+        this.patrolVesselMotion(i,this.patrolInspectNodes.length,this.frozenAt || nowMs).reach >= .8) : [];
+    this.graphLinks.drawHarvest(this.ctx,tips,coords,this.v25Radii,isDarkTheme,
+      this.lastCanvasWidth,this.lastCanvasHeight,eyeWork.length ? undefined : this.patrolCompletedEdges(tips));
+    const hasEyeMarks = this.renderV25EyeMarks(this.ctx, nowMs, isDarkTheme);
     const followMoving = this.stepEyeballCameraFollow(effPerf);
 
     // Idle avatar hover -> faint dashed recent footprint lines
@@ -1790,12 +1732,11 @@ class GraphLeafOverlay {
       this.syncCodexReplayBar();
     }
 
-    for (const jId of this.codexJellyfish.getActiveNodeIds()) {
-      activeLinkedIds.add(jId);
-    }
+    let linkFocus = activeLinkedIds;
     const soloId = this.manager.getFocusedBotId();
     if (soloId) {
       const solo = this.renderer.getActiveLinkedNodeIds(soloId);
+      linkFocus = solo;
       const ss = this.manager.getActiveSessions().get(soloId);
       if (ss) for (const id of this.resolveTargetNodeIds(ss, coords)) solo.add(id);
       for (const id of this.manager.getRecentNodesForBot(soloId, 24)) {
@@ -1805,44 +1746,47 @@ class GraphLeafOverlay {
       // An avatar with no known nodes still isolates: every node dims.
       if (solo.size === 0) solo.add("\u0000solo");
       this.nodesDimmed = applyNativeNodeDimming(this.leaf, solo, this.nodesDimmed, 0.2);
-    } else {
-      this.nodesDimmed = applyNativeNodeDimming(this.leaf, activeLinkedIds, this.nodesDimmed);
+    } else if (this.nodesDimmed) {
+      this.nodesDimmed = applyNativeNodeDimming(this.leaf, new Set(), true);
     }
 
+    this.nativeNodeLabels.update(native, activeLinkedIds, eyeVesselIds);
+    // The demo has no real active graph edges. The collection stays isolated even on hover.
+    if (demo) linkFocus = this.harvestNodes;
+    const linkFlash = this.graphLinks.render(this.ctx, native, settings.softGraphLinks, linkFocus, coords,
+      native?.links || demo ? undefined : this.manager.getApp().metadataCache.resolvedLinks, effPerf, isDarkTheme, demo,
+      !frozen && !reduced && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
+      !this.hostEl.ownerDocument?.hidden && !this.dragNodeId, this.harvestNodes);
+
     const hasStaticOverlay =
+      this.noteGraph.active ||
       Boolean(settings.showHeatmap) ||
       Boolean(settings.showOrphans) ||
       Boolean(settings.showMissingLinks) ||
       Boolean(settings.showHealthAudit) ||
       Boolean(this.manager.getHumanFocusPath());
-    return hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasDragGuide || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasHarvestLabels || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
+    return linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasDragGuide || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
   }
 
   public ingestCodexSignal(signal: CodexJellyfishSignal): void {
+    if (this.liveEye && !signal.isTest && !signal.replayOnly) {
+      const now = Date.now();
+      this.liveEye.expireTargets(now);
+      this.liveEye.ingestSignal(signal, now);
+      return;
+    }
     const wasIdle = this.patrolActive || this.codexJellyfish.getActiveNodeIds().length === 0;
     this.codexJellyfish.ingestSignal(signal);
+    if (signal.activityOnly || signal.replayOnly) {
+      this.wakeLoop();
+      return;
+    }
     if (wasIdle && (signal.targets?.length || 0) > 0 && signal.state !== "error" && signal.state !== "complete" && !signal.protectedHit) {
       this.v25TakeoverAt = Date.now();
       this.v25L2 = null;
-      this.codexJellyfish.tintPupil(this.v25Rgb(v25Palette(this.detectDarkTheme()).write), 1200);
-    }
-    // Auto-emit Avatar <-> Jellyfish relay pulse on real/demo handoffs
-    const sessions = this.manager.getActiveSessions();
-    if (sessions.size > 0) {
-      const agents = this.manager.getAgents();
-      const pickByRole = (re: RegExp) =>
-        agents.find((a) => re.test(`${a.id} ${a.name} ${a.duty}`) && sessions.has(a.id)) ||
-        agents.find((a) => sessions.has(a.id));
-      if (signal.state === "reading" || signal.state === "command") {
-        const sender = pickByRole(/a01|e01|总控|工程|lead|exec/i);
-        if (sender) this.crossPulse.push(sender.id, "dispatch", getFeatureStrings(this.getLang()).pulseBotDispatch(sender.name));
-      } else if (signal.state === "writing" || signal.state === "complete") {
-        const reviewer = pickByRole(/e04|a03|e03|测试|复核|知识|qa|review/i);
-        if (reviewer) this.crossPulse.push(reviewer.id, "handoff", getFeatureStrings(this.getLang()).pulseHandoff(reviewer.name));
-      } else if (signal.state === "error" || signal.protectedHit) {
-        const guard = pickByRole(/a01|a04|a03|风控|复核|总控/i);
-        if (guard) this.crossPulse.push(guard.id, "conflict", getFeatureStrings(this.getLang()).pulseConflict(guard.name));
-      }
+      const colors=v25Palette(this.detectDarkTheme());
+      if(signal.targets.some(t=>!t.dashed && (t.mode==="write" || t.mode==="read")))
+        this.codexJellyfish.tintPupil(this.v25Rgb(signal.targets.some(t=>!t.dashed&&t.mode==="write") ? colors.write : colors.read),1200);
     }
     this.wakeLoop();
   }
@@ -1856,94 +1800,87 @@ class GraphLeafOverlay {
     return this.codexJellyfish.getInspectSnapshot();
   }
 
-  public clearCodexTestSignals(): void {
-    this.codexJellyfish.clearTestSignals();
+  public endTimelinePreview(): void {
+    this.codexJellyfish.endTimelinePreview();
     this.wakeLoop();
   }
 
-  private recentDemoAnchors: string[] = [];
-
-  private shuffleInPlace<T>(arr: T[]): T[] {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
+  public clearCodexTestSignals(): void {
+    this.demoEyes.clear();
+    this.demoRequested = 0;
+    this.codexJellyfish.endTimelinePreview();
+    this.codexJellyfish.clearTestSignals();
+    if (this.liveEye) {
+      this.codexJellyfish = this.liveEye;
+      this.liveEye = undefined;
+      this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
     }
-    return arr;
+    this.wakeLoop();
   }
 
-  public pickRandomVisibleNodes(count = 4): string[] {
-    const { coords } = readNativeNodeCoords(this.leaf, this.hostEl);
-    const w = this.lastCanvasWidth || this.hostEl.clientWidth || 900;
-    const h = this.lastCanvasHeight || this.hostEl.clientHeight || 600;
-    const visible: string[] = [];
-    for (const [id, pt] of coords.entries()) {
-      if (pt.x >= 55 && pt.x <= w - 105 && pt.y >= 55 && pt.y <= h - 55) {
-        visible.push(id);
-      }
+  private demoEyes = new Set<string>();
+  private demoRequested = 0;
+  private demoCheckAt = 0;
+
+  // Follow a pan/zoom without reshuffling a healthy batch. Check only our
+  // 3–5 anchors first. A sparse viewport may legitimately have fewer.
+  private refreshDemoViewport(now: number): void {
+    if (!this.demoRequested || now < this.demoCheckAt) return;
+    this.demoCheckAt = now + 900;
+    let visible = 0;
+    for (const id of this.demoEyes) {
+      const p = this.lastCoords.get(id);
+      if (p && p.x >= 6 && p.x <= this.lastCanvasWidth - 6 &&
+          p.y >= 6 && p.y <= this.lastCanvasHeight - 6) visible++;
     }
-    if (visible.length === 0) return [];
-    this.shuffleInPlace(visible);
-    return visible.slice(0, Math.min(count, visible.length));
+    if (visible === this.demoEyes.size && visible >= 3) return;
+    if (visible === this.demoEyes.size && this.lastCoords.size <= visible) return;
+    this.demoHarvest(this.demoRequested, visible === this.demoEyes.size, false);
   }
 
-  public pickVisibleCluster(_seedIdx: number, count = 4): string[] {
-    const { coords } = readNativeNodeCoords(this.leaf, this.hostEl);
-    const w = this.lastCanvasWidth || this.hostEl.clientWidth || 900;
-    const h = this.lastCanvasHeight || this.hostEl.clientHeight || 600;
-    const visible: Array<{ id: string; x: number; y: number }> = [];
-    for (const [id, pt] of coords.entries()) {
-      if (pt.x >= 65 && pt.x <= w - 115 && pt.y >= 65 && pt.y <= h - 65) {
-        visible.push({ id, x: pt.x, y: pt.y });
-      }
+  /** Sample a leaf's visible file nodes. Never invent files, pull offscreen
+   * targets from another leaf, or read private note text to run a demo. */
+  public pickRandomVisibleNodes(count: number, forEye = false): string[] {
+    if (this.destroyed || !this.hostEl.clientWidth || !this.hostEl.clientHeight) return [];
+    const coords = this.lastCoords.size ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
+    const bounds = this.hostEl.getBoundingClientRect(), dock = this.dock.dockEl.getBoundingClientRect();
+    const ids: string[] = [];
+    const busy = forEye ? this.renderer.getActiveLinkedNodeIds(null) : null;
+    const rows = floats(Math.max(4,4 * coords.size));
+    for (const [id,pt] of coords) {
+      const {x,y} = pt;
+      if (!(x >= 6 && x <= bounds.width-6 && y >= 6 && y <= bounds.height-6)) continue;
+      if (!this.manager.codexFile(id)) continue;
+      const behind = x + bounds.left > dock.left - 8 && x + bounds.left < dock.right + 8 &&
+        y + bounds.top > dock.top - 8 && y + bounds.top < dock.bottom + 8;
+      const cost = (behind ? 8 : 0) + (busy?.has(id) ? 2.7 : 0) + (this.demoEyes.has(id) ? (forEye ? 0.85 : 4) : 0);
+      const i = ids.length * 4;
+      ids.push(id);
+      rows[i]=x; rows[i+1]=y; rows[i+2]=cost; rows[i+3]=Math.random();
     }
-    if (visible.length === 0) return [];
+    const n = kernel().demo_targets(ids.length, count, Math.min(bounds.width,bounds.height) * 0.26);
+    return Array.from({length:n}, (_,i)=>ids[rows[i]]);
+  }
 
-    // True cross-graph random roaming: prefer far nodes (>30% viewport span from current eyeball)
-    const eye = this.codexJellyfish.getBrainScreenPoint();
-    const minSpan = Math.min(w, h) * 0.30;
-    const recent = new Set(this.recentDemoAnchors);
-
-    let anchorPool = visible.filter((v) => {
-      if (recent.has(v.id)) return false;
-      if (!eye) return true;
-      return Math.hypot(v.x - eye.x, v.y - eye.y) >= minSpan;
+  public demoHarvest(count: number, expandOnly = false, newBatch = true): void {
+    if (!this.liveEye) {
+      this.codexJellyfish.stopReplay();
+      this.liveEye = this.codexJellyfish;
+      this.codexJellyfish = new CodexJellyfishRenderer();
+      this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
+    }
+    const paths = this.pickRandomVisibleNodes(count, true);
+    if (expandOnly && paths.length <= this.demoEyes.size) return;
+    this.demoRequested = count;
+    this.demoCheckAt = performance.now() + 900;
+    const demoRound = newBatch && (paths.length !== this.demoEyes.size || paths.some(id => !this.demoEyes.has(id)));
+    this.demoEyes = new Set(paths);
+    if (!paths.length) { this.codexJellyfish.clearTestSignals(); return; }
+    this.ingestCodexSignal({
+      state:"reading", isTest:true, demoRound, ttlMs:12000,
+      label:getRuntimeStrings(this.getLang()).demoHarvestLabel + " ×" + paths.length,
+      targets:paths.map(query=>({query, label:basenameOf(query), mode:"read", dashed:false})),
     });
-    if (anchorPool.length === 0 && eye) {
-      anchorPool = visible.filter((v) => Math.hypot(v.x - eye.x, v.y - eye.y) >= minSpan * 0.55);
-    }
-    if (anchorPool.length === 0) {
-      anchorPool = visible.filter((v) => !recent.has(v.id));
-    }
-    if (anchorPool.length === 0) anchorPool = visible;
-
-    const anchor = anchorPool[Math.floor(Math.random() * anchorPool.length)];
-    this.recentDemoAnchors.push(anchor.id);
-    if (this.recentDemoAnchors.length > 5) this.recentDemoAnchors.shift();
-
-    if (count <= 1) return [anchor.id];
-
-    // Pick companion targets randomly across a loose wide radius (not always nearest neighbors)
-    const maxSpread = Math.max(320, Math.min(w, h) * 0.44);
-    const companions = visible.filter(
-      (v) => v.id !== anchor.id && Math.hypot(v.x - anchor.x, v.y - anchor.y) <= maxSpread
-    );
-    this.shuffleInPlace(companions);
-    const picked: string[] = [anchor.id];
-    for (const c of companions) {
-      if (picked.length >= count) break;
-      picked.push(c.id);
-    }
-    if (picked.length < count) {
-      const rest = visible.filter((v) => !picked.includes(v.id));
-      this.shuffleInPlace(rest);
-      for (const r of rest) {
-        if (picked.length >= count) break;
-        picked.push(r.id);
-      }
-    }
-    return picked;
   }
 
   private toggleEyeballFollow(): void {
@@ -2007,14 +1944,15 @@ class GraphLeafOverlay {
 
   public destroy(): void {
     this.destroyed = true;
-    this.syncHollowNodes(new Set());
+    this.nativeNodeLabels.reset();
+    this.graphLinks.reset();
     if (this.nodesDimmed) {
-      this.nodesDimmed = applyNativeNodeDimming(this.leaf, new Set(), true);
+      this.nodesDimmed = applyNativeNodeDimming({ view: this.mountedView }, new Set(), true);
     }
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.cancelFrame();
+    this.hostEl.ownerDocument.removeEventListener("visibilitychange", this.onVisibility);
+    this.p2CapsuleEl?.remove();
+    this.p2CapsuleEl = null;
     if (this.initFitTimer !== null) {
       window.clearTimeout(this.initFitTimer);
       this.initFitTimer = null;
@@ -2030,19 +1968,24 @@ class GraphLeafOverlay {
     this.hideHoverCard();
     this.hostEl.removeEventListener("click", this.hostClickHandler);
     this.hostEl.removeEventListener("dblclick", this.hostDblClickHandler);
+    this.hostEl.removeEventListener("contextmenu", this.recordContext, true);
     this.hostEl.removeEventListener("contextmenu", this.hostContextMenuHandler);
     this.hostEl.removeEventListener("mousemove", this.hostMoveHandler);
     this.hostEl.removeEventListener("mouseleave", this.hostLeaveHandler);
     this.hostEl.removeEventListener("pointerdown", this.hostPointerDownHandler, true);
     window.removeEventListener("pointermove", this.hostPointerMoveHandler, true);
     window.removeEventListener("pointerup", this.hostPointerUpHandler, true);
+    window.removeEventListener("pointercancel", this.abortDispatch, true);
+    window.removeEventListener("blur", this.abortDispatch);
     this.hostEl.removeEventListener("wheel", this.hostWheelHandler, true);
     this.hostEl.removeClass("t1p-graph-host");
     this.hostEl.removeClass("t1p-soft-links");
     this.hostEl.removeClass("t1p-links-busy");
-    this.nodeFloat.reset(this.leaf);
+    this.nodeFloat.reset({ view: this.mountedView });
     this.renderer.clearAll();
     this.codexJellyfish.clearAll();
+    this.liveEye?.clearAll();
+    this.liveEye = undefined;
     this.dock.destroy();
     this.hoverCardEl.remove();
     this.jellyPopEl.remove();
@@ -2052,8 +1995,8 @@ class GraphLeafOverlay {
     this.repairPanelEl.remove();
     this.healedFlashes.clear();
     this.crossPulse.clear();
-    this.veilCanvasEl.remove();
     this.canvasEl.remove();
+    this.boxBar?.remove();
     this.gargantuaCanvasEl?.remove();
     this.gargantuaLegendEl?.remove();
     this.gargantuaPillEl?.remove();
@@ -2197,7 +2140,7 @@ class GraphLeafOverlay {
     const badges = head.createDiv({ cls: "t1p-hc-badges" });
     if (info.isTest) badges.createSpan({ cls: "t1p-hc-tag is-warn", text: getFeatureStrings(this.getLang()).badgeDemo });
     if (info.alertReason) badges.createSpan({ cls: "t1p-hc-tag is-danger", text: getFeatureStrings(this.getLang()).badgeAxisAlert });
-    this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: getFeatureStrings(this.getLang()).contextLoad(info.stateLabel, info.contextLoadPct) });
+    this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.contextLoadPct >= 0 ? getFeatureStrings(this.getLang()).contextLoad(info.stateLabel, info.contextLoadPct) : info.stateLabel + " · —" });
     if (info.detail) {
       this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.detail });
     }
@@ -2243,7 +2186,7 @@ class GraphLeafOverlay {
     };
 
     const head = card.createDiv({ cls: "t1p-hc-head" });
-    const title = head.createSpan({ cls: "t1p-hc-title", text: basenameOf(nodeId), attr: { role: "button", tabindex: "0", title: F.hcBtnOpen } });
+    const title = head.createSpan({ cls: "t1p-hc-title", text: this.manager.getSettings().showNodeLabelsOnActive === false ? F.hcBtnOpen : basenameOf(nodeId), attr: { role: "button", tabindex: "0", title: F.hcBtnOpen } });
     title.addEventListener("click", (e) => {
       e.stopPropagation();
       this.manager.openNoteByPath(snap.path);
@@ -2331,6 +2274,8 @@ class GraphLeafOverlay {
     };
     action("eye", F.hcBtnSummon, () => { this.summonEyeballToNode(snap.path); this.hideHoverCard(); });
     action("send", F.hcBtnDispatch, (e) => this.openDispatchBotPickerMenu(snap.path, e));
+    const origin = this.manager.codexFile(snap.path);
+    action("messages-square", codexText(this.getLang(), "history"), () => { this.hideHoverCard(); this.manager.showCodexTasks(snap.path, origin) });
     action("clock", F.hcBtnTrace, () => {
       const entries = this.manager.getNodeTouchHistory(snap.path);
       const total = this.manager.getNodeTotalTouchCount(snap.path);
@@ -2396,7 +2341,6 @@ class GraphLeafOverlay {
   private hideInteractivePopovers(): void {
     this.jellyPopEl.addClass("is-hidden");
     this.botLedgerEl.addClass("is-hidden");
-    this.botLedgerBotId = null;
   }
 
   private handleToggleSoloWithLedger(botId: string): void {
@@ -2406,14 +2350,12 @@ class GraphLeafOverlay {
       this.showBotLedgerPopover(botId);
     } else {
       this.botLedgerEl.addClass("is-hidden");
-      this.botLedgerBotId = null;
     }
   }
 
   private showBotLedgerPopover(botId: string): void {
     const agent = this.manager.getAgents().find((a) => a.id === botId);
     if (!agent) return;
-    this.botLedgerBotId = botId;
     this.jellyPopEl.addClass("is-hidden");
     this.botLedgerEl.empty();
 
@@ -2432,7 +2374,6 @@ class GraphLeafOverlay {
     closeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.botLedgerEl.addClass("is-hidden");
-      this.botLedgerBotId = null;
     });
 
     const statusLine = this.botLedgerEl.createDiv({ cls: "t1p-ip-sub" });
@@ -2500,6 +2441,9 @@ class GraphLeafOverlay {
     }
 
     const actions = this.botLedgerEl.createDiv({ cls: "t1p-ip-actions" });
+    const watch = actions.createDiv({text:monitorTitle(this.getLang()),cls:"t1p-ip-btn",attr:{role:"button",tabindex:"0"}});
+    watch.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();watch.click()}});
+    watch.addEventListener("click",e=>{e.stopPropagation();this.manager.monitor(agent.id)});
     const copyCtxBtn = actions.createDiv({
       cls: "t1p-ip-btn",
       text: getFeatureStrings(this.getLang()).btnCopyAudit,
@@ -2524,7 +2468,6 @@ class GraphLeafOverlay {
       e.stopPropagation();
       this.manager.toggleFocusBot(botId);
       this.botLedgerEl.addClass("is-hidden");
-      this.botLedgerBotId = null;
     });
 
     const side = this.manager.getSettings().dockSide || "right";
@@ -2816,6 +2759,7 @@ class GraphLeafOverlay {
         row.createSpan({ text: " \u2248 " });
         link(row, m.b, base(m.b));
         row.createSpan({ cls: "t1p-p4-score", text: " " + Math.round(m.score * 100) + "%" });
+        this.compareButton(row,m.a,m.b);
         if (m.shared.length) row.createDiv({ cls: "t1p-p4-hint", text: m.shared.join(", ") });
       }
     }
@@ -2839,6 +2783,7 @@ class GraphLeafOverlay {
         row.createSpan({ text: " \u2194 " });
         link(row, c.b, base(c.b));
         row.createSpan({ cls: "t1p-p4-score", text: " \u00d7" + c.count });
+        this.compareButton(row,c.a,c.b);
         row.createDiv({ cls: "t1p-p4-hint", text: F.suggestLink + ": [[" + base(c.b) + "]]" });
       }
     }
@@ -2863,6 +2808,10 @@ class GraphLeafOverlay {
     const head = this.jellyPopEl.createDiv({ cls: "t1p-ip-head" });
     const tw = head.createDiv({ cls: "t1p-ip-title-wrap" });
     tw.createSpan({ cls: "t1p-ip-title", text: getFeatureStrings(this.getLang()).jellySiteTitle });
+    const taskBtn = head.createDiv({cls:"t1p-ip-mini t1p-cx-open",text:codexText(this.getLang(),"history"),attr:{role:"button",tabindex:"0"}});
+    taskBtn.addEventListener("click", e => {
+      e.stopPropagation(); this.jellyPopEl.addClass("is-hidden"); this.manager.showCodexTasks();
+    });
     if (snap.isTest) {
       tw.createSpan({ cls: "t1p-ip-badge is-warn", text: getFeatureStrings(this.getLang()).badgeDemo });
     }
@@ -2902,7 +2851,7 @@ class GraphLeafOverlay {
     if (this.jellyPopTab === "live") {
       this.jellyPopEl.createDiv({
         cls: "t1p-ip-sub",
-        text: getFeatureStrings(this.getLang()).contextLoad(snap.stateLabel, snap.contextLoadPct),
+        text: snap.contextLoadPct >= 0 ? getFeatureStrings(this.getLang()).contextLoad(snap.stateLabel, snap.contextLoadPct) : snap.stateLabel + " · —",
       });
       if (snap.detail) {
         this.jellyPopEl.createDiv({ cls: "t1p-ip-detail", text: snap.detail });
@@ -3081,16 +3030,77 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     for (let i = 0; i < n; i++) {
       const v = loads.length ? loads[Math.min(loads.length - 1, Math.floor((i / n) * loads.length))] || 0 : 0;
       const bar = this.v25WaveBars[i];
-      bar.style.height = Math.round(3 + Math.max(0, Math.min(1, v)) * 19) + "px";
+      bar.style.height = v < 0 ? "0px" : Math.round(3 + Math.max(0, Math.min(1, v)) * 19) + "px";
       bar.toggleClass("is-played", (i / n) * 100 < prog);
     }
     this.codexReplayPauseBtn.setText(this.codexJellyfish.isReplayPaused() ? "▶" : "⏸");
     this.codexReplayLabelEl.setText(getFeatureStrings(this.getLang()).replayBarLabel(prog));
   }
 
+  private updateSelection(): void {
+    const ng=this.noteGraph;
+    if(ng.box)ng.hits(this.lastCoords,this.lastCanvasWidth,this.lastCanvasHeight,id=>this.manager.codexFile(id));
+    const n=(ng.box?.pending||ng.selected).size;
+    if(!ng.box&&!n){this.boxBar?.remove();this.boxBar=undefined;return;}
+    const bar=this.boxBar ||= this.hostEl.createDiv({cls:"t1p-select-bar"});
+    const state=n+(ng.box?"-drag":"-selected");
+    if(bar.dataset.range===state)return;
+    bar.dataset.range=state;
+    bar.empty();
+    const s=(key:Parameters<typeof codexText>[1])=>codexText(this.getLang(),key);
+    bar.createSpan({text:s("selected")+" · "+n,attr:{title:s("box")}});
+    if(ng.box)return;
+    const action=(text:string,click:()=>void,cls="")=>{
+      const btn=bar.createDiv({cls,text,attr:{role:"button",tabindex:"0"}});
+      btn.addEventListener("click",e=>{e.stopPropagation();click();});
+    };
+    if(n===2)for(const mode of ["route","compare"] as const)action(s(mode),()=>{
+      const files=[...ng.selected];
+      this.clearSelection();
+      this.manager.openPair(mode,files);
+    });
+    action(s("send"),()=>this.dispatchSelection(),"mod-cta");
+    action(s("clear"),()=>this.clearSelection());
+  }
+
+  public clearSelection():boolean{
+    if(!this.noteGraph.box&&!this.noteGraph.selected.size)return false;
+    this.noteGraph.box=undefined;this.noteGraph.selected.clear();
+    this.updateSelection();this.wakeLoop();return true;
+  }
+
+  private dispatchSelection(){
+    const files=[...this.noteGraph.selected];
+    if(!files.length)return;
+    if(files.length>64){new Notice(codexText(this.getLang(),"tooMany")+" · "+files.length);return;}
+    this.clearSelection();
+    this.manager.requestCodex(files.map(f=>f.path),true,files);
+  }
+
+  public accentSources(paths:string[],persist?:boolean) {
+    this.noteGraph.accent(paths,persist);
+    this.wakeLoop();
+  }
+
+  public onResultCreated(file:TFile,sources:TFile[],outside:()=>void) {
+    if(!this.hostEl.clientWidth||!this.hostEl.clientHeight)return;
+    this.noteGraph.created(file,sources,outside);
+    this.wakeLoop();
+  }
+
+  private compareButton(row:HTMLElement,a:string,b:string){
+    const left=this.manager.codexFile(a),right=this.manager.codexFile(b);
+    if(!left||!right||left===right)return;
+    const btn=row.createDiv({cls:"t1p-compare-link",text:codexText(this.getLang(),"compare"),
+      attr:{title:a+" ↔ "+b,role:"button",tabindex:"0"}});
+    btn.addEventListener("click",e=>{e.stopPropagation();this.manager.openPair("compare",[left,right]);});
+  }
+
   private handleHostPointerDown(e: PointerEvent): void {
+    if (!this.destroyed && e.button === 2) this.recordContext(e);
     if (this.destroyed || e.button !== 0 || this.lastCoords.size === 0) return;
     const target = e.target as HTMLElement | null;
+    if(target?.closest(".t1p-select-bar, .graph-controls, .graph-controls-button, .t1p-repair-panel, input, button, textarea, select"))return;
     if (target && target.closest(`.t1p-dock, .t1p-popover, ${CHROME_EXCLUSION}, .t1p-hover-card, .t1p-codex-replay-bar`)) {
       return;
     }
@@ -3098,6 +3108,23 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
+    this.plainDrag = undefined;
+    this.dragFile = null;
+    if(e.altKey&&!e.shiftKey&&!this.codexJellyfish.hitTest(x,y)){
+      e.preventDefault();e.stopPropagation();
+      const hit=this.findNearestNodeAt(x,y);
+      this.noteGraph.begin(e.pointerId,{x,y},e.ctrlKey||e.metaKey,hit?this.manager.codexFile(hit):null);
+      this.manualPanStartPt=null;this.gargantuaDownPt=null;
+      this.hideHoverCard();this.updateSelection();this.wakeLoop();return;
+    }
+    // Keep native node dragging intact. A plain release on the eye opens a draft only.
+    if (!e.shiftKey && !this.codexJellyfish.hitTest(x,y)) {
+      const id=this.findNearestNodeAt(x,y);
+      if (id) {
+        this.plainDrag={id,x,y,pointer:e.pointerId};
+        this.dragFile=this.manager.codexFile(id);
+      }
+    }
     if (e.shiftKey) {
       const bestId = this.findNearestNodeAt(x, y);
       if (bestId) {
@@ -3110,6 +3137,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           this.codexJellyfish.setFollowLocked(false);
         }
         this.dragNodeId = bestId;
+        this.dragFile = this.manager.codexFile(bestId);
+        this.dispatchPointer = e.pointerId;
         this.dragDropCore = false;
         this.dragDropBotId = null;
         this.dragDropEyeball = false;
@@ -3131,6 +3160,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
   private handleHostPointerMove(e: PointerEvent): void {
     if (this.destroyed) return;
+    if(this.noteGraph.box?.pointer===e.pointerId){
+      const bounds=this.hostEl.getBoundingClientRect();
+      e.preventDefault();e.stopPropagation();
+      this.noteGraph.box.b={x:e.clientX-bounds.left,y:e.clientY-bounds.top};
+      this.updateSelection();this.wakeLoop();return;
+    }
+    if (this.plainDrag && e.pointerId === this.plainDrag.pointer && (e.buttons & 1)) {
+      const bounds=this.hostEl.getBoundingClientRect();
+      const x=e.clientX-bounds.left,y=e.clientY-bounds.top;
+      if (Math.hypot(x-this.plainDrag.x,y-this.plainDrag.y)>10 && this.codexJellyfish.hitTest(x,y)) {
+        this.dragNodeId=this.plainDrag.id;
+        this.dispatchPointer=e.pointerId;
+        this.hideHoverCard();
+      }
+    }
+    if (this.dispatchPointer !== null && e.pointerId!==this.dispatchPointer) return;
     if (this.manualPanStartPt && this.eyeballFollowLocked) {
       const rect = this.hostEl.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -3151,7 +3196,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
     const elUnder = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
     const cardEl = elUnder?.closest<HTMLElement>(".t1p-card[data-bot-id]") || null;
-    const hitBotId = cardEl?.getAttribute("data-bot-id") || null;
+    const hitBotId = this.plainDrag ? null : cardEl?.getAttribute("data-bot-id") || null;
     const hitEyeball = !hitBotId && Boolean(this.codexJellyfish.hitTest(cx, cy));
 
     if (hitBotId !== this.dragDropBotId) {
@@ -3161,40 +3206,77 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     }
     this.dragDropEyeball = hitEyeball;
     const g = this.gargantuaScreen;
-    this.dragDropCore = !hitBotId && !hitEyeball && Boolean(g && hitTestCore(cx, cy, g.sx, g.sy, Math.max(g.hitR, g.horizonR * 1.6)));
+    this.dragDropCore = !this.plainDrag && !hitBotId && !hitEyeball && Boolean(g && hitTestCore(cx, cy, g.sx, g.sy, Math.max(g.hitR, g.horizonR * 1.6)));
     this.wakeLoop();
   }
 
-  private handleHostPointerUp(_e: PointerEvent): void {
+  private manualDispatch(bot: AgentProfile, nodeId:string):void {
+    if (this.manager.offerGrok?.(bot,[nodeId])) return;
+    void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang()).then(delivered=>{
+      if (!delivered || this.destroyed) return;
+      this.crossPulse.push(bot.id,"dispatch",bot.name,3000,"send",nodeId);
+      this.wakeLoop();
+    });
+  }
+
+  private abortDispatch = ():void => {
+    if(this.noteGraph.box){this.noteGraph.box=undefined;this.updateSelection();this.wakeLoop();}
+    this.dragFile=null;
+    this.plainDrag=undefined;
+    this.dispatchPointer=null;
+    this.dragNodeId=null;
+    this.dragDropBotId=null;
+    this.dragDropCore=false;
+    this.dragDropEyeball=false;
+    this.dragCursorPt=null;
+    this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach(el=>el.removeClass("is-drop-target"));
+  };
+
+  private handleHostPointerUp(e: PointerEvent): void {
+    if(this.noteGraph.box?.pointer===e.pointerId){
+      const bounds=this.hostEl.getBoundingClientRect();
+      e.preventDefault();e.stopPropagation();
+      this.noteGraph.box.b={x:e.clientX-bounds.left,y:e.clientY-bounds.top};
+      this.updateSelection();this.noteGraph.finish();this.updateSelection();
+      this.v25SuppressClickUntil=Date.now()+300;this.wakeLoop();return;
+    }
+    if ((this.dispatchPointer!==null && this.dispatchPointer!==e.pointerId) ||
+        (this.plainDrag && this.plainDrag.pointer !== e.pointerId)) return;
+    const plain=this.plainDrag;
+    this.plainDrag=undefined;
+    this.dispatchPointer=null;
     this.manualPanStartPt = null;
+    if (plain && e.pointerId===plain.pointer) {
+      const bounds=this.hostEl.getBoundingClientRect();
+      const x=e.clientX-bounds.left,y=e.clientY-bounds.top;
+      if (Math.hypot(x-plain.x,y-plain.y)>10 && this.codexJellyfish.hitTest(x,y)) {
+        this.dragNodeId=plain.id;this.dragDropEyeball=true;
+      } else {this.abortDispatch();return}
+    }
     if (!this.dragNodeId) return;
     const nodeId = this.dragNodeId;
     const botId = this.dragDropBotId;
     const droppedOnEyeball = this.dragDropEyeball;
     const droppedOnCore = this.dragDropCore;
-    this.dragDropCore = false;
-    this.dragNodeId = null;
-    this.dragDropBotId = null;
-    this.dragDropEyeball = false;
-    this.dragCursorPt = null;
-    this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach((el) => el.removeClass("is-drop-target"));
+    const file = this.dragFile;
+    this.abortDispatch();
 
     if (botId) {
       const bot = this.manager.getAgents().find((a) => a.id === botId);
       if (bot) {
-        void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang());
-        this.crossPulse.push(
-          bot.id,
-          "dispatch",
-          getFeatureStrings(this.getLang()).pulseDispatch(bot.name),
-          3000,
-          "send",
-          nodeId
-        );
-        this.wakeLoop();
+        if(file && this.manager.codexFile(nodeId)!==file){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
+        if(file&&this.noteGraph.selected.has(file)){
+          const selected=[...this.noteGraph.selected];
+          if(selected.some(f=>this.manager.codexFile(f.path)!==f)){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
+          if(this.manager.offerGrok?.(bot,selected.map(f=>f.path))){this.clearSelection();return;}
+        }
+        this.manualDispatch(bot,nodeId);
       }
     } else if (droppedOnEyeball) {
       this.summonEyeballToNode(nodeId);
+      this.v25SuppressClickUntil=Date.now()+400;
+      if(file&&this.noteGraph.selected.has(file))this.dispatchSelection();
+      else this.manager.requestCodex([nodeId],true,file);
     } else if (droppedOnCore) {
       this.manager.v25Snooze.snooze(nodeId, Date.now());
       this.v25CoreAt = 0;
@@ -3359,7 +3441,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       const body = this.v25BodyR(p) + 2;
       const ends = trimEnds(eye, pt, R * 0.8, body);
       if (!ends) continue;
-      const t = Math.max(0, u);
       const live = this.v25Budget.take();
       const tnow = live ? performance.now() : 0;
       // Section 20: extend 0.18s from the root, retract along the same curve in the last 0.22s.
@@ -3375,6 +3456,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
       if (reach <= 0.005) continue;
       drawVessel(ctx, { pts: vesselCurve(ends[0], ends[1], "heal", tnow, p.length, reach), style: "heal", dark, width: vesselWidth(R), alpha: a, now: tnow, seed: p.length, reach, concurrent: h.paths.length });
+      this.nodeSignals.add(p,Action.Heal);
       if (reach >= 0.999) drawHealWrap(ctx, pt, body, eye, dark, a, tnow);
       // Section 22: the touch flash starts once the vessel is fully extended and plays its full 0.32s.
       if (el < retractStart) drawTouchFlash(ctx, pt, body, el - idx * VESSEL_STAGGER_MS - VESSEL_EXTEND_MS, dark ? "#34d399" : "#059669", a);
@@ -3382,7 +3464,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return true;
   }
 
-  private renderV25EyeMarks(ctx: CanvasRenderingContext2D, coords: Map<string, { x: number; y: number }>, now: number, dark: boolean): boolean {
+  private renderV25EyeMarks(ctx: CanvasRenderingContext2D, now: number, dark: boolean): boolean {
     if (!this.codexJellyfish.isVisible()) return false;
     const eye = this.codexJellyfish.getBrainScreenPoint();
     if (!eye) return false;
@@ -3617,19 +3699,15 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
 
   private async toggleRepairMode(): Promise<void> {
-    this.repairModeOpen = !this.repairModeOpen;
-    this.repairPanelEl.toggleClass("is-hidden", !this.repairModeOpen);
+    if (this.repairModeOpen) { this.closeRepairPanel(); return; }
+    this.repairModeOpen = true;
+    this.repairPanelEl.removeClass("is-hidden");
     this.syncDomState();
-    if (!this.repairModeOpen) {
-      this.dock.setRepairPhase("idle");
-      this.wakeLoop();
-      return;
-    }
     this.jellyPopEl.addClass("is-hidden");
     this.botLedgerEl.addClass("is-hidden");
     this.repairLastSummary = "";
     await this.v25LoadUndo();
-    await this.runRepairScan(true);
+    if (!this.destroyed && this.repairModeOpen) await this.runRepairScan(true);
   }
 
   private closeRepairPanel(): void {
@@ -3647,9 +3725,9 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
   private async runRepairScan(triggerJellySweep = false, manual = false): Promise<void> {
     if (this.isRepairScanning) {
-      if (manual) return;
       await this.repairScanPromise;
-      if (this.destroyed || !this.repairModeOpen || this.isRepairScanning) return;
+      // Reuse the scan on rapid panel re-entry. Post-write validation stays fresh.
+      if (triggerJellySweep || this.destroyed || !this.repairModeOpen || this.isRepairScanning) return;
     }
     this.isRepairScanning = true;
     const job = this.performRepairScan(triggerJellySweep, manual);
@@ -3667,9 +3745,11 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         // Let the scanning state paint before the scan work starts.
         await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
       }
-      const settings = this.manager.getSettings();
-      const report = await scanVaultForRepair(this.manager.getApp(), settings.protectedPaths || [], lang);
-      if (this.destroyed) return;
+      if (this.destroyed || !this.repairModeOpen) return;
+      const shared = triggerJellySweep && !manual ? await this.manager.observeHealth(lang) : null;
+      if (this.destroyed || !this.repairModeOpen) return;
+      const report = shared ?? await scanVaultForRepair(this.manager.getApp(), this.manager.getSettings().protectedPaths || [], lang);
+      if (this.destroyed || !this.repairModeOpen) return;
       this.repairReport = report;
       this.ambientHealth = report;
       this.ambientHealthScannedAt = Date.now();
@@ -3683,7 +3763,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       if (triggerJellySweep && report.issues.length > 0) {
         this.emitRepairBubbleChoreography("scan", report.counts.total);
         const topPaths = Array.from(report.nodeSeverity.keys()).slice(0, 6);
-        this.codexJellyfish.ingestSignal({
+        if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
+      observerName: "Obsidian",
           state: "reading",
           targets: topPaths.map((path) => ({ query: path, mode: "read" as const })),
           label: F.jellyScanLabel(report.counts.total, report.counts.auto, report.counts.confirm, report.counts.blocked),
@@ -3809,9 +3890,21 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const res = await applyAutoFixes(
       this.manager.getApp(),
       this.repairReport,
-      settings.protectedPaths || []
+      () => this.manager.getSettings().protectedPaths || []
     );
 
+    if (res.historyError) {
+      this.dock.setRepairPhase("blocked");
+      this.repairLastSummary = codexText(lang, res.historyError);
+      new Notice(this.repairLastSummary, 6500);
+      if (res.historyError === "undoPending") await this.v25LoadUndo();
+      this.renderRepairPanel();
+      return;
+    }
+    if (res.skippedChanged) {
+      new Notice(codexText(this.getLang(), "rescanChanged"));
+      if (!res.fixedCount) { await this.runRepairScan(false); return; }
+    }
     if (res.fixedCount === 0) {
       this.repairLastSummary = F.noAutoLeftMsg;
       this.dock.setRepairPhase(this.repairReport.counts.blocked > 0 ? "blocked" : "idle");
@@ -3823,7 +3916,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     await this.v25LoadUndo();
 
     this.emitRepairBubbleChoreography("heal", res.fixedCount);
-    this.codexJellyfish.ingestSignal({
+    if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
+      observerName: "Obsidian",
       state: "writing",
       targets: res.fixedPaths.slice(0, 6).map((path) => ({ query: path, mode: "write" as const })),
       label: F.jellyHealLabel(res.fixedCount, res.fixedPaths.length),
@@ -3864,7 +3958,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         this.manager.getApp(),
         issue,
         cand,
-        settings.protectedPaths || [],
+        () => this.manager.getSettings().protectedPaths || [],
         this.repairUndoSnap
       );
     } catch (err) {
@@ -3872,13 +3966,15 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       return;
     }
     if (!res.ok) {
-      new Notice(ix(lang, "fixFailed"), 3200);
+      if (res.historyError === "undoPending") await this.v25LoadUndo();
+      new Notice(res.historyError ? codexText(lang,res.historyError) : ix(lang, "fixFailed"), 6000);
       return;
     }
     this.repairUndoSnap = res.undoSnapshot;
     await this.v25LoadUndo();
     this.emitRepairBubbleChoreography("heal", 1);
-    this.codexJellyfish.ingestSignal({
+    if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
+      observerName: "Obsidian",
       state: "writing",
       targets: [{ query: issue.path, mode: "write" }],
       label: F.jellySingleFixLabel(`${issue.title} (${cand.label})`),
@@ -3895,43 +3991,56 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.wakeLoop();
   }
 
-  private async v25LoadUndo(): Promise<void> {
-    const hist = await loadUndoHistoryFromPluginDir(this.manager.getApp());
-    if (this.destroyed) return;
+  private async v25LoadUndo(): Promise<boolean> {
+    let failed = false;
+    const hist = await loadUndoHistoryFromPluginDir(this.manager.getApp(), reason => {
+      failed = true;
+      if (!this.destroyed) new Notice(codexText(this.getLang(), reason), 6000);
+    });
+    if (this.destroyed || failed) return false;
     if (hist.length > 0) {
       this.repairUndoSnap = hist[hist.length - 1];
       this.repairUndoRounds = hist.length;
     } else {
-      this.repairUndoRounds = this.repairUndoSnap?.entries.length ? 1 : 0;
+      this.repairUndoSnap = null;
+      this.repairUndoRounds = 0;
     }
+    return true;
   }
 
   private async handleUndoRepair(): Promise<void> {
     const F = getFeatureStrings(this.getLang());
-    await this.v25LoadUndo();
-    const paths = (this.repairUndoSnap?.entries || []).map((en) => en.path);
+    if (!await this.v25LoadUndo()) return;
+    const result: RepairUndoResult = {restored: [], conflicts: [], unavailable: []};
+    const restored = await undoLastRepair(this.manager.getApp(), this.repairUndoSnap,
+      () => this.manager.getSettings().protectedPaths || [], report => Object.assign(result, report));
+    const paths = result.restored;
     for (const p of paths) {
       this.manager.v25Recurrence.forget(p);
       // An undone repair is not re-applied automatically in this session.
       this.manager.v25L1Tried.add(p);
     }
-    const restored = await undoLastRepair(this.manager.getApp(), this.repairUndoSnap, this.manager.getSettings().protectedPaths || []);
     this.repairUndoSnap = null;
     await this.v25LoadUndo();
+    if (result.historyError) {
+      this.repairLastSummary = codexText(this.getLang(),result.historyError);
+      new Notice(this.repairLastSummary,6500);
+      this.renderRepairPanel();
+      return;
+    }
+    const skipped = [...result.conflicts, ...result.unavailable];
+    this.repairLastSummary = skipped.length ? ix(this.getLang(), "undoPartial",
+      restored, result.conflicts.length, result.unavailable.length, skipped.slice(0, 3).join(", ")) :
+      restored ? F.undoResult(restored) : F.undoEmpty;
     if (restored > 0) {
-      this.repairLastSummary = F.undoResult(restored);
       if (this.repairModeOpen) await this.runRepairScan(false);
       else {
         this.repairReport = null;
         await this.refreshAmbientHealth(true);
-        new Notice(this.repairLastSummary, 3000);
       }
       if (this.manager.phase1) void this.manager.phase1.inspectPaths(paths, false);
-    } else {
-      this.repairLastSummary = F.undoEmpty;
-      if (this.repairModeOpen) this.renderRepairPanel();
-      else new Notice(this.repairLastSummary, 2600);
-    }
+    } else if (this.repairModeOpen) this.renderRepairPanel();
+    if (skipped.length || !this.repairModeOpen) new Notice(this.repairLastSummary, skipped.length ? 6500 : 3000);
     this.wakeLoop();
   }
 
@@ -3970,7 +4079,11 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       this.ambientHealth = report;
       this.ambientHealthScannedAt = Date.now();
       const scores = this.v25Scores(issues.map((i) => i.path));
-      const res = await applyAutoFixes(app, { ...report, issues }, prot);
+      const res = await applyAutoFixes(app, { ...report, issues }, () => m.getSettings().protectedPaths || []);
+      if (res.historyError) {
+        if (!this.destroyed) new Notice(codexText(this.getLang(),res.historyError),6500);
+        return;
+      }
       if (res.fixedCount === 0) return;
       this.repairUndoSnap = res.undoSnapshot;
       await this.v25LoadUndo();
@@ -3998,9 +4111,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     if (!force && !this.ambientHealthDirty && now - this.ambientHealthScannedAt < 45000) return;
     this.ambientHealthScanning = true;
     try {
-      const settings = this.manager.getSettings();
-      const report = await scanVaultForRepair(this.manager.getApp(), settings.protectedPaths || [], this.getLang());
-      if (this.destroyed) return;
+      const report = await this.manager.observeHealth(this.getLang());
+      if (this.destroyed || !report) return;
       this.ambientHealth = report;
       this.ambientHealthScannedAt = Date.now();
       this.ambientHealthDirty = false;
@@ -4019,22 +4131,55 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return this.ambientHealth;
   }
 
-  /** 3-tier health, 1:1 with Repair Mode: blocked = red, confirm or orphan = yellow, otherwise green. */
-  private updatePhase1AgentBadge(): void {
+  // One surface, one owner. A previous agent must not appear to run local checks.
+  private eyeCaptionBox?: {x1:number;y1:number;x2:number;y2:number};
+  private eyeCaptionWidth = 0;
+  private updateEyeCaption(snap: CodexJellyfishInspectSnapshot | null, now: number): void {
     const el = this.phase1AgentBadgeEl;
-    if (!el) return;
-    const name = this.manager.phase1?.activeAgentName() || null;
-    const pt = name ? this.codexJellyfish.getBrainScreenPoint() : null;
-    if (!name || !pt) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const pt = snap?.brainPt, w = this.lastCanvasWidth, h = this.lastCanvasHeight;
+    let text = "", mode = "agent";
+    if (pt && snap && pt.x >= 0 && pt.x <= w && pt.y >= 0 && pt.y <= h && w > 40 && h > 26) {
+      const follow = this.codexJellyfish.followCaption(now);
+      if (follow) {
+        text = follow;
+        mode = "follow";
+      } else if (snap.replaying || snap.isTest) {
+        const s = getStrings(this.getLang());
+        text = snap.replaying ? s.replay : s.demoBadge + (this.demoEyes.size ? " · " + this.demoEyes.size : "");
+        mode = "preview";
+      } else if (this.patrolActive) {
+        if (this.patrolVesselReach(now) > 0.2) {
+          const patrolLabel = this.formatPatrolHealthLabel();
+          text = patrolLabel;
+          mode = "patrol";
+        }
+      } else {
+        if (snap.observerName) text = snap.observerName + " · " + snap.stateLabel;
+      }
+    }
+    if (!text || !pt) {
       if (!el.hasClass("is-hidden")) el.addClass("is-hidden");
+      this.eyeCaptionBox = undefined;
       return;
     }
-    const label = getPhase1Strings(this.getLang()).activeAgent + " · " + name;
-    if (el.textContent !== label) el.setText(label);
-    el.removeClass("is-hidden");
-    const rad = this.codexJellyfish.getEyeballScreenRadius();
-    el.style.left = Math.round(pt.x) + "px";
-    el.style.top = Math.round(pt.y + rad + 10) + "px";
+    if (el.hasClass("is-hidden")) el.removeClass("is-hidden");
+    if (el.dataset.mode !== mode) el.dataset.mode = mode;
+    if (el.textContent !== text) {
+      el.setText(text);
+      // Measure only on a label change. No forced DOM layout during motion.
+      ctx.save();
+      ctx.font = "600 10px system-ui, sans-serif";
+      this.eyeCaptionWidth = Math.ceil(ctx.measureText(text).width) + 18;
+      ctx.restore();
+    }
+    const half = Math.min(116, this.eyeCaptionWidth / 2, w / 2 - 5);
+    const r = this.codexJellyfish.getEyeballScreenRadius() + 8;
+    const x = Math.max(half + 5, Math.min(w - half - 5,pt.x));
+    const y = Math.max(4, Math.min(h - 21, pt.y + r + 21 > h ? pt.y - r - 17 : pt.y + r));
+    el.style.transform = "translate3d(" + x.toFixed(1) + "px," + y.toFixed(1) + "px,0) translateX(-50%)";
+    this.eyeCaptionBox = {x1:x-half-3, x2:x+half+3, y1:y-3, y2:y+20};
   }
 
   /** Phase 1: deep-inspection markers (amber warn / crimson alert) and concurrent-write collision pulses. Healthy nodes stay clean. */
@@ -4046,6 +4191,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
    * actual graph background luminance (bgLuma < 0.45 => dark high-contrast rendering).
    */
   private detectDarkTheme(): boolean {
+    if (this.frameDark !== undefined) return this.frameDark;
     if (
       document.body.classList.contains("theme-dark") ||
       document.body.dataset.lgTheme === "dark" ||
@@ -4067,31 +4213,57 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     };
     const lumaOf = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     const nativeCanvas = this.nativeGraphCanvas();
-    // 1) Direct pixel sample of the native graph canvas corners (only works for 2D canvases
-    //    or WebGL canvases with preserved buffers; opaque samples only).
-    if (nativeCanvas && nativeCanvas.width > 4 && nativeCanvas.height > 4) {
-      try {
-        const c2d = nativeCanvas.getContext("2d");
-        if (c2d) {
-          const w = nativeCanvas.width;
-          const h = nativeCanvas.height;
-          const pts: Array<[number, number]> = [[2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3]];
-          let sum = 0;
-          let n = 0;
-          for (const [x, y] of pts) {
-            const d = c2d.getImageData(x, y, 1, 1).data;
-            if (d[3] > 200) {
-              sum += lumaOf(d[0], d[1], d[2]);
-              n++;
-            }
+    // The projected horizon can itself make a corner dark. Preserve this
+    // contrast signal separately from the native graph. The opaque part of
+    // either texture is inside four horizon radii, including the hover ring.
+    // Never force a readback of the full underlay for an empty corner.
+    const core=this.gargantuaScreen, underlay=this.gargantuaCanvasEl;
+    if (core && this.gargantuaCtx && underlay.width>4 && underlay.height>4) {
+      const x=core.sx*this.lastDpr, y=core.sy*this.lastDpr;
+      const radius=4*core.horizonR*this.lastDpr+5;
+      const dx=Math.min(Math.abs(x-2),Math.abs(x-(underlay.width-3)));
+      const dy=Math.min(Math.abs(y-2),Math.abs(y-(underlay.height-3)));
+      if (kernel().hit(dx,dy,radius)) {
+        try {
+          let sum=0, count=0;
+          for (const cx of [2,underlay.width-3]) for (const cy of [2,underlay.height-3]) {
+            if (!kernel().hit(cx-x,cy-y,radius)) continue;
+            const d=this.gargantuaCtx.getImageData(cx,cy,1,1).data;
+            if (d[3]>200) {sum+=lumaOf(d[0],d[1],d[2]); count++;}
           }
-          if (n > 0) return sum / n;
-        }
-      } catch {
-        // Tainted or unreadable canvas: fall through to CSS background.
+          if (count) return sum/count;
+        } catch { /* fall through to the actual graph background */ }
       }
     }
-    // 2) Walk computed CSS backgrounds from the canvas (or host) upward to the first opaque one.
+    // Never acquire a context on Obsidian's canvas. On a new graph that
+    // could select 2D before the native renderer has chosen its backend.
+    // A transparent renderer exposes the CSS background directly. Opaque
+    // custom backgrounds can still supply an already-bound 2D context.
+    const renderer = (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike }).renderer;
+    const px = renderer?.px?.renderer as {
+      background?: { alpha?: number; color?: number };
+      backgroundAlpha?: number; backgroundColor?: number;
+      rootContext?: CanvasRenderingContext2D; context?: CanvasRenderingContext2D;
+    } | undefined;
+    const alpha = px?.background?.alpha ?? px?.backgroundAlpha;
+    if (nativeCanvas && alpha !== 0 && nativeCanvas.width > 4 && nativeCanvas.height > 4) {
+      try {
+        const ctx = px?.rootContext ?? px?.context;
+        if (ctx?.canvas === nativeCanvas && typeof ctx.getImageData === "function") {
+          let sum = 0, count = 0;
+          for (const x of [2, nativeCanvas.width - 3]) for (const y of [2, nativeCanvas.height - 3]) {
+            const d = ctx.getImageData(x, y, 1, 1).data;
+            if (d[3] > 200) { sum += lumaOf(d[0], d[1], d[2]); count++; }
+          }
+          if (count) return sum / count;
+        }
+        const color = px?.background?.color ?? px?.backgroundColor;
+        if (typeof alpha === "number" && alpha > 200 / 255 &&
+            typeof color === "number" && Number.isInteger(color) && color >= 0 && color <= 0xffffff)
+          return lumaOf((color >>> 16) & 255, (color >>> 8) & 255, color & 255);
+      } catch { /* unbound or unreadable native surface */ }
+    }
+    // Walk computed CSS backgrounds from the canvas (or host) upward to the first opaque one.
     let el: HTMLElement | null = nativeCanvas ?? this.hostEl;
     while (el) {
       const bg = parseCss(getComputedStyle(el).backgroundColor);
@@ -4109,23 +4281,17 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     ph: number,
     avoid: Array<{ x1: number; y1: number; x2: number; y2: number }>
   ): { x: number; y: number } {
-    const hits = (y: number) =>
-      avoid.some((b) => !(cx + pw / 2 < b.x1 - 4 || cx - pw / 2 > b.x2 + 4 || y + ph / 2 < b.y1 - 3 || y - ph / 2 > b.y2 + 3));
-    if (!hits(cy)) return { x: cx, y: cy };
-    const step = ph + 6;
-    for (let k = 1; k <= 6; k++) {
-      for (const dir of [-1, 1]) {
-        const y = cy + dir * k * step;
-        if (y - ph / 2 < 6 || y + ph / 2 > this.lastCanvasHeight - 6) continue;
-        if (!hits(y)) return { x: cx, y };
-      }
-    }
-    return { x: cx, y: cy };
+    if (!avoid.length) return { x: cx, y: cy };
+    const v = floats(avoid.length * 4);
+    let i = 0;
+    for (const b of avoid) { v[i++] = b.x1; v[i++] = b.y1; v[i++] = b.x2; v[i++] = b.y2; }
+    return { x: cx, y: kernel().avoid_labels(avoid.length, cx, cy, pw, ph, this.lastCanvasHeight) };
   }
 
   private p2CapsuleHits: Array<{ x1: number; y1: number; x2: number; y2: number; botId: string; nodeId: string }> = [];
   private p2CapsuleEl: HTMLElement | null = null;
   private p2CapsuleKey = "";
+  private p2CapsuleContent = "";
 
   private p2PhaseLabel(phase: WorkflowPhase, Q: ReturnType<typeof getPhase2Strings>): string {
     if (phase === "research") return Q.w_research;
@@ -4136,7 +4302,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
   }
 
   /** Phase 2: workflow-phase beam styling, aggregated bundle capsules, dispatch/handoff light arcs. */
-  private renderPhase2Visuals(ctx: CanvasRenderingContext2D, coords: Map<string, { x: number; y: number }>, perfNow: number): boolean {
+  private renderPhase2Visuals(ctx: CanvasRenderingContext2D, coords: Map<string, { x: number; y: number }>): boolean {
     this.p2CapsuleHits = [];
     const settings = this.manager.getSettings();
     const flags = effectiveFlags(settings);
@@ -4147,53 +4313,29 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     ctx.save();
     ctx.shadowBlur = 0;
 
-    if (flags.workflowBeams && coords.size > 0) {
-      const beams = tracker.recentBeams(now);
+    const visible = this.renderer.getRenderedLinks();
+    let shown = false;
+    if (flags.workflowBeams && visible.length && !this.manager.isTestLoopRunning() && !this.manager.isReplaying()) {
+      // One route per endpoint. Never reconnect a Bot to previous files in its history window.
+      const beams = tracker.recentBeams(now).filter(b => visible.some(link =>
+        !link.isTest && !link.isContext && link.botId === b.botId && (link.nodeId === b.nodeId || link.nodeId === b.nodeId+".md")));
       const bundles = flags.beamAggregation
         ? aggregateBeams(beams, tracker.windowMs, now)
         : beams.map((b) => ({ botId: b.botId, nodeId: b.nodeId, phase: b.phase, count: 1, phases: {}, lastTs: b.ts }));
-      const mergedStage = new Set<string>();
       for (const bd of bundles) {
-        const from = this.dock.getBotAnchorPoint(bd.botId);
-        const to = coords.get(bd.nodeId) || coords.get(bd.nodeId + ".md");
-        if (!from || !to) continue;
+        const route=visible.find(link => link.botId===bd.botId &&
+          (link.nodeId===bd.nodeId || link.nodeId===bd.nodeId+".md"));
+        if(!route) continue;
         const style = WORKFLOW_STYLE[bd.phase] || WORKFLOW_STYLE.other;
-        const age = Math.max(0, now - bd.lastTs);
-        const fade = Math.max(0.25, 1 - age / tracker.windowMs);
-        const mx = (from.x + to.x) / 2;
-        const my = (from.y + to.y) / 2 - Math.min(60, Math.abs(to.x - from.x) * 0.12);
-        const body = this.v25BodyR(bd.nodeId);
-        const stageAt = this.manager.v25StageBeams.get(bd.botId + "\u0000" + bd.nodeId);
-        if (stageAt !== undefined && now - stageAt <= tracker.windowMs) {
-          const live = this.v25Budget.take();
-          if (live || !mergedStage.has(bd.botId)) {
-            if (!live) mergedStage.add(bd.botId);
-            const d = Math.hypot(to.x - mx, to.y - my) || 1;
-            ctx.beginPath();
-            ctx.moveTo(from.x, from.y);
-            ctx.quadraticCurveTo(mx, my, to.x - ((to.x - mx) / d) * (body + 2), to.y - ((to.y - my) / d) * (body + 2));
-            ctx.setLineDash(style.dash);
-            ctx.lineDashOffset = live ? -(perfNow * 0.02) : 0;
-            ctx.lineWidth = bd.phase === "reviewReturn" ? 1.3 : 1.0;
-            ctx.strokeStyle = style.color;
-            ctx.globalAlpha = (live ? 0.85 : 0.4) * fade;
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-          ctx.beginPath();
-          ctx.arc(to.x, to.y, body + 3, 0, Math.PI * 2);
-          ctx.strokeStyle = style.color;
-          ctx.lineWidth = 1.6;
-          ctx.globalAlpha = 0.9 * fade;
-          ctx.stroke();
-        }
+        const id = coords.has(bd.nodeId) ? bd.nodeId : bd.nodeId+".md";
+        if (bd.phase === "reviewReturn") this.nodeSignals.add(id,Action.Verify);
         if (bd.count > 1) {
+          shown = true;
           const text = Q.bundled(bd.count);
           ctx.font = "600 10px sans-serif";
           const w = Math.ceil(ctx.measureText(text).width) + 12;
           const h = 16;
-          const cx = (from.x + 2 * mx + to.x) / 4;
-          const cy = (from.y + 2 * my + to.y) / 4;
+          const cx=route.arcX, cy=route.arcY;
           const spot = this.avoidPillCollisions(cx, cy, w, h, this.labelPillBoxes);
           const x1 = spot.x - w / 2;
           const y1 = spot.y - h / 2;
@@ -4223,7 +4365,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
     ctx.restore();
     if (this.p2CapsuleEl && !this.p2CapsuleEl.hasClass("is-hidden")) this.refreshPhase2Capsule();
-    return flags.workflowBeams && tracker.recentBeams(now).length > 0;
+    return shown;
   }
 
   public handlePhase2CapsuleClick(x: number, y: number): boolean {
@@ -4253,16 +4395,20 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const parts = this.p2CapsuleKey.split("\u0000");
     const botId = parts[0] || "";
     const nodeId = parts[1] || "";
-    const Q = getPhase2Strings(this.manager.getSettings().language);
-    const details = bundleDetails(this.manager.phase2.recentBeams(), botId, nodeId);
+    const language = this.manager.getSettings().language;
+    const details = bundleDetails(this.manager.phase2.recentBeams(), botId, nodeId).slice(0,8);
     if (details.length === 0) {
       el.addClass("is-hidden");
       return;
     }
-    el.empty();
     const agent = this.manager.getAgents().find((a) => a.id === botId);
+    const content = JSON.stringify([this.p2CapsuleKey,language,agent?.name,details.map(d=>[d.label,d.phase])]);
+    if (content === this.p2CapsuleContent) return;
+    this.p2CapsuleContent = content;
+    const Q = getPhase2Strings(language);
+    el.empty();
     el.createDiv({ cls: "t1p-p2-capsule-title", text: (agent ? agent.name : botId) + " \u2192 " + (nodeId.split("/").pop() || nodeId) });
-    for (const d of details.slice(0, 8)) {
+    for (const d of details) {
       const row = el.createDiv({ cls: "t1p-p2-capsule-row" });
       const dot = row.createSpan({ cls: "t1p-p2-capsule-dot" });
       dot.style.background = (WORKFLOW_STYLE[d.phase] || WORKFLOW_STYLE.other).color;
@@ -4331,46 +4477,12 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return n;
   }
 
-  /** Hide the native fill of hollow nodes; their outline is redrawn in the same native color. */
-  private syncHollowNodes(want: Set<string>): void {
-    const renderer = (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer;
-    let dirty = false;
-    for (const [id, h] of this.v25Hollow) {
-      if (want.has(id)) continue;
-      h.circle.visible = true;
-      this.v25Hollow.delete(id);
-      dirty = true;
-    }
-    if (want.size > 0 && renderer && Array.isArray(renderer.nodes)) {
-      for (const node of renderer.nodes) {
-        const id = node.id || "";
-        const c = node.circle;
-        if (!c || !want.has(id) || typeof c.visible !== "boolean") continue;
-        const nc = (node as unknown as { color?: { rgb?: number; r?: number; g?: number; b?: number } | number }).color;
-        let rgb: number | null = null;
-        if (typeof nc === "number") rgb = nc;
-        else if (nc && typeof nc.rgb === "number") rgb = nc.rgb;
-        else if (nc && typeof nc.r === "number" && typeof nc.g === "number" && typeof nc.b === "number") {
-          const k = nc.r <= 1 && nc.g <= 1 && nc.b <= 1 ? 255 : 1;
-          rgb = (Math.round(nc.r * k) << 16) | (Math.round(nc.g * k) << 8) | Math.round(nc.b * k);
-        } else if (typeof c.tint === "number") rgb = c.tint;
-        if (rgb === null || !Number.isFinite(rgb)) continue;
-        const color = "#" + (rgb & 0xffffff).toString(16).padStart(6, "0");
-        const prev = this.v25Hollow.get(id);
-        if (prev && prev.circle !== c) prev.circle.visible = true;
-        if (c.visible) { c.visible = false; dirty = true; }
-        this.v25Hollow.set(id, { circle: c, color });
-      }
-    }
-    if (dirty) renderer?.changed?.();
-  }
-
   private renderPhase1Markers(ctx: CanvasRenderingContext2D, coords: Map<string, { x: number; y: number }>, perfNow: number): boolean {
-    this.updatePhase1AgentBadge();
-    if (coords.size === 0) { this.syncHollowNodes(new Set()); return false; }
+    if (coords.size === 0) return false;
     const settings = this.manager.getSettings();
     const markersOn = settings.enableNodeHealthMarkers !== false || this.repairModeOpen;
-    const pal = v25Palette(this.detectDarkTheme());
+    const dark = this.detectDarkTheme();
+    const pal = v25Palette(dark);
     const statuses = this.v25NodeStatuses();
     const w = this.lastCanvasWidth, h = this.lastCanvasHeight;
     const onScreen = (p: { x: number; y: number }) => p.x > -40 && p.y > -40 && p.x < w + 40 && p.y < h + 40;
@@ -4386,19 +4498,56 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       shown.push(s);
       if (s.tier !== "l3" && (s.issues.has("emptyNotes") || s.issues.has("orphans") || s.issues.has("staleOverdue"))) hollow.add(s.path);
     }
-    this.syncHollowNodes(hollow);
+    // Obsidian owns node sprites, visibility, group colours and hit tests.
+    // Tint only its neutral bodies, under existing marks. A narrow inset
+    // preserves the hollow health cue without erasing the native fill.
+    const renderer = (this.mountedView as unknown as { renderer?: NativeGraphRendererLike })?.renderer;
     ctx.save();
     ctx.shadowBlur = 0;
-    for (const [id, hn] of this.v25Hollow) {
+    ctx.globalCompositeOperation = "destination-over";
+    for (const node of renderer?.nodes ?? []) {
+      const id = node.id, c = node.circle;
+      if (!id || !c || c.visible === false || (c.alpha ?? 1) <= 0) continue;
       const pt = coords.get(id);
       if (!pt || !onScreen(pt)) continue;
-      const r = this.v25BodyR(id);
-      ctx.globalAlpha = 0.6 * (hn.circle.alpha ?? 1);
-      ctx.strokeStyle = hn.color;
-      ctx.lineWidth = Math.max(1, Math.min(2, r * 0.3));
+      const accent = this.nodeFloat.galaxy.accent(node, dark);
+      const r = this.v25Radii.get(id) ?? this.v25BodyR(id);
+      if (this.nodeFloat.galaxy.paintWake(ctx, node, pt, r, accent, dark)) drew = true;
+      if (node === renderer?.highlightNode || id === renderer?.highlightNode) continue;
+      const inset = hollow.has(id);
+      if (!accent && !inset) continue;
+      if (inset && r > 2) {
+        ctx.strokeStyle = pal.panel;
+        ctx.globalAlpha = 0.68 * (c.alpha ?? 1);
+        ctx.lineWidth = Math.min(1.5, r * 0.24);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r * 0.63, 0, Math.PI * 2);
+        ctx.stroke();
+        drew = true;
+      }
+      if (!accent) continue;
+      let paint = this.systemPaint.get(accent);
+      if (!paint) {
+        paint = "#" + accent.toString(16).padStart(6, "0");
+        this.systemPaint.set(accent, paint);
+      }
+      ctx.fillStyle = paint;
+      ctx.globalAlpha = 0.97 * (c.alpha ?? 1);
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, Math.max(1, r - ctx.lineWidth / 2), 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(pt.x, pt.y, Math.max(0.5, r - 0.12), 0, Math.PI * 2);
+      ctx.fill();
+      // Only actual centres get the film's faint corona. Draw behind the
+      // opaque body and telemetry. No extra particles, hit targets or loop.
+      if (r > 1 && this.nodeFloat.galaxy.isHub(id) && ctx.createRadialGradient) {
+        const reach = r * 3.8;
+        const halo = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, reach);
+        halo.addColorStop(0, paint);
+        halo.addColorStop(0.38, paint + "8a");
+        halo.addColorStop(1, paint + "00");
+        ctx.fillStyle = halo;
+        ctx.globalAlpha = (dark ? 0.20 : 0.105) * (c.alpha ?? 1);
+        ctx.fillRect(pt.x - reach, pt.y - reach, reach * 2, reach * 2);
+      }
       drew = true;
     }
     ctx.restore();
@@ -4495,7 +4644,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         if (!n || typeof n.id !== "string" || !n.circle) continue;
         const c = n.circle;
         let diameterPx: number | null = null;
-        // A hidden circle (off-screen, or hollowed by the plugin) may keep a stale transform/size.
+        // A hidden circle (off-screen) may keep a stale transform/size.
         // Use the node's own size instead: world radius = getSize() * nodeScale.
         if (c.visible === false && typeof n.getSize === "function") {
           try {
@@ -4537,6 +4686,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const pal = v25Palette(isDark);
     let drew = false;
     for (const c of rt.coRead().slice(0, 12)) {
+      if (this.harvestNodes.has(c.a) || this.harvestNodes.has(c.b)) continue;
       const a = coords.get(c.a), b = coords.get(c.b);
       if (!a || !b) continue;
       drawDashedLink(ctx, a, b, this.v25BodyR(c.a) + 2, this.v25BodyR(c.b) + 2, pal.ok, 0.45);
@@ -4580,9 +4730,10 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
   /** Four-tier smart batch: 1 primary + up to 4 companions (see patrolScheduler.ts). */
   private pickPatrolCluster(_anchor: string, coords: Map<string, { x: number; y: number }>): string[] {
+    const pending = this.manager.changes?.visible(coords) || [];
     const batch = pickPatrolBatch(this.buildPatrolGraphInput(coords), this.patrolNodeStates);
+    if (pending.length) return [...new Set([...pending, ...(batch?.nodes||[])])].slice(0,5);
     if (!batch) return [];
-    this.patrolBatchTier = batch.tier;
     this.patrolBatchLog.push({ primary: batch.primary, tier: batch.tier, nodes: [...batch.nodes], at: Date.now() });
     if (this.patrolBatchLog.length > 80) this.patrolBatchLog.shift();
     return batch.nodes;
@@ -4594,10 +4745,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const now = Date.now();
     this.patrolInspectNodes = nodes;
     this.patrolInspectAnchor = nodes[0];
-    this.patrolInspectKey = nodes[0];
     this.patrolInspectStartedAt = 0;
-    this.patrolInspectDoneAt = 0;
-    this.patrolBeamFadeAt = 0;
     this.patrolHealthLabel = "";
     this.patrolLabelSpec = null;
     this.patrolPhase = "glide";
@@ -4620,12 +4768,12 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       this.codexJellyfish.setIdlePatrolStation(null);
       return;
     }
-    const radii = this.readNodeRadii();
+    const radii = this.v25Radii; // Same frame, already measured before eye physics.
     const targets = ids.map((id) => ({ x: coords.get(id)!.x, y: coords.get(id)!.y, r: radii.get(id) ?? 8 }));
     const tset = new Set(ids);
     const others: Array<{ x: number; y: number; r: number }> = [];
-    const w = Math.max(1, this.hostEl.clientWidth || 900);
-    const h = Math.max(1, this.hostEl.clientHeight || 600);
+    const w = this.lastCanvasWidth || 900;
+    const h = this.lastCanvasHeight || 600;
     for (const [id, pt] of coords) {
       if (tset.has(id)) continue;
       if (pt.x < -60 || pt.y < -60 || pt.x > w + 60 || pt.y > h + 60) continue;
@@ -4646,7 +4794,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.codexJellyfish.setIdlePatrolStation({ x: st.x, y: st.y }, { x: gx / targets.length, y: gy / targets.length });
   }
 
-  /** Energetic 4-beat cadence: glide 1.0-1.4s -> extend 0.28s -> check 1.6-2.0s -> retract 0.28s -> next glide. */
+  /** Stay at the inspection station until every connected note had a turn. */
   private stepEyeballHealthPatrol(
     _spot: { id: string; inspecting: boolean } | null,
     coords: Map<string, { x: number; y: number }>,
@@ -4690,7 +4838,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       if (elapsed >= this.patrolPhaseDur) {
         this.patrolPhase = "check";
         this.patrolPhaseAt = now;
-        this.patrolPhaseDur = 1600 + Math.random() * 400;
+        this.patrolPhaseDur = kernel().focus_window(this.patrolInspectNodes.length, 0, Math.random());
         this.patrolInspectStartedAt = now;
         this.patrolLabelSpec = { kind: "scan", n: this.patrolInspectNodes.length };
         this.patrolHealthLabel = getFeatureStrings(this.getLang()).patrolInspectScanning(this.patrolInspectNodes.length);
@@ -4733,11 +4881,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return { reach: 0, alpha: 0 };
   }
 
-  /**
-   * Eyeball-only real health inspection for one stop. Read-only: cachedRead + metadataCache via the
-   * same scanVaultForRepair engine used by the health panel re-scan, so results match 1:1.
-   * Accepts 1..5 paths (default stop uses 3-5 concurrent nodes).
-   */
+  /** Patrol is a narrow observation. Only the explicit repair scan prepares write plans. */
   public async inspectNodesAtStop(paths: string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     const gen = ++this.patrolInspectGen;
@@ -4745,14 +4889,10 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.patrolCompletedOrder = [];
     try {
       const app = this.manager.getApp();
-      const targets = paths.slice(0, 5);
-      const settings = this.manager.getSettings();
-      // Authoritative vault-wide health scan runs alongside the per-note checks (read-only).
-      const scanPromise: Promise<RepairScanReport | null> = scanVaultForRepair(app, settings.protectedPaths || [], this.getLang()).catch(() => null);
-      let scanDone: RepairScanReport | null = null;
-      void scanPromise.then((r) => { scanDone = r; });
+      const targets = [...new Set(paths)].slice(0, 5);
+      const state = scanState(app), revision = state.revision;
       const orphans = this.manager.getOrphanNodeIds();
-      const stale = () => this.destroyed || gen !== this.patrolInspectGen || !this.patrolActive;
+      const stale = () => this.destroyed || gen !== this.patrolInspectGen || !this.patrolActive || revision !== state.revision;
 
       // Each of the 5 notes is inspected independently and asynchronously; whichever real check
       // finishes first is appended to completedOrder first (callback order, never re-sorted).
@@ -4760,37 +4900,21 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         targets.map(async (p) => {
           const startedAt = performance.now();
           const f = app.vault.getAbstractFileByPath(p);
-          let content = "";
-          if (f instanceof TFile) {
-            try {
-              content = await app.vault.cachedRead(f);
-            } catch {
-              content = "";
-            }
-          }
-          // Real per-note parse: frontmatter, outlinks/embeds from metadataCache, wikilinks in the body.
-          const cache = f instanceof TFile ? app.metadataCache.getFileCache(f) : null;
-          const fm = cache?.frontmatter;
-          const fmKeys = fm ? Object.keys(fm).length : 0;
-          const metaLinks = (cache?.links?.length || 0) + (cache?.embeds?.length || 0);
-          const bodyLinks = (content.match(/\[\[[^\]]+\]\]/g) || []).length;
-          const resolved = app.metadataCache.resolvedLinks?.[p] || {};
-          const unresolved = app.metadataCache.unresolvedLinks?.[p] || {};
-          const unresolvedCount = Object.keys(unresolved).filter((k) => (unresolved[k] || 0) > 0).length;
-          const resolvedCount = Object.keys(resolved).filter((k) => (resolved[k] || 0) > 0).length;
-          void fmKeys; void metaLinks; void bodyLinks; void resolvedCount;
-          if (stale()) return;
-          const src = scanDone ?? this.healthSource();
-          const issues = src ? src.issues.filter((it) => it.path === p) : [];
-          const tier = src ? src.nodeSeverity.get(p) : undefined;
-          const isBroken = issues.some((it) => it.code.startsWith("broken-link") || it.tier === "blocked") || tier === "blocked" || unresolvedCount > 0;
-          const isOrphan = issues.some((it) => it.code === "orphan-node") || orphans.has(p);
-          let kind: "green" | "yellow" | "red";
-          if (isBroken) kind = "red";
-          else if (isOrphan || issues.length > 0 || tier === "confirm") kind = "yellow";
-          else kind = "green";
+          if (!(f instanceof TFile)) return;
+          if(isPathProtected(f.path,this.manager.getSettings?.()?.protectedPaths||[]))return;
+          const content = await observeNote(app,f).catch(() => null);
+          if (stale() || app.vault.getAbstractFileByPath(p) !== f) return;
+          const src = this.healthSource();
+          const issues = src?.issues.filter(it => it.path === p) ?? [];
+          const tier = src?.nodeSeverity.get(p);
+          const local = this.manager.phase1?.findings.get(p) ?? [];
+          const unresolved = Object.values(app.metadataCache.unresolvedLinks?.[p] || {}).some(n => n > 0);
+          const blocked = tier === "blocked" || issues.some(it => it.tier === "blocked" || it.code.startsWith("broken-link"));
+          const flag = kernel().patrol_status(+(content !== null), +unresolved, +(blocked || (content !== null && detectSecretRisk(content))),
+            +orphans.has(p), +(!!issues.length || !!local.length || !!tier || !content?.trim()));
+          const status = (["issue","broken","orphan","healthy"] as const)[flag];
+          const kind = status === "healthy" ? "green" : status === "broken" ? "red" : "yellow";
           const finishedAt = performance.now();
-          const status = kind === "green" ? "healthy" : isBroken ? "broken" : isOrphan ? "orphan" : "issue";
           out[p] = status;
           this.patrolCompletedOrder.push({
             nodeId: p,
@@ -4813,52 +4937,15 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           this.wakeLoop();
         })
       );
-      const fresh = await scanPromise;
       if (stale()) return out;
       const now = Date.now();
       let healthy = 0, orphan = 0, broken = 0, other = 0;
       for (const p of targets) {
-        if (fresh) {
-          // Reconcile with the authoritative scan so markers follow the latest health (recovery clears them).
-          const issues = fresh.issues.filter((it) => it.path === p);
-          const isBroken = issues.some((it) => it.code.startsWith("broken-link") || it.tier === "blocked");
-          const isOrphan = issues.some((it) => it.code === "orphan-node") || orphans.has(p);
-          let kind: "green" | "yellow" | "red";
-          if (isBroken) kind = "red";
-          else if (isOrphan) kind = "yellow";
-          else if (issues.length > 0) kind = "yellow";
-          else kind = "green";
-          const status = kind === "green" ? "healthy" : isBroken ? "broken" : isOrphan ? "orphan" : "issue";
-          out[p] = status;
-          const prev = this.patrolNodeResult.get(p);
-          if (!prev || prev.kind !== kind) this.patrolNodeResult.set(p, { at: prev?.at ?? now, kind });
-          const c = this.patrolCompletedOrder.find((x) => x.nodeId === p);
-          if (c) c.status = status;
-          const pf = app.vault.getAbstractFileByPath(p);
-          recordPatrolResult(
-            this.patrolNodeStates,
-            p,
-            now,
-            pf instanceof TFile ? pf.stat?.mtime || 0 : 0,
-            kind === "green" ? "ok" : kind === "red" ? "error" : "warn"
-          );
-        }
-        const k = this.patrolNodeResult.get(p)?.kind;
-        if (k === "red") broken++;
-        else if (k === "yellow") { if (out[p] === "orphan") orphan++; else other++; }
-        else if (k === "green") healthy++;
+        if (out[p] === "healthy") healthy++;
+        else if (out[p] === "orphan") orphan++;
+        else if (out[p] === "broken") broken++;
+        else other++;
       }
-      if (fresh) {
-        this.ambientHealth = this.ambientHealth || fresh;
-        this.ambientHealthScannedAt = now;
-        if (this.repairReport) {
-          for (const p of targets) this.mergeReportNode(this.repairReport, fresh, p);
-        }
-        if (this.ambientHealth !== fresh) {
-          for (const p of targets) this.mergeReportNode(this.ambientHealth, fresh, p);
-        }
-      }
-      this.patrolInspectDoneAt = now;
       const st25 = this.v25NodeStatuses(true);
       const l2 = targets.find((p) => st25.get(p)?.tier === "l2" && !this.v25L2Seen.has(p) && !this.manager.v25Snooze.isSnoozed(p, now));
       if (l2) {
@@ -4881,21 +4968,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return out;
   }
 
-  private mergeNodeHealth(_fresh: RepairScanReport, _p: string): void {
-    // placeholder kept for clarity; merging happens in mergeReportNode
-  }
-
-  private mergeReportNode(target: RepairScanReport, fresh: RepairScanReport, path: string): void {
-    target.issues = target.issues.filter((i) => i.path !== path).concat(fresh.issues.filter((i) => i.path === path));
-    const tier = fresh.nodeSeverity.get(path);
-    if (tier) target.nodeSeverity.set(path, tier);
-    else target.nodeSeverity.delete(path);
-    const counts = { auto: 0, confirm: 0, blocked: 0, total: target.issues.length };
-    for (const i of target.issues) counts[i.tier]++;
-    target.counts = counts;
-    target.scannedAt = Date.now();
-  }
-
   private stepIdlePatrol(
     ctx: CanvasRenderingContext2D,
     coords: Map<string, { x: number; y: number }>,
@@ -4906,8 +4978,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const settings = this.manager.getSettings();
     const enabled = settings.enableIdlePatrol !== false;
     const realBusy =
-      this.manager.getRealSessions().size > 0 ||
-      this.codexJellyfish.getActiveNodeIds().length > 0 ||
+      Boolean(this.summonHighlight && Date.now() < this.summonHighlight.untilMs) ||
+      (this.codexJellyfish.hasWork?.(Date.now()) ?? this.codexJellyfish.getActiveNodeIds().length>0) ||
       this.manager.isTestLoopRunning() ||
       this.manager.isReplaying();
     const clearPatrol = (yieldFade = false) => {
@@ -4932,7 +5004,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         this.patrolActive = false;
         this.patrolBots = new Map();
         this.patrolTargets = new Map();
-        this.patrolSlot = -1;
         this.dock.setPatrolBots(this.patrolBots);
       }
       this.codexJellyfish.setIdlePatrolHold(false);
@@ -4943,11 +5014,9 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       this.patrolInspectAnchor = "";
       this.patrolPhase = "glide";
       this.patrolInspectGen++;
-      this.patrolInspectKey = "";
       this.patrolInspectNodes = [];
       this.patrolHealthLabel = "";
       this.patrolLabelSpec = null;
-      this.patrolBeamFadeAt = 0;
       this.patrolInspectBusy = false;
     };
     if (!enabled || realBusy || coords.size === 0) {
@@ -5038,7 +5107,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     perfNow: number
   ): void {
     const y = !this.patrolActive ? this.patrolYield : null;
-    const yieldK = y ? (Date.now() - y.at < VESSEL_RETRACT_MS + (y.nodes.length) * VESSEL_STAGGER_MS ? 1 : 0) : 1;
+    const yieldK = y ? ((this.frozenAt || Date.now()) - y.at < VESSEL_RETRACT_MS + (y.nodes.length) * VESSEL_STAGGER_MS ? 1 : 0) : 1;
     if (y && yieldK <= 0) { this.patrolYield = null; return; }
     if (!y && (!this.patrolActive || this.patrolInspectNodes.length === 0)) return;
     const saved = y
@@ -5086,7 +5155,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
   ): void {
     const brain = this.codexJellyfish.getBrainScreenPoint();
     if (!brain) return;
-    const now = Date.now();
+    const now = this.frozenAt || Date.now();
     const reach = yieldMs >= 0 ? 1 : reachOverride >= 0 ? reachOverride : this.patrolVesselReach(now);
     const isDark = this.detectDarkTheme();
     const R = this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS;
@@ -5095,7 +5164,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     ctx.shadowBlur = 0;
     ctx.setLineDash([]);
     if (reach > 0.001) {
-      const easeAll = reach;
       const nV = this.patrolInspectNodes.length;
       this.patrolInspectNodes.forEach((id, i) => {
         const pt = coords.get(id);
@@ -5158,93 +5226,27 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         void tip;
       });
     }
-    if (this.patrolPhase === "check" || this.patrolPhase === "retract" || yieldMs >= 0) {
-      this.drawPatrolCompletionLinks(ctx, coords, reach, isDark, perfNow, alphaK, yieldMs >= 0 ? yieldMs : this.patrolPhase === "retract" ? now - this.patrolPhaseAt : -1);
-    }
-    const patrolLabel = this.formatPatrolHealthLabel();
-    if (patrolLabel && reach > 0.2) {
-      ctx.font = "600 11px var(--font-interface, sans-serif)";
-      const tw = ctx.measureText(patrolLabel).width;
-      const pw = tw + 16;
-      const ph = 20;
-      const tx = brain.x - pw / 2;
-      const ty = brain.y + R + 14;
-      ctx.globalAlpha = (0.95 * Math.min(1, reach)) * alphaK;
-      ctx.fillStyle = "rgba(11, 18, 30, 0.88)";
-      ctx.beginPath();
-      ctx.roundRect(tx, ty, pw, ph, 10);
-      ctx.fill();
-      ctx.fillStyle = "#dff7f4";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(patrolLabel, brain.x, ty + ph / 2 + 0.5);
-    }
     ctx.restore();
   }
 
-  /**
-   * Real Obsidian wikilink edges among the inspected batch, lit in real completion order.
-   * Only edges that really exist in metadataCache.resolvedLinks between two batch nodes are drawn,
-   * and only once both endpoints have really finished (activated by the later real finish).
-   * No synthetic completion-order chain is ever drawn; with no real edges nothing is drawn here.
-   * Each link extends 0->1 along the native straight line over ~220ms from its visual reveal time
-   * (real finish, staggered only for display).
-   */
-  private drawPatrolCompletionLinks(
-    ctx: CanvasRenderingContext2D,
-    coords: Map<string, { x: number; y: number }>,
-    reach: number,
-    isDark: boolean,
-    perfNow: number,
-    linkAlphaK = 1,
-    retractMs = -1
-  ): void {
+  /** Only verified finished pairs tint the corresponding part of the collection perimeter.
+   * An interior wikilink cannot introduce a diagonal or a second network. */
+  private patrolCompletedEdges(ids: readonly string[]): Set<string> | undefined {
     const order = this.patrolCompletedOrder;
-    if (order.length < 2) return;
+    if (ids.length < 2 || order.length < 2 || this.manager.isTestLoopRunning()) return;
     const resolved = this.manager.getApp().metadataCache.resolvedLinks || {};
-    const ids = new Set(this.patrolInspectNodes);
     const edges: Array<[string, string]> = [];
-    // Real Obsidian links only, and only between the inspected batch nodes (both directions).
-    for (const a of ids) {
-      const outs = resolved[a];
-      if (!outs) continue;
-      for (const b of Object.keys(outs)) if (b !== a && ids.has(b) && outs[b] > 0) edges.push([a, b]);
+    for (const a of ids) for (const b of ids) {
+      if (a !== b && resolved[a]?.[b] > 0) edges.push([a, b]);
     }
-    if (edges.length === 0) return;
-    const links = buildPatrolActivationLinks(order, edges);
+    if (!edges.length) return;
     const reveal = patrolVisualRevealTimes(order);
-    const nowPerf = performance.now();
-    void reach;
-    ctx.save();
-    ctx.setLineDash([]);
-    ctx.lineCap = "round";
-    for (const l of links) {
-      const a = coords.get(l.from), b = coords.get(l.to);
-      if (!a || !b) continue;
-      const t0 = reveal[l.activateIndex] ?? l.activateAt;
-      const u = Math.max(0, (nowPerf - t0) / VESSEL_EXTEND_MS);
-      if (u <= 0) continue;
-      let e = vesselExtendEase(u);
-      let la = 1;
-      if (retractMs >= 0) {
-        const ru = retractMs / VESSEL_RETRACT_MS;
-        e *= vesselRetractRemain(ru);
-        la = vesselRetractAlpha(ru);
-      }
-      if (e <= 0.005) continue;
-      const R = this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS;
-      drawVessel(ctx, {
-        pts: vesselCurve(a, b, "capillary", perfNow, l.activateIndex, Math.max(0.02, e), 14),
-        style: "capillary",
-        dark: isDark,
-        width: vesselWidth(R),
-        alpha: la * linkAlphaK,
-        now: perfNow,
-        seed: l.activateIndex,
-        reach: Math.max(0.02, e),
-      });
+    const now = performance.now();
+    const ready = new Set<string>();
+    for (const pair of buildPatrolActivationLinks(order, edges)) {
+      if (now >= (reveal[pair.activateIndex] ?? pair.activateAt)) ready.add(pair.from+"\0"+pair.to);
     }
-    ctx.restore();
+    return ready;
   }
 
   private renderRepairOverlayRings(
@@ -5530,6 +5532,12 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
 
       const foot = card.createDiv({ cls: "t1p-rp-foot" });
+      if(it.code==="duplicate-basename"||it.code==="duplicate-record-id"){
+        const peer=r.issues.find(v=>v.code===it.code&&v.path!==it.path&&
+          (it.code==="duplicate-basename" ? basenameOf(v.path).toLowerCase()===basenameOf(it.path).toLowerCase()
+            : v.id.slice(0,-v.path.length)===it.id.slice(0,-it.path.length)));
+        if(peer)this.compareButton(foot,it.path,peer.path);
+      }
       if (it.candidates && it.candidates.length > 0) {
         for (const cand of it.candidates) {
           const cb = foot.createDiv({
@@ -5580,10 +5588,17 @@ export class NativeGraphOverlayManager {
   public getOfflineBotIds(): Set<string> {
     return this.store.getOfflineBotIds();
   }
-  public v25StageBeams = new Map<string, number>();
   public phase3!: Phase3Runtime;
   public phase4i!: Phase4InsightsRuntime;
   private app: App;
+  public changes?: ChangedNotes;
+  public monitor(id?:string){this.cb.onMonitor?.(id)}
+  public offerGrok(bot:AgentProfile,paths:string[]){return this.cb.onGrokDrop?.(bot,paths)??false}
+  public changedNote(file:TFile|null,old?:string){
+    if(!this.changes && this.cb.getSettings().enableIdlePatrol===false)return;
+    this.changes ??= new ChangedNotes(this.app,()=>this.cb.getSettings());
+    this.changes.queue(file,old);
+  }
   private cb: OverlayManagerCallbacks;
   private store: SessionStore;
   private telemetry: NodeTelemetryStore;
@@ -5593,12 +5608,9 @@ export class NativeGraphOverlayManager {
   private hoveredBotId: string | null = null;
   private relayTracker = new TriPartyRelayTracker(120_000);
   private physicalFeedback = new NodePhysicalFeedbackLayer();
-  private unifiedReplayTimers: number[] = [];
-  private unifiedReplaying = false;
   private frozen = false;
   private presentationMode = false;
   private mutedBotIds = new Set<string>();
-  private replayPaused = false;
   private streamListener: ((payload: Record<string, unknown>) => void) | null = null;
   private keydownHandler: (e: KeyboardEvent) => void;
   private sweepTimer: number | null = null;
@@ -5639,12 +5651,12 @@ export class NativeGraphOverlayManager {
       getSettings: () => this.cb.getSettings(),
       saveSettings: () => this.cb.saveSettings(),
       isTestLoopRunning: () => this.cb.isTestLoopRunning(),
-      onAutoStopTest: () => this.cb.onStopTest(true),
       isFrozen: () => this.frozen,
       onSessionEvent: () => {
         for (const ov of this.overlays.values()) ov.wakeLoop();
       },
       onHandoff: (fromId, toId, color, rgb, isTest) => {
+        if (isTest !== this.isTestLoopRunning()) return;
         for (const ov of this.overlays.values()) {
           ov.addHandoffArc(fromId, toId, color, rgb, isTest);
         }
@@ -5689,6 +5701,8 @@ export class NativeGraphOverlayManager {
         return;
       }
       if (e.key === "Escape") {
+        if(e.defaultPrevented || target?.closest?.(".modal-container"))return;
+        for(const ov of this.overlays.values())if(ov.clearSelection()){e.preventDefault();return;}
         for (const ov of this.overlays.values()) {
           if (ov.dismissOpenPopover()) {
             e.preventDefault();
@@ -5731,7 +5745,7 @@ export class NativeGraphOverlayManager {
         if (first) void first.runV25L1Auto();
       }
       const res = this.store.sweepExpiredSessions();
-      if (res.expired || res.stalledChanged) {
+      if (res.expired || res.stalledChanged || (this.store.isReplaying() && !this.store.isReplayPaused())) {
         this.broadcastDomSync();
         this.cb.onActivityChange();
       } else if (res.hasActive) {
@@ -5771,6 +5785,19 @@ export class NativeGraphOverlayManager {
 
   public getActiveSessions(): Map<string, BotSession> {
     return this.store.getActiveSessions();
+  }
+
+  public getLiveAgentCount(): number {
+    return this.getLiveAgentIds().length;
+  }
+
+  private getLiveAgentIds(): string[] {
+    const ids: string[] = [];
+    const now = Date.now();
+    for (const [id, row] of this.store.getRealSessions()) {
+      if (id !== "local-edit" && !row.isTest && row.expiresAt > now) ids.push(id);
+    }
+    return ids;
   }
 
   public getRealSessions(): Map<string, BotSession> {
@@ -5900,15 +5927,17 @@ export class NativeGraphOverlayManager {
   }
 
   public isFrozen(): boolean {
-    return this.frozen;
+    return this.frozen || this.store.isReplayPaused();
   }
 
   public toggleFreeze(): void {
+    if (this.store.isReplaying()) return this.toggleReplayPause();
     this.frozen = !this.frozen;
     this.broadcastDomSync();
   }
 
   public unfreeze(): void {
+    this.store.pauseReplay(false);
     if (!this.frozen) return;
     this.frozen = false;
     this.broadcastDomSync();
@@ -5916,6 +5945,7 @@ export class NativeGraphOverlayManager {
 
   public triggerTestPulse(): void {
     this.store.stopReplay();
+    this.unfreeze();
     this.cb.onTriggerTest();
   }
 
@@ -5952,7 +5982,27 @@ export class NativeGraphOverlayManager {
     for (const ov of this.overlays.values()) ov.wakeLoop();
   }
 
+  private observedHealth?: {key: string; at: number; work: Promise<RepairScanReport | null>};
+  /** All leaves of this vault share the read-only report. Explicit repairs bypass it. */
+  public observeHealth(lang: LangCode): Promise<RepairScanReport | null> {
+    const app = this.app, st = this.cb.getSettings();
+    const state = scanState(app), rev = state.revision;
+    const paths = st.protectedPaths || [];
+    const key = JSON.stringify([rev,lang,paths]);
+    const old = this.observedHealth;
+    if (old?.key === key && Date.now() - old.at < 45000) return old.work;
+    const work = scanVaultForRepair(app,paths,lang,f=>observeNote(app,f))
+      .then(v=>state === scanState(app) && rev === state.revision ? v : null)
+      .catch(() => {
+        if (this.observedHealth?.work === work) this.observedHealth = undefined;
+        return null;
+      });
+    this.observedHealth = {key,at:Date.now(),work};
+    return work;
+  }
+
   public markAmbientHealthDirty(): void {
+    this.observedHealth = undefined;
     for (const ov of this.overlays.values()) ov.markHealthDirty();
   }
 
@@ -5992,21 +6042,21 @@ export class NativeGraphOverlayManager {
     return this.store.appendMissingLink(fromPath, toPath);
   }
 
+  private orphanCache?: { revision:number; links:App["metadataCache"]["resolvedLinks"]; ids:Set<string> };
+  public linksResolved(): void {
+    this.orphanCache = undefined;
+    this.markAmbientHealthDirty();
+  }
   public getOrphanNodeIds(): Set<string> {
-    const linked = new Set<string>();
-    const resolved = this.app.metadataCache.resolvedLinks || {};
-    for (const [src, targets] of Object.entries(resolved)) {
-      const keys = Object.keys(targets || {}).filter((k) => targets[k] > 0);
-      if (keys.length > 0) {
-        linked.add(src);
-        for (const k of keys) linked.add(k);
-      }
-    }
-    const orphans = new Set<string>();
-    for (const f of this.app.vault.getMarkdownFiles()) {
-      if (!linked.has(f.path)) orphans.add(f.path);
-    }
-    return orphans;
+    const links=this.app.metadataCache.resolvedLinks;
+    const revision=scanState(this.app).revision, last=this.orphanCache;
+    if(last && last.links===links && last.revision===revision) return last.ids;
+    const files=this.app.vault.getMarkdownFiles();
+    const {incoming,outgoing}=linkDegrees(links,files);
+    const ids=new Set<string>();
+    for(const f of files) if (!incoming.has(f.path) && !outgoing.has(f.path)) ids.add(f.path);
+    this.orphanCache={revision,links,ids};
+    return ids;
   }
 
   public getOneHopNeighbors(nodePath: string): string[] {
@@ -6027,6 +6077,47 @@ export class NativeGraphOverlayManager {
 
   public getApp(): App {
     return this.app;
+  }
+
+  public codexFile(node: string): TFile | null {
+    const file = this.app.vault.getAbstractFileByPath(node) || this.app.vault.getAbstractFileByPath(node + ".md");
+    return file instanceof TFile && file.extension.toLowerCase() === "md" ? file : null;
+  }
+
+  public openPair(mode:"compare"|"route",files:TFile[]) { this.cb.onPair?.(mode,files); }
+
+  public highlightSources(paths:string[],persist?:boolean){
+    for(const ov of this.overlays.values())ov.accentSources(paths,persist);
+  }
+
+  public resultCreated(file:TFile,sources:TFile[]){
+    let warned=false;
+    const outside=()=>{
+      if(!warned)new Notice(codexText(this.cb.getSettings().language||"auto","savedOutside"));
+      warned=true;
+    };
+    for(const ov of this.overlays.values())ov.onResultCreated(file,sources,outside);
+  }
+
+  public requestCodex(paths: string[], fromGraph: boolean, captured?: TFile | TFile[] | null): void {
+    const files = captured === undefined ? paths.map(p => this.codexFile(p)) : Array.isArray(captured)?captured:[captured];
+    if (files.some(f => !f || this.codexFile(f.path) !== f)) {
+      new Notice(codexText(this.cb.getSettings().language || "auto", "sourceChanged"));
+      return;
+    }
+    const selected = files.filter((f): f is TFile => !!f);
+    this.cb.onCodexDrop?.(selected.map(f => f.path), fromGraph, selected);
+  }
+
+  public showCodexTasks(node?: string, origin?: TFile | null): void {
+    if (!node) { this.cb.onCodexTasks?.(); return; }
+    const file = origin === undefined ? this.codexFile(node) : origin;
+    if (!file || this.codexFile(file.path) !== file) { new Notice(codexText(this.cb.getSettings().language, "sourceChanged")); return; }
+    this.cb.onCodexTasks?.(file.path, file);
+  }
+
+  public extendFileMenu(menu: Menu, path: string): void {
+    for (const overlay of this.overlays.values()) overlay.extendFileMenu(menu, path);
   }
 
   public getVaultFileByPath(resolvedPath: string): TFile | null {
@@ -6124,52 +6215,20 @@ export class NativeGraphOverlayManager {
   }
 
   public isReplayPaused(): boolean {
-    return this.replayPaused;
+    return this.store.isReplayPaused();
   }
 
   public toggleReplayPause(): void {
-    this.replayPaused = !this.replayPaused;
-    this.frozen = this.replayPaused;
-    this.broadcastDomSync();
+    this.store.pauseReplay(!this.store.isReplayPaused());
   }
 
   public seekReplay(fraction: number): void {
-    const clamped = Math.max(0, Math.min(1, fraction));
-    const trail = this.store.getActivityTrail();
-    if (trail.length === 0) return;
-    const idx = Math.min(trail.length - 1, Math.floor(clamped * trail.length));
-    const rec = trail[idx];
-    if (rec && rec.notePath) {
-      this.store.handleEvent(
-        {
-          bot_id: rec.botId,
-          bot_name: rec.botName,
-          state: rec.state,
-          direction: rec.direction,
-          target_path: rec.notePath,
-          process_label: rec.noteLabel,
-          ttl_ms: 4000,
-        },
-        true
-      );
-      this.broadcastDomSync();
-    }
-  }
-
-  private clearUnifiedReplayTimers(): void {
-    for (const id of this.unifiedReplayTimers) window.clearTimeout(id);
-    this.unifiedReplayTimers = [];
-    this.unifiedReplaying = false;
+    this.store.seekReplay(fraction);
   }
 
   public stopReplay(): void {
-    this.replayPaused = false;
     this.frozen = false;
-    this.clearUnifiedReplayTimers();
     this.store.stopReplay();
-    for (const ov of this.overlays.values()) {
-      ov.clearCodexTestSignals();
-    }
     this.broadcastDomSync();
   }
 
@@ -6180,37 +6239,17 @@ export class NativeGraphOverlayManager {
       await navigator.clipboard.writeText(md);
       new Notice(ext.reportCopied);
     } catch {
-      new Notice(ext.reportCopied);
+      new Notice(codexText(this.cb.getSettings().language,"copyFail"));
     }
   }
 
   public async saveDailyWarReport(): Promise<void> {
-    const settings = this.cb.getSettings();
-    const md = redactExportText(this.telemetry.generateDailyWarReport());
-    const ext = getExtStrings(settings.language);
-    const rt = getRuntimeStrings(settings.language);
-    const protectedPaths = settings.protectedPaths || [];
-    const rawFolder = (settings.reportFolder ?? "Agent-Pulse-Reports").trim();
-    const folder = normalizePathSlash(rawFolder);
-    const d = new Date();
-    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const stem = `BigBBoy-War-Report-${dateStr}`;
-    const filePath = folder ? `${folder}/${stem}.md` : `${stem}.md`;
-    if (isPathProtected(filePath, protectedPaths)) {
-      new Notice(rt.reportFailedNotice("protected path"), 4500);
-      return;
-    }
-    if (folder && !(await this.app.vault.adapter.exists(folder))) {
-      await this.app.vault.createFolder(folder);
-    }
-    const existing = this.app.vault.getAbstractFileByPath(filePath);
-    if (existing instanceof TFile) {
-      await this.app.vault.modify(existing, md);
-    } else {
-      await this.app.vault.create(filePath, md);
-    }
-    // v2.4: automatic "索引.md" index generation removed (reports never create/append an index).
-    new Notice(`${ext.reportSaved}: ${filePath}`);
+    const s = this.cb.getSettings(), d = new Date();
+    const pad = (i:number)=>String(i).padStart(2,"0");
+    const stem = `BigBBoy-War-Report-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    const created = await createFreshReport(this.app, this.telemetry.generateDailyWarReport(), stem,
+      s.reportFolder, s.language, s.protectedPaths);
+    if (created) new Notice(`${getExtStrings(s.language).reportSaved}: ${created.path}`);
   }
 
   public async syncAgents(incoming: AgentProfile[], replace: boolean): Promise<void> {
@@ -6220,54 +6259,33 @@ export class NativeGraphOverlayManager {
   public handleEvent(event: ConstellationEvent, fromReplay = false): void {
     const evBotId = String(event.bot_id || "");
     if (evBotId && this.mutedBotIds.has(evBotId)) return;
-    this.store.handleEvent(event, fromReplay);
+    const norm=normalizeEvent(event);
+    if (!this.store.handleEvent(event, fromReplay, false, norm)) return;
     if (!fromReplay && !event.is_test && this.streamListener) {
       this.streamListener({ type: "bot_event", bot_id: evBotId, state: event.state, target_path: event.target_path || event.output_path || event.input_path, ts: Date.now() });
     }
     if (fromReplay || event.is_test || isOfflineEvent(event)) return;
+    if(norm.state==="unknown")return;
     this.recordPhase2(event);
-    const rawPaths: string[] = [];
-    for (const p of [
-      event.target_path,
-      event.output_path,
-      event.input_path,
-      event.source_note,
-      event.output_note,
-    ]) {
-      if (p && p.trim()) rawPaths.push(p.trim());
-    }
-    if (Array.isArray(event.target_paths)) rawPaths.push(...event.target_paths);
-    if (Array.isArray(event.context_paths)) rawPaths.push(...event.context_paths);
-    if (Array.isArray(event.target_notes)) rawPaths.push(...event.target_notes);
-
-    if (rawPaths.length === 0) return;
-    const botId = String(event.bot_id || "unknown");
-    const agent = this.getAgents().find((a) => a.id === botId);
-    const botName = event.bot_name || agent?.name || botId;
-    const color = event.color || agent?.color || "#0284c7";
-    const st = String(event.state || event.activity || "").toLowerCase();
-    const dir = String(event.direction || "").toLowerCase();
-    const action: "read" | "write" | "think" | "error" =
-      st === "error"
-        ? "error"
-        : st === "writing" || dir === "write"
-          ? "write"
-          : st === "thinking" || st === "coding"
-            ? "think"
-            : "read";
-    const uniquePaths = Array.from(new Set(rawPaths.map((p) => this.store.resolveVaultPath(p))));
+    const reads=new Set(norm.readTargets.map(p=>this.store.resolveVaultPath(p)));
+    const writes=new Set(norm.writeTargets.map(p=>this.store.resolveVaultPath(p)));
+    const uniquePaths=Array.from(new Set([...reads,...writes])).filter(Boolean);
+    if(!uniquePaths.length)return;
+    const botId=norm.botId;
+    const agent=this.getAgents().find(a=>a.id===botId);
+    const botName=event.bot_name||agent?.name||botId;
+    const color=event.color||agent?.color||"#0284c7";
     const nowMs = Date.now();
-    if (action === "write" && botId !== "local-edit" && !event.is_local_edit) {
-      const outs = [event.output_path, event.target_path].filter((x): x is string => !!x && !!x.trim());
-      const writePaths = outs.length ? Array.from(new Set(outs.map((p) => this.store.resolveVaultPath(p.trim())))) : uniquePaths.slice(0, 1);
-      for (const wp of writePaths) {
-        if (wp) this.phase1.noteWrite(wp, { actorId: "avatar:" + botId, actorName: botName, kind: "avatar", ts: nowMs });
-      }
-    }
     for (const resolved of uniquePaths) {
+      const action=norm.isError?"error":writes.has(resolved)?"write":
+        norm.state==="thinking"||norm.state==="coding"?"think":"read";
+      if(action==="write"&&botId!=="local-edit"&&!event.is_local_edit){
+        this.phase1.noteWrite(resolved,{actorId:"avatar:"+botId,actorName:botName,kind:"avatar",ts:nowMs});
+      }
       this.telemetry.recordBotEvent(resolved, botId, botName, color, action, uniquePaths.length);
       this.physicalFeedback.trigger(resolved, action, nowMs);
-      const rel = this.relayTracker.recordBotTouch(resolved, botId, botName, action, nowMs);
+      if (event.is_local_edit || botId === "local-edit") continue;
+      const rel = this.relayTracker.recordBotTouch(resolved, botId, botName, action, nowMs, event.task_id);
       if (rel) {
         const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
         for (const ov of this.overlays.values()) {
@@ -6311,17 +6329,8 @@ export class NativeGraphOverlayManager {
       statusText: event.status_text,
     });
     const label = String(event.process_label || event.action_text || event.status_text || event.stage || "").trim();
-    const explicit = classifyWorkflowPhase({
-      stage: [event.stage, event.phase].filter(Boolean).join(" "),
-      processLabel: event.process_label,
-      action: event.action || event.action_text,
-      statusText: event.status_text,
-      state: String(event.state || "") === "rejected" ? "rejected" : "",
-    });
-    for (const [k, t] of this.v25StageBeams) if (now - t > this.phase2.windowMs) this.v25StageBeams.delete(k);
     for (const p of Array.from(new Set(paths.map((x) => this.store.resolveVaultPath(x))))) {
       if (p) this.phase2.recordBeam(botId, p, phase, label, now);
-      if (p && explicit !== "other") this.v25StageBeams.set(botId + "\u0000" + p, now);
     }
     for (const ov of this.overlays.values()) ov.wakeLoop();
   }
@@ -6385,14 +6394,21 @@ export class NativeGraphOverlayManager {
   }
 
   public handleCodexSignal(signal: CodexJellyfishSignal, fromAgentWatcher = false): void {
-    if (!fromAgentWatcher) this.phase1?.noteCodexSignal(signal);
+    // Other assistants already have their own activity and conflict records.
+    if (fromAgentWatcher) return;
+    if (signal.activityOnly || signal.replayOnly) {
+      for (const ov of this.overlays.values()) ov.ingestCodexSignal(signal);
+      return;
+    }
+    this.phase1?.noteCodexSignal(signal);
     const nowMs = Date.now();
     for (const t of signal.targets || []) {
       const resolved = this.store.resolveVaultPath(t.query);
       if (!resolved) continue;
       const fbKind = signal.state === "error" || signal.protectedHit || t.mode === "error" ? "error" : t.mode;
       this.physicalFeedback.trigger(resolved, fbKind, nowMs);
-      const rel = this.relayTracker.recordCodexTouch(resolved, t.mode, nowMs);
+      if (signal.isTest || t.dashed) continue;
+      const rel = this.relayTracker.recordCodexTouch(resolved, t.mode, nowMs, signal.taskId);
       if (rel) {
         const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
         for (const ov of this.overlays.values()) {
@@ -6411,12 +6427,8 @@ export class NativeGraphOverlayManager {
     }
   }
 
-  public pickVisibleDemoCluster(seedIdx: number, count = 4): string[] {
-    for (const ov of this.overlays.values()) {
-      const cluster = ov.pickVisibleCluster(seedIdx, count);
-      if (cluster.length > 0) return cluster;
-    }
-    return [];
+  public demoHarvest(count:number): void {
+    for (const ov of this.overlays.values()) ov.demoHarvest(count);
   }
 
   public pickRandomVisibleDemoNodes(count = 4): string[] {
@@ -6449,17 +6461,18 @@ export class NativeGraphOverlayManager {
   }
 
   public replayRecentActivity(taskId?: string): void {
-    if (this.unifiedReplaying || this.store.isReplaying()) {
+    if (this.store.isReplaying()) {
       this.stopReplay();
       return;
     }
+    this.frozen = false;
     const botRecords = this.store.getReplayBufferSnapshot(taskId);
     let codexHistory: CodexJellyfishInspectSnapshot["history"] = [];
     for (const ov of this.overlays.values()) {
       codexHistory = ov.getCodexInspectSnapshot().history || [];
       break;
     }
-    const relays = this.relayTracker.getAllRelays();
+    const relays = this.cb?.isTestLoopRunning?.() ? [] : this.relayTracker.getAllRelays();
     const unified = mergeUnifiedTimeline({
       botRecords,
       codexHistory,
@@ -6475,65 +6488,41 @@ export class NativeGraphOverlayManager {
     // If there are Codex or Relay entries, run chronological Joint Bot + Codex Unified Replay
     const codexCount = unified.filter((u) => u.source === "codex" || u.source === "conflict").length;
     const botCount = unified.filter((u) => u.source === "bot").length;
-    if (codexCount === 0 && relays.length === 0) {
+    if (codexCount === 0 && !unified.some(u => u.source === "relay")) {
       this.store.replayRecentActivity(taskId);
       this.broadcastDomSync();
       return;
     }
 
-    this.unifiedReplaying = true;
     const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
     new Notice(F.unifiedReplayNotice(unified.length, botCount, codexCount), 3800);
 
     const totalMs = Math.min(10000, Math.max(2600, unified.length * 380));
-    const firstTs = unified[0].ts;
-    const spanTs = Math.max(1, unified[unified.length - 1].ts - firstTs);
-
-    unified.forEach((entry, idx) => {
-      const delayMs =
-        unified.length === 1
-          ? 0
-          : spanTs > 500
-            ? Math.round(((entry.ts - firstTs) / spanTs) * totalMs)
-            : Math.round((idx / (unified.length - 1)) * totalMs);
-      const tid = window.setTimeout(() => {
-        if (this.frozen || !this.unifiedReplaying) return;
-        if (entry.source === "bot" && entry.botRecord) {
-          this.store.handleEvent({ ...entry.botRecord.event, is_test: false, ttl_ms: 3600 }, true);
-          for (const nid of entry.nodeIds) {
-            this.physicalFeedback.trigger(nid, entry.botRecord.state || "read");
-          }
-        } else if ((entry.source === "codex" || entry.source === "conflict") && entry.codexEntry) {
-          const ce = entry.codexEntry;
+    this.store.playTimeline(unified, totalMs, (idx, silent, seekEnd) => {
+      const entry = unified[idx];
+      if (entry.botRecord) {
+        const r = entry.botRecord;
+        this.store.handleEvent({ ...r.event, is_test: r.isTest, ttl_ms: 3600 }, true, silent);
+        if (!silent) for (const nid of entry.nodeIds) this.physicalFeedback.trigger(nid, r.state || "read");
+      } else if (entry.codexEntry) {
+        const ce = entry.codexEntry;
+        // Seek only needs the most recent eye frame. This path never enters live
+        // telemetry, relay detection, the action journal or a model client.
+        if (!silent || !unified.slice(idx + 1, seekEnd).some(u => u.codexEntry)) {
           this.handleCodexSignal({
-            state: ce.state,
-            label: ce.label,
-            alertReason: ce.alertReason,
-            protectedHit: ce.protectedHit,
-            cwd: ce.cwd,
-            contextLoad: ce.contextLoad,
-            targets: ce.targets.map((t) => ({
-              query: t.nodeId || t.query,
-              mode: t.mode,
-              dashed: t.dashed,
-              label: t.label,
-              protectedHit: t.protectedHit,
-            })),
+            replayOnly: true, taskId: ce.taskId, isTest: ce.isTest,
+            state: ce.state, label: ce.label, alertReason: ce.alertReason,
+            protectedHit: ce.protectedHit, cwd: ce.cwd, contextLoad: ce.contextLoad,
+            targets: ce.targets.map(t => ({ ...t, query: t.nodeId || t.query })),
             ttlMs: 3600,
           });
-        } else if (entry.source === "relay" && entry.relayEvent) {
-          this.physicalFeedback.trigger(entry.relayEvent.nodeId, "write");
         }
-        for (const ov of this.overlays.values()) ov.wakeLoop();
-        if (idx === unified.length - 1) {
-          const endTid = window.setTimeout(() => {
-            this.clearUnifiedReplayTimers();
-            this.broadcastDomSync();
-          }, 900);
-          this.unifiedReplayTimers.push(endTid);
-        }
-      }, delayMs);
-      this.unifiedReplayTimers.push(tid);
+      } else if (!silent && entry.relayEvent) {
+        this.physicalFeedback.trigger(entry.relayEvent.nodeId, "write");
+      }
+      if (!silent) for (const ov of this.overlays.values()) ov.wakeLoop();
+    }, () => {
+      for (const ov of this.overlays.values()) ov.endTimelinePreview();
     });
     this.broadcastDomSync();
   }
@@ -6553,7 +6542,7 @@ export class NativeGraphOverlayManager {
 
     const keep = new Set(leaves);
     for (const [leaf, ov] of Array.from(this.overlays.entries())) {
-      if (!keep.has(leaf)) {
+      if (!keep.has(leaf) || !ov.mountedOn(leaf)) {
         ov.destroy();
         this.overlays.delete(leaf);
       }
@@ -6575,6 +6564,10 @@ export class NativeGraphOverlayManager {
       overlay.resetEyeballFollow();
     }
     this.fitAllGraphs(true);
+  }
+
+  public flashGraphLinks(): void {
+    for (const ov of this.overlays.values()) ov.flashGraphLinks();
   }
 
   public fitAllGraphs(rebalanceNodes = true): void {
@@ -6614,7 +6607,7 @@ export class NativeGraphOverlayManager {
       vaultNotesCount: this.app.vault.getMarkdownFiles().length,
       attachedGraphViews: this.overlays.size,
       nativeNodesCount,
-      activeAgents: Array.from(this.store.getActiveSessions().keys()),
+      activeAgents: this.getLiveAgentIds(),
       coordTier,
       jsonlPath: this.cb.getSettings().jsonlPath || "",
     };
@@ -6627,7 +6620,8 @@ export class NativeGraphOverlayManager {
 
   public destroy(): void {
     this.managerDestroyed = true;
-    this.clearUnifiedReplayTimers();
+    this.changes?.close();
+    this.store.stopReplay();
     this.physicalFeedback.clear();
     window.removeEventListener("keydown", this.keydownHandler);
     if (this.sweepTimer !== null) {

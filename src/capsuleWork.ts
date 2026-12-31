@@ -1,4 +1,5 @@
-import type { AgentActivityState, BotSession } from "./types";
+import { kernel, plan, putText, eraseText } from "./pulseKernel";
+import type { BotSession } from "./types";
 import { basenameOf } from "./types";
 import { getExtStrings } from "./i18n";
 
@@ -52,13 +53,9 @@ export function cleanWorkCandidate(candidate: string, nodeKeys: Set<string>): st
   if (nodeKeys.has(normKey(text))) return "";
   // Strip a leading node filename such as "<glyph> Node name: doing X" or "<glyph> Node name - doing X".
   const stripped = stripLeadingGlyphs(text);
-  for (const key of nodeKeys) {
-    // compare prefix ignoring glyphs: find separator
+  if (nodeKeys.size) {
     const m = stripped.match(/^(.{1,80}?)\s*(?:[:\uFF1A\u00B7|\uFF5C\-\u2014\u2192>])\s*(.+)$/u);
-    if (m && normKey(m[1]) === key && m[2].trim()) {
-      text = m[2].trim();
-      break;
-    }
+    if (m && nodeKeys.has(normKey(m[1])) && m[2].trim()) text = m[2].trim();
   }
   if (!text || nodeKeys.has(normKey(text))) return "";
   // Pure path-like token (contains slash and no spaces) is a filename, not work.
@@ -66,16 +63,21 @@ export function cleanWorkCandidate(candidate: string, nodeKeys: Set<string>): st
   return stripLeadingGlyphs(text) || text;
 }
 
+type WorkChoice = [CapsuleWorkKind, number];
+// Only cache the finite state/presence combinations, never note text.
+const choices = new Map<string, WorkChoice>();
+function workChoice(sess: BotSession, mask: number, demo = sess.isTest) {
+  const flags = +!!sess.isError | (+!!sess.isProtectedAlert << 1) | (+!!sess.isStalled << 2) | (+!!demo << 3);
+  const key = (sess.state || "") + "/" + (flags * 8 + mask);
+  const cached = choices.get(key);
+  if (cached) return cached;
+  const selected = plan<WorkChoice>("capsule", [sess.state || "", flags, mask]);
+  if (choices.size < 256) choices.set(key, selected);
+  return selected;
+}
+
 export function classifyWorkKind(sess: BotSession): CapsuleWorkKind {
-  if (sess.isError || sess.isProtectedAlert || sess.state === "error" || sess.isStalled) return "blocked";
-  const st: AgentActivityState = sess.state;
-  if (st === "waiting") return "waiting";
-  if (st === "writing") return "writing";
-  if (st === "reading" || st === "searching") return "reading";
-  if (st === "testing") return "testing";
-  if (st === "reviewing") return "reviewing";
-  if (st === "coding") return "writing";
-  return "active";
+  return workChoice(sess,0)[0];
 }
 
 export function fallbackWorkPhrase(kind: CapsuleWorkKind, lang: string): string {
@@ -98,41 +100,33 @@ export function fallbackWorkPhrase(kind: CapsuleWorkKind, lang: string): string 
   }
 }
 
-function hashOf(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h >>> 0;
+function hashOf(s: string) {
+  putText(s);
+  try { return kernel().capsule_hash(s.length) >>> 0; }
+  finally { eraseText(s.length); }
 }
 
 /** Demo/test mode: distinct concrete phrase per simulated bot (stable per bot id). */
-export function demoWorkPhrase(botId: string, sess: BotSession, lang: string): string {
+function demoText(id: string, which: number, lang: string) {
   const ext = getExtStrings(lang);
-  if (sess.isError || sess.state === "error" || sess.isStalled) return ext.demoWork6;
-  if (sess.state === "waiting") return ext.workWaiting;
+  if (which === 4) return ext.demoWork6;
+  if (which === 5) return ext.workWaiting;
   const pool = [ext.demoWork1, ext.demoWork2, ext.demoWork3, ext.demoWork4, ext.demoWork5];
-  return pool[hashOf(botId || sess.bot.id) % pool.length];
+  return pool[hashOf(id) % pool.length];
+}
+export function demoWorkPhrase(botId: string, sess: BotSession, lang: string): string {
+  return demoText(botId || sess.bot.id,workChoice(sess,0,true)[1],lang);
 }
 
-/**
- * Second line of a Bot capsule: WHAT the Bot is doing on the linked node.
- * Never returns the bare target node filename.
- */
+/** Second line of a capsule. Only cleaned presence flags cross into Rust. */
 export function resolveCapsuleWorkLine(sess: BotSession, lang: string): string {
   const keys = sessionNodeKeys(sess);
-  if (sess.isTest) {
-    const explicit = cleanWorkCandidate(sess.workSummary || "", keys);
-    if (explicit) return explicit;
-    return demoWorkPhrase(sess.bot.id, sess, lang);
-  }
-  const candidates = [sess.workSummary || "", sess.statusText || "", sess.processLabel || ""];
-  for (const c of candidates) {
-    const cleaned = cleanWorkCandidate(c, keys);
-    if (cleaned) return cleaned;
-  }
-  return fallbackWorkPhrase(classifyWorkKind(sess), lang);
+  const clean = [sess.workSummary,sess.statusText,sess.processLabel].map(v=>cleanWorkCandidate(v || "",keys));
+  const mask = +!!clean[0] | (+!!clean[1]<<1) | (+!!clean[2]<<2);
+  const [kind,source] = workChoice(sess,mask);
+  if (source < 3) return clean[source];
+  if (source === 6) return fallbackWorkPhrase(kind,lang);
+  return demoText(sess.bot.id,source,lang);
 }
 
 export function patrolPhrase(index: number, lang: string): string {

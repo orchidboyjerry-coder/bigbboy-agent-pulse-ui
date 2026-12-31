@@ -1,3 +1,4 @@
+import { kernel, floats } from "./pulseKernel";
 import type { MissingLinkCandidate } from "./types";
 import type { RepairIssue, RepairScanReport } from "./vaultRepairEngine";
 import { basenameOf } from "./types";
@@ -19,15 +20,16 @@ export interface HeatOverlay {
 /** Merge Bot telemetry with 35-day vault mtime activity so the heatmap is never empty while notes changed. */
 export function buildHeatOverlay(botHeat: Map<string, number>, files: VaultFileStamp[], now: number): HeatOverlay {
   const heat = new Map<string, number>();
-  let maxBot = 1;
-  for (const v of botHeat.values()) if (v > maxBot) maxBot = v;
+  const v = floats(files.length + botHeat.size);
+  let n = 0;
+  for (const f of files) v[n++] = f.mtime;
+  for (const weight of botHeat.values()) v[n++] = weight;
+  kernel().heat(files.length, botHeat.size, now, HEAT_WINDOW_MS);
   let editCount = 0;
-  for (const f of files) {
-    const age = now - f.mtime;
-    if (age < 0 || age > HEAT_WINDOW_MS) continue;
+  for (let i = 0; i < files.length; i++) {
+    if (!v[i]) continue;
     editCount++;
-    const recency = 1 - age / HEAT_WINDOW_MS;
-    heat.set(f.path, Math.max(0.5, recency * Math.max(2, maxBot)));
+    heat.set(files[i].path, v[i]);
   }
   for (const [p, v] of botHeat) {
     heat.set(p, (heat.get(p) || 0) + v);
@@ -100,12 +102,6 @@ export interface MatrixCell {
   day?: number;
 }
 
-function levelOf(v: number, max: number): number {
-  if (v <= 0) return 0;
-  const r = v / Math.max(1e-9, max);
-  return r > 0.72 ? 4 : r > 0.42 ? 3 : r > 0.18 ? 2 : 1;
-}
-
 function startOfLocalDay(ts: number): number {
   const d = new Date(ts);
   d.setHours(0, 0, 0, 0);
@@ -118,27 +114,21 @@ export function buildCalendarMatrix(files: VaultFileStamp[], now: number): Matri
   const dow = (new Date(today).getDay() + 6) % 7;
   const start = new Date(today);
   start.setDate(start.getDate() - (28 + dow));
-  const cells: MatrixCell[] = [];
-  const index = new Map<number, number>();
-  for (let i = 0; i < 35; i++) {
+  // Let the host resolve DST, then classify all timestamps in one pass.
+  const data = floats(Math.max(105, 36 + files.length)), days: number[] = [];
+  for (let i = 0; i <= 35; i++) {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
-    index.set(d.getTime(), i);
-    cells.push({ level: 0, count: 0, day: d.getTime() });
+    data[i] = d.getTime(); days.push(data[i]);
   }
-  const latest = new Map<number, number>();
-  for (const f of files) {
-    const i = index.get(startOfLocalDay(f.mtime));
-    if (i === undefined) continue;
-    cells[i].count++;
-    if (f.mtime >= (latest.get(i) ?? -1)) {
-      latest.set(i, f.mtime);
-      cells[i].path = f.path;
-    }
-  }
-  const max = Math.max(1, ...cells.map((c) => c.count));
-  for (const c of cells) c.level = levelOf(c.count, max);
-  return cells;
+  for (let i = 0; i < files.length; i++)data[36 + i] = files[i].mtime;
+  kernel().calendar(files.length);
+  return Array.from({ length: 35 }, (_, i) => {
+    const j = i * 3, k = data[j + 1];
+    const cell: MatrixCell = { day: days[i], level: data[j + 2], count: data[j] };
+    if (k >= 0) cell.path = files[k].path;
+    return cell;
+  });
 }
 
 export function buildOrphanItems(orphans: Set<string>): HealthListItem[] {

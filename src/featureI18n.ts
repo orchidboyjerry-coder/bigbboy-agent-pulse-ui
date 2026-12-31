@@ -1,4 +1,4 @@
-import type { LangCode } from "./i18n";
+import { languageTable, type LangCode } from "./i18n";
 
 export const SUPPORTED_LANGS: ReadonlyArray<{ code: LangCode; shortLabel: string; nativeName: string }> = [
   { code: "zh", shortLabel: "中文", nativeName: "简体中文" },
@@ -211,7 +211,7 @@ export interface FeatureStrings {
   timelineTagConflict: string;
 }
 
-const ZH: FeatureStrings = {
+const ZH = (): FeatureStrings => ({
   orbRepair: "修复",
   orbRepairTitle: "🩺 全库节点体检与分级修复模式",
   orbLangTitle: "🌐 切换界面语言（8 国语言即时生效）",
@@ -297,8 +297,8 @@ const ZH: FeatureStrings = {
   pulseScan: (n) => `🩺 体检扫描 · 发现 ${n} 项`,
   pulseHeal: (n) => `💚 治愈放行 · 修复 ${n} 项`,
   pulseRedShield: (n) => `🛡️ 红盾拦截 · ${n} 项禁改`,
-  pulseDispatch: (b) => `图谱派活 → ${b}`,
-  pulseHandoff: (b) => `Codex 交卷 → ${b}`,
+  pulseDispatch: (b) => `手动交付 · ${b}`,
+  pulseHandoff: (b) => `并行活动 · Codex + ${b}`,
   pulseConflict: (b) => `⚠ 预警 → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 体检完成：共 ${t} 项（绿 ${a} / 黄 ${c} / 红 ${b}）`,
   jellyHealLabel: (f, fl) => `🩺 已自动治愈 ${f} 项（${fl} 篇），正在复检…`,
@@ -322,7 +322,7 @@ const ZH: FeatureStrings = {
   copiedTargetPath: (l) => `已复制触须目标路径：${l}`,
   badgeDemo: "演示",
   badgeAxisAlert: "中轴预警",
-  contextLoad: (st, p) => `${st} · 上下文负载 ${p}%`,
+  contextLoad: (st, p) => `${st} · 活动强度估算 ${p}%`,
   tentacleRead: "静脉收取",
   tentacleWrite: "动脉发送",
   tentacleExternal: "外仓关联",
@@ -331,7 +331,7 @@ const ZH: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · 工作账单`,
   botLedgerActive: (st, d) => `状态：${st} · ${d}`,
   botLedgerIdle: "当前空闲 · 以下为最近真实工作记录",
-  botLedgerNoRecords: "暂无读写笔记记录（可将图谱节点直接拖到该头像派活）",
+  botLedgerNoRecords: "暂无读写记录。将节点拖到头像可准备手动交付。",
   btnCopyAudit: "复制上下文问责",
   dispatchCheckPrompt: "核对最近工作记录",
   jellySiteTitle: "Codex 眼球 · 施工现场",
@@ -346,7 +346,7 @@ const ZH: FeatureStrings = {
   reconcileNoDiff: "本轮暂无写入对账差异",
   btnReplay5sCount: (n) => `▶ 5秒施工回放 (${n})`,
   btnGenBattleReport: "📝 生成战报笔记",
-  pulseBotDispatch: (n) => `${n} 派单 → Codex`,
+  pulseBotDispatch: (n) => `并行活动 · ${n} + Codex`,
   issDraftSummary: "残留的未命名草稿笔记（Untitled / 未命名*）",
   issDraftWhy: "可能是尚未整理的新建草稿，插件绝不自动删除或重命名。",
   issDraftNext: "打开检查内容，补充正式标题或手动移入回收站。",
@@ -358,32 +358,32 @@ const ZH: FeatureStrings = {
   menuEyeballBestFit: "最佳同框（眼球 + 活跃节点）",
   menuEyeballFollowOn: "锁定镜头跟随眼球",
   menuEyeballFollowOff: "解锁镜头跟随",
-  patrolInspectScanning: (n) => `体检中 · 核验双链 ×${n}`,
+  patrolInspectScanning: (n) => `巡检双链 ×${n}`,
   patrolInspectSummary: (n, healthy, orphan, broken, other) => {
     if (healthy === n) return `体检通过 ×${n}`;
     const parts = [`${healthy} 健康`];
     if (orphan) parts.push(`${orphan} 孤岛`);
     if (broken) parts.push(`${broken} 断链`);
     if (other) parts.push(`${other} 项异常`);
-    return `真检 ${n} 节点 · ${parts.join(" / ")}`;
+    return `巡检 ${n} · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "派给 Grok Bot",
+  menuNodeDispatch: "手动交付 · Bot",
   menuNodeSummonEyeball: "叫 Codex 眼球来看",
   menuNodeTrace: "查看历史溯源",
   menuNodeOpen: "打开笔记",
-  hcBtnDispatch: "派给Bot",
+  hcBtnDispatch: "手动交付",
   hcBtnSummon: "叫眼球看",
   hcBtnTrace: "溯源",
   hcBtnOpen: "打开",
   summonEyeballNotice: (l, h) => `👁 Codex 眼球已锁定「${l}」（联动 ${h} 个 1 跳邻节点）`,
   summonEyeballDetail: (l) => `召唤聚焦：${l}`,
   pulseSummonEyeball: (l) => `👁 召唤检查 → ${l}`,
-  dragHintBot: (n) => `派单 → ${n}`,
-  dragHintEyeball: "投喂给 Codex 眼球检查",
+  dragHintBot: (n) => `手动交付 · ${n}`,
+  dragHintEyeball: "预览 Codex 任务",
   dragHintShiftGuide: "拖向侧栏 Bot 头像或 Codex 眼球",
-  relayBadge: "三方接力",
-  relayBotToCodex: (b) => `${b} → 节点 → Codex 眼球`,
-  relayCodexToBot: (b) => `Codex 眼球 → 节点 → ${b}`,
+  relayBadge: "同节点活动",
+  relayBotToCodex: (b) => `同节点活动 · ${b} + Codex`,
+  relayCodexToBot: (b) => `同节点活动 · Codex + ${b}`,
   conflictShieldTitle: "并发写冲突护盾",
   conflictActionInspect: "对账排查",
   conflictActionTrace: "冲突溯源",
@@ -395,9 +395,9 @@ const ZH: FeatureStrings = {
   timelineTagCodex: "Codex 眼球",
   timelineTagRelay: "三方接力",
   timelineTagConflict: "冲突护盾",
-};
+});
 
-const EN: FeatureStrings = {
+const EN = (): FeatureStrings => ({
   orbRepair: "Repair",
   orbRepairTitle: "🩺 Vault Health Scan & Tiered Repair Mode",
   orbLangTitle: "🌐 Switch UI Language (8 languages instant hot-swap)",
@@ -483,8 +483,8 @@ const EN: FeatureStrings = {
   pulseScan: (n) => `🩺 Scan · ${n} issues`,
   pulseHeal: (n) => `💚 Heal · ${n} fixed`,
   pulseRedShield: (n) => `🛡️ Red Shield · ${n} locked`,
-  pulseDispatch: (b) => `Dispatch → ${b}`,
-  pulseHandoff: (b) => `Codex Handoff → ${b}`,
+  pulseDispatch: (b) => `Manual handoff · ${b}`,
+  pulseHandoff: (b) => `Concurrent activity · Codex + ${b}`,
   pulseConflict: (b) => `⚠ Alert → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 Scan done: ${t} total (G:${a} / Y:${c} / R:${b})`,
   jellyHealLabel: (f, fl) => `🩺 Healed ${f} items (${fl} notes), verifying…`,
@@ -508,7 +508,7 @@ const EN: FeatureStrings = {
   copiedTargetPath: (l) => `Copied target path: ${l}`,
   badgeDemo: "Demo",
   badgeAxisAlert: "Axis Alert",
-  contextLoad: (st, p) => `${st} · Context load ${p}%`,
+  contextLoad: (st, p) => `${st} · Estimated activity ${p}%`,
   tentacleRead: "Vein Receive",
   tentacleWrite: "Artery Send",
   tentacleExternal: "External Repo",
@@ -517,7 +517,7 @@ const EN: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · Work Ledger`,
   botLedgerActive: (st, d) => `State: ${st} · ${d}`,
   botLedgerIdle: "Idle · Recent verified activity below",
-  botLedgerNoRecords: "No read/write records yet (drag a graph node onto this avatar to dispatch)",
+  botLedgerNoRecords: "No activity yet. Drag a node here to prepare a manual handoff.",
   btnCopyAudit: "Copy Audit Context",
   dispatchCheckPrompt: "Review recent activity records",
   jellySiteTitle: "Codex Eyeball · Live Ops",
@@ -532,7 +532,7 @@ const EN: FeatureStrings = {
   reconcileNoDiff: "No write reconciliation diff this round",
   btnReplay5sCount: (n) => `▶ 5s Replay (${n})`,
   btnGenBattleReport: "📝 Save Report Note",
-  pulseBotDispatch: (n) => `${n} Dispatch → Codex`,
+  pulseBotDispatch: (n) => `Concurrent activity · ${n} + Codex`,
   issDraftSummary: "Lingering untitled draft note (Untitled / 未命名*)",
   issDraftWhy: "May be an in-progress draft; the plugin never auto-deletes or renames notes.",
   issDraftNext: "Open to give it a real title or move it to trash manually.",
@@ -553,23 +553,23 @@ const EN: FeatureStrings = {
     if (other) parts.push(`${other} issues`);
     return `Checked ${n} nodes · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Dispatch to Grok Bot",
+  menuNodeDispatch: "Manual handoff · Bot",
   menuNodeSummonEyeball: "Summon Codex Eyeball Here",
   menuNodeTrace: "Reverse Trace History",
   menuNodeOpen: "Open Note",
-  hcBtnDispatch: "Dispatch",
+  hcBtnDispatch: "Manual handoff",
   hcBtnSummon: "Eyeball",
   hcBtnTrace: "Trace",
   hcBtnOpen: "Open",
   summonEyeballNotice: (l, h) => `👁 Codex Eyeball locked on "${l}" (${h} 1-hop neighbors highlighted)`,
   summonEyeballDetail: (l) => `Summoned focus: ${l}`,
   pulseSummonEyeball: (l) => `👁 Summon inspect → ${l}`,
-  dragHintBot: (n) => `Dispatch → ${n}`,
-  dragHintEyeball: "Feed to Codex Eyeball",
+  dragHintBot: (n) => `Manual handoff · ${n}`,
+  dragHintEyeball: "Preview Codex task",
   dragHintShiftGuide: "Drop on a Bot avatar or Codex Eyeball",
-  relayBadge: "Tri-party Relay",
-  relayBotToCodex: (b) => `${b} → Node → Codex Eyeball`,
-  relayCodexToBot: (b) => `Codex Eyeball → Node → ${b}`,
+  relayBadge: "Same-node activity",
+  relayBotToCodex: (b) => `Same-node activity · ${b} + Codex`,
+  relayCodexToBot: (b) => `Same-node activity · Codex + ${b}`,
   conflictShieldTitle: "Write Conflict Shield",
   conflictActionInspect: "Inspect Conflict",
   conflictActionTrace: "Conflict Trace",
@@ -581,9 +581,9 @@ const EN: FeatureStrings = {
   timelineTagCodex: "Codex Eyeball",
   timelineTagRelay: "Tri-party Relay",
   timelineTagConflict: "Conflict Shield",
-};
+});
 
-const JA: FeatureStrings = {
+const JA = (): FeatureStrings => ({
   orbRepair: "修復",
   orbRepairTitle: "🩺 Vault 全ノード診断・段階的修復モード",
   orbLangTitle: "🌐 表示言語を切替（8言語リアルタイム反映）",
@@ -637,8 +637,8 @@ const JA: FeatureStrings = {
   pulseScan: (n) => `🩺 スキャン · ${n}件検出`,
   pulseHeal: (n) => `💚 修復実行 · ${n}件完了`,
   pulseRedShield: (n) => `🛡️ 赤ガード · ${n}件保護`,
-  pulseDispatch: (b) => `タスク送付 → ${b}`,
-  pulseHandoff: (b) => `Codex 提出 → ${b}`,
+  pulseDispatch: (b) => `手動で受け渡し · ${b}`,
+  pulseHandoff: (b) => `並行アクティビティ · Codex + ${b}`,
   pulseConflict: (b) => `⚠ 警告 → ${b}`,
   replayBarLabel: (p) => `5秒リプレイ · ${p}%`,
   btnReplay5s: "▶ 5秒再生",
@@ -657,7 +657,7 @@ const JA: FeatureStrings = {
   copiedTargetPath: (l) => `パスをコピーしました: ${l}`,
   badgeDemo: "デモ",
   badgeAxisAlert: "中軸警告",
-  contextLoad: (st, p) => `${st} · 負荷 ${p}%`,
+  contextLoad: (st, p) => `${st} · 推定活動量 ${p}%`,
   tentacleRead: "静脈受信",
   tentacleWrite: "動脈送信",
   tentacleExternal: "外部リポ",
@@ -666,7 +666,7 @@ const JA: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · 作業台帳`,
   botLedgerActive: (st, d) => `状態: ${st} · ${d}`,
   botLedgerIdle: "待機中 · 最近の作業履歴",
-  botLedgerNoRecords: "読み書き記録なし（ノードをアイコンへドラッグして指示）",
+  botLedgerNoRecords: "記録なし。ノードをドラッグして手動で引き渡せます。",
   btnCopyAudit: "監査コンテキストをコピー",
   dispatchCheckPrompt: "最近の作業履歴を確認",
   jellySiteTitle: "Codex 眼球 · 施工現場",
@@ -681,7 +681,7 @@ const JA: FeatureStrings = {
   reconcileNoDiff: "今回の書込差分はありません",
   btnReplay5sCount: (n) => `▶ 5秒リプレイ (${n})`,
   btnGenBattleReport: "📝 レポートノート作成",
-  pulseBotDispatch: (n) => `${n} 指示 → Codex`,
+  pulseBotDispatch: (n) => `並行アクティビティ · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -739,23 +739,23 @@ const JA: FeatureStrings = {
     if (other) parts.push(`${other} 件の異常`);
     return `${n} ノード点検 · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Grok Bot に割り当て",
+  menuNodeDispatch: "手動で受け渡し · Bot",
   menuNodeSummonEyeball: "Codex 眼球をここへ呼ぶ",
   menuNodeTrace: "履歴トレースを表示",
   menuNodeOpen: "ノートを開く",
-  hcBtnDispatch: "割当",
+  hcBtnDispatch: "手動で受け渡し",
   hcBtnSummon: "眼球を呼ぶ",
   hcBtnTrace: "履歴",
   hcBtnOpen: "開く",
   summonEyeballNotice: (l, h) => `👁 Codex 眼球が「${l}」をロック（1ホップ隣接 ${h} 件を強調）`,
   summonEyeballDetail: (l) => `召喚フォーカス：${l}`,
   pulseSummonEyeball: (l) => `👁 召喚検査 → ${l}`,
-  dragHintBot: (n) => `割当 → ${n}`,
-  dragHintEyeball: "Codex 眼球へ投入",
+  dragHintBot: (n) => `手動で受け渡し · ${n}`,
+  dragHintEyeball: "Codex タスクを確認",
   dragHintShiftGuide: "Bot アバターまたは Codex 眼球へドロップ",
-  relayBadge: "三者リレー",
-  relayBotToCodex: (b) => `${b} → ノード → Codex 眼球`,
-  relayCodexToBot: (b) => `Codex 眼球 → ノード → ${b}`,
+  relayBadge: "同じノードの活動",
+  relayBotToCodex: (b) => `同じノードの活動 · ${b} + Codex`,
+  relayCodexToBot: (b) => `同じノードの活動 · Codex + ${b}`,
   conflictShieldTitle: "同時書込競合シールド",
   conflictActionInspect: "競合を照合",
   conflictActionTrace: "競合トレース",
@@ -767,9 +767,9 @@ const JA: FeatureStrings = {
   timelineTagCodex: "Codex 眼球動作",
   timelineTagRelay: "三者リレー",
   timelineTagConflict: "競合シールド",
-};
+});
 
-const KO: FeatureStrings = {
+const KO = (): FeatureStrings => ({
   orbRepair: "복구",
   orbRepairTitle: "🩺 보관함 전체 노드 점검 및 단계별 복구 모드",
   orbLangTitle: "🌐 인터페이스 언어 전환 (8개 언어 즉시 반영)",
@@ -823,8 +823,8 @@ const KO: FeatureStrings = {
   pulseScan: (n) => `🩺 점검 스캔 · ${n}건`,
   pulseHeal: (n) => `💚 복구 승인 · ${n}건`,
   pulseRedShield: (n) => `🛡️ 적색 차단 · ${n}건`,
-  pulseDispatch: (b) => `작업 전달 → ${b}`,
-  pulseHandoff: (b) => `Codex 제출 → ${b}`,
+  pulseDispatch: (b) => `수동 전달 · ${b}`,
+  pulseHandoff: (b) => `동시 활동 · Codex + ${b}`,
   pulseConflict: (b) => `⚠ 경고 → ${b}`,
   replayBarLabel: (p) => `5초 리플레이 · ${p}%`,
   btnReplay5s: "▶ 5초 재생",
@@ -843,7 +843,7 @@ const KO: FeatureStrings = {
   copiedTargetPath: (l) => `대상 경로 복사됨: ${l}`,
   badgeDemo: "데모",
   badgeAxisAlert: "중축 경고",
-  contextLoad: (st, p) => `${st} · 컨텍스트 부하 ${p}%`,
+  contextLoad: (st, p) => `${st} · 추정 활동량 ${p}%`,
   tentacleRead: "정맥 수신",
   tentacleWrite: "동맥 송신",
   tentacleExternal: "외부 저장소",
@@ -852,7 +852,7 @@ const KO: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · 작업 대장`,
   botLedgerActive: (st, d) => `상태: ${st} · ${d}`,
   botLedgerIdle: "유휴 · 최근 실제 작업 기록",
-  botLedgerNoRecords: "읽기/쓰기 기록 없음 (노드를 아바타로 끌어 작업 지시)",
+  botLedgerNoRecords: "기록이 없습니다. 노드를 끌어 수동 전달을 준비하세요.",
   btnCopyAudit: "감사 컨텍스트 복사",
   dispatchCheckPrompt: "최근 작업 기록 확인",
   jellySiteTitle: "Codex 안구 · 실시간 현장",
@@ -867,7 +867,7 @@ const KO: FeatureStrings = {
   reconcileNoDiff: "이번 라운드 쓰기 대조 차이 없음",
   btnReplay5sCount: (n) => `▶ 5초 리플레이 (${n})`,
   btnGenBattleReport: "📝 리포트 노트 생성",
-  pulseBotDispatch: (n) => `${n} 지시 → Codex`,
+  pulseBotDispatch: (n) => `동시 활동 · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -925,23 +925,23 @@ const KO: FeatureStrings = {
     if (other) parts.push(`${other} 건 이상`);
     return `${n}개 노드 점검 · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Grok Bot에 배정",
+  menuNodeDispatch: "수동 전달 · Bot",
   menuNodeSummonEyeball: "Codex 안구 여기로 부르기",
   menuNodeTrace: "이력 역추적 보기",
   menuNodeOpen: "노트 열기",
-  hcBtnDispatch: "배정",
+  hcBtnDispatch: "수동 전달",
   hcBtnSummon: "안구 호출",
   hcBtnTrace: "추적",
   hcBtnOpen: "열기",
   summonEyeballNotice: (l, h) => `👁 Codex 안구가 "${l}"에 고정됨 (1-홉 이웃 ${h}개 강조)`,
   summonEyeballDetail: (l) => `호출 포커스: ${l}`,
   pulseSummonEyeball: (l) => `👁 호출 검사 → ${l}`,
-  dragHintBot: (n) => `배정 → ${n}`,
-  dragHintEyeball: "Codex 안구로 전달",
+  dragHintBot: (n) => `수동 전달 · ${n}`,
+  dragHintEyeball: "Codex 작업 미리보기",
   dragHintShiftGuide: "사이드바 Bot 아바타 또는 Codex 안구에 놓기",
-  relayBadge: "3자 릴레이",
-  relayBotToCodex: (b) => `${b} → 노드 → Codex 안구`,
-  relayCodexToBot: (b) => `Codex 안구 → 노드 → ${b}`,
+  relayBadge: "같은 노드 활동",
+  relayBotToCodex: (b) => `같은 노드 활동 · ${b} + Codex`,
+  relayCodexToBot: (b) => `같은 노드 활동 · Codex + ${b}`,
   conflictShieldTitle: "동시 쓰기 충돌 실드",
   conflictActionInspect: "충돌 대조",
   conflictActionTrace: "충돌 추적",
@@ -953,9 +953,9 @@ const KO: FeatureStrings = {
   timelineTagCodex: "Codex 안구",
   timelineTagRelay: "3자 릴레이",
   timelineTagConflict: "충돌 실드",
-};
+});
 
-const DE: FeatureStrings = {
+const DE = (): FeatureStrings => ({
   orbRepair: "Reparatur",
   orbRepairTitle: "🩺 Vault-Diagnose & gestufter Reparaturmodus",
   orbLangTitle: "🌐 Sprache wechseln (8 Sprachen sofort aktiv)",
@@ -1011,7 +1011,7 @@ const DE: FeatureStrings = {
   copiedTargetPath: (l) => `Zielpfad kopiert: ${l}`,
   badgeDemo: "Demo",
   badgeAxisAlert: "Achsen-Alarm",
-  contextLoad: (st, p) => `${st} · Kontextlast ${p}%`,
+  contextLoad: (st, p) => `${st} · Geschätzte Aktivität ${p}%`,
   tentacleRead: "Vene empfängt",
   tentacleWrite: "Arterie sendet",
   tentacleExternal: "Externes Repo",
@@ -1020,7 +1020,7 @@ const DE: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · Arbeitsprotokoll`,
   botLedgerActive: (st, d) => `Status: ${st} · ${d}`,
   botLedgerIdle: "Inaktiv · Letzte echte Aktivitäten",
-  botLedgerNoRecords: "Keine Einträge (Knoten auf Avatar ziehen zum Zuweisen)",
+  botLedgerNoRecords: "Noch keine Aktivität. Knoten zur manuellen Übergabe hierher ziehen.",
   btnCopyAudit: "Prüfkontext kopieren",
   dispatchCheckPrompt: "Letzte Aktivitäten prüfen",
   jellySiteTitle: "Codex Auge · Live-Einsatz",
@@ -1035,7 +1035,7 @@ const DE: FeatureStrings = {
   reconcileNoDiff: "Keine Schreibabweichungen in dieser Runde",
   btnReplay5sCount: (n) => `▶ 5s Rückblick (${n})`,
   btnGenBattleReport: "📝 Bericht speichern",
-  pulseBotDispatch: (n) => `${n} Auftrag → Codex`,
+  pulseBotDispatch: (n) => `Gleichzeitige Aktivität · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -1083,8 +1083,8 @@ const DE: FeatureStrings = {
   issMixedTagWhyProt: "In einem geschützten Ordner — automatische Reparatur gesperrt.",
   issMixedTagNextProt: "Tag-Schreibweise manuell vereinheitlichen.",
   issMixedTagNextAuto: (t) => `Mit 1 Klick auf ${t} vereinheitlichen.`,
-  pulseDispatch: (b) => `Auftrag → ${b}`,
-  pulseHandoff: (b) => `Codex-Übergabe → ${b}`,
+  pulseDispatch: (b) => `Manuelle Übergabe · ${b}`,
+  pulseHandoff: (b) => `Gleichzeitige Aktivität · Codex + ${b}`,
   pulseConflict: (b) => `⚠ Warnung → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 Scan fertig: ${t} gesamt (G:${a} / Y:${c} / R:${b})`,
   jellyHealLabel: (f, fl) => `🩺 ${f} Einträge (${fl} Notizen) geheilt, prüfe…`,
@@ -1111,23 +1111,23 @@ const DE: FeatureStrings = {
     if (other) parts.push(`${other} Auffälligkeiten`);
     return `${n} Knoten geprüft · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "An Grok Bot zuweisen",
+  menuNodeDispatch: "Manuelle Übergabe · Bot",
   menuNodeSummonEyeball: "Codex-Auge hierher rufen",
   menuNodeTrace: "Verlauf zurückverfolgen",
   menuNodeOpen: "Notiz öffnen",
-  hcBtnDispatch: "Zuweisen",
+  hcBtnDispatch: "Manuelle Übergabe",
   hcBtnSummon: "Auge rufen",
   hcBtnTrace: "Verlauf",
   hcBtnOpen: "Öffnen",
   summonEyeballNotice: (l, h) => `👁 Codex-Auge auf „${l}“ fixiert (${h} direkte Nachbarn markiert)`,
   summonEyeballDetail: (l) => `Gerufener Fokus: ${l}`,
   pulseSummonEyeball: (l) => `👁 Inspektionsruf → ${l}`,
-  dragHintBot: (n) => `Zuweisen → ${n}`,
-  dragHintEyeball: "An Codex-Auge übergeben",
+  dragHintBot: (n) => `Manuelle Übergabe · ${n}`,
+  dragHintEyeball: "Codex-Aufgabe prüfen",
   dragHintShiftGuide: "Auf Bot-Avatar oder Codex-Auge ziehen",
-  relayBadge: "3-Wege-Übergabe",
-  relayBotToCodex: (b) => `${b} → Knoten → Codex-Auge`,
-  relayCodexToBot: (b) => `Codex-Auge → Knoten → ${b}`,
+  relayBadge: "Aktivität am selben Knoten",
+  relayBotToCodex: (b) => `Aktivität am selben Knoten · ${b} + Codex`,
+  relayCodexToBot: (b) => `Aktivität am selben Knoten · Codex + ${b}`,
   conflictShieldTitle: "Schreibkonflikt-Schild",
   conflictActionInspect: "Konflikt prüfen",
   conflictActionTrace: "Konflikt-Verlauf",
@@ -1139,9 +1139,9 @@ const DE: FeatureStrings = {
   timelineTagCodex: "Codex-Auge",
   timelineTagRelay: "3-Wege-Übergabe",
   timelineTagConflict: "Konfliktschild",
-};
+});
 
-const FR: FeatureStrings = {
+const FR = (): FeatureStrings => ({
   orbRepair: "Réparer",
   orbRepairTitle: "🩺 Diagnostic du coffre et mode réparation",
   orbLangTitle: "🌐 Changer de langue (8 langues instantanées)",
@@ -1197,7 +1197,7 @@ const FR: FeatureStrings = {
   copiedTargetPath: (l) => `Chemin copié : ${l}`,
   badgeDemo: "Démo",
   badgeAxisAlert: "Alerte axe",
-  contextLoad: (st, p) => `${st} · Charge contexte ${p}%`,
+  contextLoad: (st, p) => `${st} · Activité estimée ${p}%`,
   tentacleRead: "Veine (reçoit)",
   tentacleWrite: "Artère (envoie)",
   tentacleExternal: "Dépôt externe",
@@ -1206,7 +1206,7 @@ const FR: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · Journal d'activité`,
   botLedgerActive: (st, d) => `État : ${st} · ${d}`,
   botLedgerIdle: "Inactif · Dernières actions vérifiées",
-  botLedgerNoRecords: "Aucune activité récente (glissez un nœud sur l'avatar)",
+  botLedgerNoRecords: "Aucune activité. Faites glisser un nœud pour préparer le transfert manuel.",
   btnCopyAudit: "Copier le contexte",
   dispatchCheckPrompt: "Vérifier l'activité récente",
   jellySiteTitle: "Œil Codex · En direct",
@@ -1221,7 +1221,7 @@ const FR: FeatureStrings = {
   reconcileNoDiff: "Aucun écart d'écriture sur ce tour",
   btnReplay5sCount: (n) => `▶ Rejeu 5s (${n})`,
   btnGenBattleReport: "📝 Créer rapport",
-  pulseBotDispatch: (n) => `${n} Ordre → Codex`,
+  pulseBotDispatch: (n) => `Activité simultanée · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -1269,8 +1269,8 @@ const FR: FeatureStrings = {
   issMixedTagWhyProt: "Dans un dossier protégé — réparation automatique bloquée.",
   issMixedTagNextProt: "Unifier la casse du tag manuellement.",
   issMixedTagNextAuto: (t) => `Normaliser vers ${t} en 1 clic.`,
-  pulseDispatch: (b) => `Envoi → ${b}`,
-  pulseHandoff: (b) => `Relais Codex → ${b}`,
+  pulseDispatch: (b) => `Transfert manuel · ${b}`,
+  pulseHandoff: (b) => `Activité simultanée · Codex + ${b}`,
   pulseConflict: (b) => `⚠ Alerte → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 Scan terminé : ${t} au total (V:${a} / J:${c} / R:${b})`,
   jellyHealLabel: (f, fl) => `🩺 ${f} corrigés (${fl} notes), vérification…`,
@@ -1297,23 +1297,23 @@ const FR: FeatureStrings = {
     if (other) parts.push(`${other} anomalies`);
     return `${n} nœuds contrôlés · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Assigner à un Grok Bot",
+  menuNodeDispatch: "Transfert manuel · Bot",
   menuNodeSummonEyeball: "Appeler l’Œil Codex ici",
   menuNodeTrace: "Historique de traçabilité",
   menuNodeOpen: "Ouvrir la note",
-  hcBtnDispatch: "Assigner",
+  hcBtnDispatch: "Transfert manuel",
   hcBtnSummon: "Œil Codex",
   hcBtnTrace: "Tracer",
   hcBtnOpen: "Ouvrir",
   summonEyeballNotice: (l, h) => `👁 Œil Codex verrouillé sur « ${l} » (${h} voisins directs éclairés)`,
   summonEyeballDetail: (l) => `Focus appelé : ${l}`,
   pulseSummonEyeball: (l) => `👁 Appel inspection → ${l}`,
-  dragHintBot: (n) => `Assigner → ${n}`,
-  dragHintEyeball: "Confier à l’Œil Codex",
+  dragHintBot: (n) => `Transfert manuel · ${n}`,
+  dragHintEyeball: "Aperçu de la tâche Codex",
   dragHintShiftGuide: "Déposer sur un avatar Bot ou l’Œil Codex",
-  relayBadge: "Relais tripartite",
-  relayBotToCodex: (b) => `${b} → Nœud → Œil Codex`,
-  relayCodexToBot: (b) => `Œil Codex → Nœud → ${b}`,
+  relayBadge: "Activité sur le même nœud",
+  relayBotToCodex: (b) => `Activité sur le même nœud · ${b} + Codex`,
+  relayCodexToBot: (b) => `Activité sur le même nœud · Codex + ${b}`,
   conflictShieldTitle: "Bouclier de conflit d’écriture",
   conflictActionInspect: "Inspecter conflit",
   conflictActionTrace: "Tracer conflit",
@@ -1325,9 +1325,9 @@ const FR: FeatureStrings = {
   timelineTagCodex: "Œil Codex",
   timelineTagRelay: "Relais tripartite",
   timelineTagConflict: "Bouclier conflit",
-};
+});
 
-const ES: FeatureStrings = {
+const ES = (): FeatureStrings => ({
   orbRepair: "Reparar",
   orbRepairTitle: "🩺 Diagnóstico y reparación guiada de la bóveda",
   orbLangTitle: "🌐 Cambiar idioma (8 idiomas al instante)",
@@ -1383,7 +1383,7 @@ const ES: FeatureStrings = {
   copiedTargetPath: (l) => `Ruta copiada: ${l}`,
   badgeDemo: "Demo",
   badgeAxisAlert: "Alerta central",
-  contextLoad: (st, p) => `${st} · Carga contexto ${p}%`,
+  contextLoad: (st, p) => `${st} · Actividad estimada ${p}%`,
   tentacleRead: "Vena recibe",
   tentacleWrite: "Arteria envía",
   tentacleExternal: "Repo externo",
@@ -1392,7 +1392,7 @@ const ES: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · Registro`,
   botLedgerActive: (st, d) => `Estado: ${st} · ${d}`,
   botLedgerIdle: "Inactivo · Actividad reciente real",
-  botLedgerNoRecords: "Sin actividad reciente (arrastra un nodo al avatar)",
+  botLedgerNoRecords: "Sin actividad. Arrastra un nodo para preparar una entrega manual.",
   btnCopyAudit: "Copiar contexto",
   dispatchCheckPrompt: "Revisar actividad reciente",
   jellySiteTitle: "Ojo Codex · En vivo",
@@ -1407,7 +1407,7 @@ const ES: FeatureStrings = {
   reconcileNoDiff: "Sin diferencias de escritura en esta ronda",
   btnReplay5sCount: (n) => `▶ Repetir 5s (${n})`,
   btnGenBattleReport: "📝 Crear reporte",
-  pulseBotDispatch: (n) => `${n} Orden → Codex`,
+  pulseBotDispatch: (n) => `Actividad simultánea · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -1455,8 +1455,8 @@ const ES: FeatureStrings = {
   issMixedTagWhyProt: "Dentro de una carpeta protegida — reparación automática bloqueada.",
   issMixedTagNextProt: "Unifica las mayúsculas de la etiqueta manualmente.",
   issMixedTagNextAuto: (t) => `Normalizar a ${t} en 1 clic.`,
-  pulseDispatch: (b) => `Despacho → ${b}`,
-  pulseHandoff: (b) => `Relevo Codex → ${b}`,
+  pulseDispatch: (b) => `Entrega manual · ${b}`,
+  pulseHandoff: (b) => `Actividad simultánea · Codex + ${b}`,
   pulseConflict: (b) => `⚠ Alerta → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 Escaneo listo: ${t} en total (V:${a} / A:${c} / R:${b})`,
   jellyHealLabel: (f, fl) => `🩺 ${f} corregidos (${fl} notas), verificando…`,
@@ -1483,23 +1483,23 @@ const ES: FeatureStrings = {
     if (other) parts.push(`${other} anomalías`);
     return `${n} nodos revisados · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Asignar a Grok Bot",
+  menuNodeDispatch: "Entrega manual · Bot",
   menuNodeSummonEyeball: "Llamar al Ojo Codex aquí",
   menuNodeTrace: "Ver historial de trazabilidad",
   menuNodeOpen: "Abrir nota",
-  hcBtnDispatch: "Asignar",
+  hcBtnDispatch: "Entrega manual",
   hcBtnSummon: "Ojo Codex",
   hcBtnTrace: "Trazar",
   hcBtnOpen: "Abrir",
   summonEyeballNotice: (l, h) => `👁 Ojo Codex fijado en «${l}» (${h} vecinos de 1 salto resaltados)`,
   summonEyeballDetail: (l) => `Enfoque llamado: ${l}`,
   pulseSummonEyeball: (l) => `👁 Llamar inspección → ${l}`,
-  dragHintBot: (n) => `Asignar → ${n}`,
-  dragHintEyeball: "Enviar al Ojo Codex",
+  dragHintBot: (n) => `Entrega manual · ${n}`,
+  dragHintEyeball: "Vista previa de tarea Codex",
   dragHintShiftGuide: "Suelta sobre un avatar Bot o el Ojo Codex",
-  relayBadge: "Relevo tripartito",
-  relayBotToCodex: (b) => `${b} → Nodo → Ojo Codex`,
-  relayCodexToBot: (b) => `Ojo Codex → Nodo → ${b}`,
+  relayBadge: "Actividad en el mismo nodo",
+  relayBotToCodex: (b) => `Actividad en el mismo nodo · ${b} + Codex`,
+  relayCodexToBot: (b) => `Actividad en el mismo nodo · Codex + ${b}`,
   conflictShieldTitle: "Escudo de conflicto de escritura",
   conflictActionInspect: "Revisar conflicto",
   conflictActionTrace: "Trazar conflicto",
@@ -1511,9 +1511,9 @@ const ES: FeatureStrings = {
   timelineTagCodex: "Ojo Codex",
   timelineTagRelay: "Relevo tripartito",
   timelineTagConflict: "Escudo conflicto",
-};
+});
 
-const PT: FeatureStrings = {
+const PT = (): FeatureStrings => ({
   orbRepair: "Reparar",
   orbRepairTitle: "🩺 Diagnóstico do cofre e modo de reparo",
   orbLangTitle: "🌐 Trocar idioma (8 idiomas em tempo real)",
@@ -1569,7 +1569,7 @@ const PT: FeatureStrings = {
   copiedTargetPath: (l) => `Caminho copiado: ${l}`,
   badgeDemo: "Demo",
   badgeAxisAlert: "Alerta central",
-  contextLoad: (st, p) => `${st} · Carga contexto ${p}%`,
+  contextLoad: (st, p) => `${st} · Atividade estimada ${p}%`,
   tentacleRead: "Veia recebe",
   tentacleWrite: "Artéria envia",
   tentacleExternal: "Repo externo",
@@ -1578,7 +1578,7 @@ const PT: FeatureStrings = {
   botLedgerTitle: (n) => `${n} · Registro`,
   botLedgerActive: (st, d) => `Status: ${st} · ${d}`,
   botLedgerIdle: "Inativo · Atividade recente real",
-  botLedgerNoRecords: "Sem registros recentes (arraste um nó para o avatar)",
+  botLedgerNoRecords: "Sem registros. Arraste um nó para preparar uma entrega manual.",
   btnCopyAudit: "Copiar contexto",
   dispatchCheckPrompt: "Revisar atividade recente",
   jellySiteTitle: "Olho Codex · Ao vivo",
@@ -1593,7 +1593,7 @@ const PT: FeatureStrings = {
   reconcileNoDiff: "Sem divergências de escrita nesta rodada",
   btnReplay5sCount: (n) => `▶ Replay 5s (${n})`,
   btnGenBattleReport: "📝 Gerar relatório",
-  pulseBotDispatch: (n) => `${n} Ordem → Codex`,
+  pulseBotDispatch: (n) => `Atividade simultânea · ${n} + Codex`,
   tabBlocked: (n) => `🔴 ${n}`,
   tabConfirm: (n) => `🟡 ${n}`,
   tabAuto: (n) => `🟢 ${n}`,
@@ -1641,8 +1641,8 @@ const PT: FeatureStrings = {
   issMixedTagWhyProt: "Dentro de pasta protegida — reparo automático bloqueado.",
   issMixedTagNextProt: "Padronize as maiúsculas da tag manualmente.",
   issMixedTagNextAuto: (t) => `Padronizar para ${t} em 1 clique.`,
-  pulseDispatch: (b) => `Despacho → ${b}`,
-  pulseHandoff: (b) => `Repasse Codex → ${b}`,
+  pulseDispatch: (b) => `Entrega manual · ${b}`,
+  pulseHandoff: (b) => `Atividade simultânea · Codex + ${b}`,
   pulseConflict: (b) => `⚠ Alerta → ${b}`,
   jellyScanLabel: (t, a, c, b) => `🩺 Varredura concluída: ${t} no total (V:${a} / A:${c} / R:${b})`,
   jellyHealLabel: (f, fl) => `🩺 ${f} corrigidos (${fl} notas), verificando…`,
@@ -1669,23 +1669,23 @@ const PT: FeatureStrings = {
     if (other) parts.push(`${other} anomalias`);
     return `${n} nós verificados · ${parts.join(" / ")}`;
   },
-  menuNodeDispatch: "Despachar para Grok Bot",
+  menuNodeDispatch: "Entrega manual · Bot",
   menuNodeSummonEyeball: "Chamar Olho Codex aqui",
   menuNodeTrace: "Ver histórico de rastreio",
   menuNodeOpen: "Abrir nota",
-  hcBtnDispatch: "Despachar",
+  hcBtnDispatch: "Entrega manual",
   hcBtnSummon: "Olho Codex",
   hcBtnTrace: "Rastrear",
   hcBtnOpen: "Abrir",
   summonEyeballNotice: (l, h) => `👁 Olho Codex fixado em "${l}" (${h} vizinhos diretos destacados)`,
   summonEyeballDetail: (l) => `Foco chamado: ${l}`,
   pulseSummonEyeball: (l) => `👁 Chamar inspeção → ${l}`,
-  dragHintBot: (n) => `Despachar → ${n}`,
-  dragHintEyeball: "Enviar ao Olho Codex",
+  dragHintBot: (n) => `Entrega manual · ${n}`,
+  dragHintEyeball: "Visualizar tarefa Codex",
   dragHintShiftGuide: "Solte em um avatar Bot ou no Olho Codex",
-  relayBadge: "Revezamento tripartido",
-  relayBotToCodex: (b) => `${b} → Nó → Olho Codex`,
-  relayCodexToBot: (b) => `Olho Codex → Nó → ${b}`,
+  relayBadge: "Atividade no mesmo nó",
+  relayBotToCodex: (b) => `Atividade no mesmo nó · ${b} + Codex`,
+  relayCodexToBot: (b) => `Atividade no mesmo nó · Codex + ${b}`,
   conflictShieldTitle: "Escudo de conflito de escrita",
   conflictActionInspect: "Inspecionar conflito",
   conflictActionTrace: "Rastrear conflito",
@@ -1697,9 +1697,9 @@ const PT: FeatureStrings = {
   timelineTagCodex: "Olho Codex",
   timelineTagRelay: "Revezamento tripartido",
   timelineTagConflict: "Escudo conflito",
-};
+});
 
-const MAP: Record<LangCode, FeatureStrings> = {
+const MAP = languageTable<FeatureStrings>({
   zh: ZH,
   en: EN,
   ja: JA,
@@ -1708,10 +1708,10 @@ const MAP: Record<LangCode, FeatureStrings> = {
   fr: FR,
   es: ES,
   pt: PT,
-};
+});
 
 export function getFeatureStrings(lang: LangCode): FeatureStrings {
-  return MAP[lang] || ZH;
+  return MAP[lang] || MAP.zh;
 }
 
 import { resolveLang } from "./i18n";
@@ -1781,8 +1781,8 @@ export interface Phase1Strings {
   r_sync: string;
 }
 
-const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
-  zh: {
+const PHASE1_MAP = languageTable<Phase1Strings>({
+  zh: () => ({
     secTitle: "第 1 期 · 眼球深度体检与多代理监听",
     secDesc: "所有扫描均为本地只读、分批节流执行，不影响图谱流畅度。",
     preset: "监视能力预设",
@@ -1809,7 +1809,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "受保护路径前缀",
     protPathsDesc: "用英文逗号分隔的库内路径前缀；这些路径被修改或新建时触发红色警报。",
     agentsTitle: "本地 AI 编码代理监听",
-    agentsDesc: "只读监听本机会话日志；未安装的代理目录不存在时静默跳过。",
+    agentsDesc: "仅读取近期本地日志。开关表示启用观察，在线状态和执行权限需另行确认。",
     agentDir: "自定义目录（可选）",
     synTitle: "眼球 × 头像双核联动",
     synPostEdit: "头像改完笔记后自动体检",
@@ -1817,7 +1817,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "并发写入防撞预警",
     synConflictDesc: "两个不同主体在时间窗内写入同一笔记时，节点显示红色碰撞脉冲。",
     conflictWindow: "防撞时间窗（秒）",
-    synDispatch: "病灶一键派单",
+    synDispatch: "手动交付",
     synDispatchDesc: "在眼球体检弹窗中显示派单按钮，把笔记与异常摘要写入派单队列。",
     healthSection: "眼球深度体检",
     activeAgent: "当前驱动代理",
@@ -1825,9 +1825,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "未发现异常",
     findingsCount: (n: number) => `${n} 项异常`,
     conflictsTitle: "并发写入冲突记录",
-    dispatchTo: "派给",
-    dispatchBtn: "一键派单",
-    dispatched: (bot: string) => `已派单给 ${bot}`,
+    dispatchTo: "手动交付",
+    dispatchBtn: "手动交付",
+    dispatched: (bot: string) => `手动交付 · ${bot}`,
     sevAlert: "高危",
     sevWarn: "提醒",
     postEditFound: (note: string, n: number) => `改后体检：${note} 发现 ${n} 项异常`,
@@ -1843,8 +1843,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "疑似明文密钥",
     r_protected: "受保护路径被改动",
     r_sync: "同步冲突副本",
-  },
-  en: {
+  }),
+  en: () => ({
     secTitle: "Phase 1 · Eyeball deep inspection & multi-agent watch",
     secDesc: "All scans are local, read-only and throttled in batches so the graph stays smooth.",
     preset: "Monitoring preset",
@@ -1871,7 +1871,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "Protected path prefixes",
     protPathsDesc: "Comma-separated vault path prefixes; modifying or creating files there raises a red alert.",
     agentsTitle: "Local AI coding agent watchers",
-    agentsDesc: "Read-only tailing of local session logs; agents that are not installed are skipped silently.",
+    agentsDesc: "Reads recent local logs only. Enabling observation does not confirm availability or permission to execute.",
     agentDir: "Custom directory (optional)",
     synTitle: "Eyeball × avatar dual-core synergy",
     synPostEdit: "Auto-inspect after avatar edits",
@@ -1879,7 +1879,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "Concurrent write-conflict alert",
     synConflictDesc: "When two distinct actors write the same note within the window, the node shows a red collision pulse.",
     conflictWindow: "Conflict window (seconds)",
-    synDispatch: "One-click issue dispatch",
+    synDispatch: "Manual handoff",
     synDispatchDesc: "Show a dispatch button in the eyeball inspection popover that queues the note and anomaly summary.",
     healthSection: "Eyeball deep inspection",
     activeAgent: "Driving agent",
@@ -1887,9 +1887,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "No anomalies found",
     findingsCount: (n: number) => `${n} anomalies`,
     conflictsTitle: "Concurrent write conflicts",
-    dispatchTo: "Dispatch to",
-    dispatchBtn: "Dispatch",
-    dispatched: (bot: string) => `Dispatched to ${bot}`,
+    dispatchTo: "Manual handoff",
+    dispatchBtn: "Manual handoff",
+    dispatched: (bot: string) => `Manual handoff · ${bot}`,
     sevAlert: "Critical",
     sevWarn: "Warning",
     postEditFound: (note: string, n: number) => `Post-edit check: ${note} has ${n} anomalies`,
@@ -1905,8 +1905,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "Suspected plaintext secret",
     r_protected: "Protected path changed",
     r_sync: "Sync conflict copy",
-  },
-  ja: {
+  }),
+  ja: () => ({
     secTitle: "フェーズ 1 · 眼球の詳細点検と複数エージェント監視",
     secDesc: "すべてのスキャンはローカルの読み取り専用で、バッチ処理によりグラフの滑らかさを保ちます。",
     preset: "監視プリセット",
@@ -1933,7 +1933,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "保護パスのプレフィックス",
     protPathsDesc: "カンマ区切りの保管庫内パス。変更または新規作成されると赤色の警告を出します。",
     agentsTitle: "ローカル AI コーディングエージェント監視",
-    agentsDesc: "ローカルのセッションログを読み取り専用で監視します。未インストールのエージェントは静かにスキップします。",
+    agentsDesc: "最近のログのみを参照。接続や実行権限は別途確認してください。",
     agentDir: "カスタムディレクトリ（任意）",
     synTitle: "眼球 × アバター連携",
     synPostEdit: "アバター編集後の自動点検",
@@ -1941,7 +1941,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "同時書き込み競合の警告",
     synConflictDesc: "異なる 2 つの主体が時間枠内に同じノートへ書き込むと、ノードに赤い衝突パルスを表示します。",
     conflictWindow: "競合判定の時間枠（秒）",
-    synDispatch: "問題のワンクリック割り当て",
+    synDispatch: "手動で受け渡し",
     synDispatchDesc: "眼球の点検ポップオーバーに割り当てボタンを表示し、ノートと異常の要約をキューに追加します。",
     healthSection: "眼球の詳細点検",
     activeAgent: "操作中のエージェント",
@@ -1949,9 +1949,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "異常は見つかりませんでした",
     findingsCount: (n: number) => `異常 ${n} 件`,
     conflictsTitle: "同時書き込み競合の記録",
-    dispatchTo: "割り当て先",
-    dispatchBtn: "割り当て",
-    dispatched: (bot: string) => `${bot} に割り当てました`,
+    dispatchTo: "手動で受け渡し",
+    dispatchBtn: "手動で受け渡し",
+    dispatched: (bot: string) => `手動で受け渡し · ${bot}`,
     sevAlert: "重大",
     sevWarn: "注意",
     postEditFound: (note: string, n: number) => `編集後点検：${note} に異常 ${n} 件`,
@@ -1967,8 +1967,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "平文シークレットの疑い",
     r_protected: "保護パスの変更",
     r_sync: "同期競合コピー",
-  },
-  ko: {
+  }),
+  ko: () => ({
     secTitle: "1단계 · 안구 심층 점검 및 다중 에이전트 감시",
     secDesc: "모든 스캔은 로컬 읽기 전용이며 배치로 제한 실행되어 그래프가 부드럽게 유지됩니다.",
     preset: "감시 프리셋",
@@ -1995,7 +1995,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "보호 경로 접두사",
     protPathsDesc: "쉼표로 구분한 볼트 경로 접두사입니다. 수정되거나 새로 생성되면 빨간 경고가 표시됩니다.",
     agentsTitle: "로컬 AI 코딩 에이전트 감시",
-    agentsDesc: "로컬 세션 로그를 읽기 전용으로 감시합니다. 설치되지 않은 에이전트는 조용히 건너뜁니다.",
+    agentsDesc: "최근 로컬 로그만 관찰합니다. 연결과 실행 권한은 별도 확인하세요.",
     agentDir: "사용자 지정 디렉터리(선택)",
     synTitle: "안구 × 아바타 연동",
     synPostEdit: "아바타 편집 후 자동 점검",
@@ -2003,7 +2003,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "동시 쓰기 충돌 경고",
     synConflictDesc: "서로 다른 두 주체가 시간 창 안에 같은 노트에 쓰면 노드에 빨간 충돌 펄스가 표시됩니다.",
     conflictWindow: "충돌 시간 창(초)",
-    synDispatch: "문제 원클릭 배정",
+    synDispatch: "수동 전달",
     synDispatchDesc: "안구 점검 팝오버에 배정 버튼을 표시하고 노트와 이상 요약을 대기열에 기록합니다.",
     healthSection: "안구 심층 점검",
     activeAgent: "현재 작업 에이전트",
@@ -2011,9 +2011,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "이상이 발견되지 않았습니다",
     findingsCount: (n: number) => `이상 ${n}건`,
     conflictsTitle: "동시 쓰기 충돌 기록",
-    dispatchTo: "배정 대상",
-    dispatchBtn: "배정",
-    dispatched: (bot: string) => `${bot}에게 배정했습니다`,
+    dispatchTo: "수동 전달",
+    dispatchBtn: "수동 전달",
+    dispatched: (bot: string) => `수동 전달 · ${bot}`,
     sevAlert: "심각",
     sevWarn: "주의",
     postEditFound: (note: string, n: number) => `편집 후 점검: ${note}에서 이상 ${n}건`,
@@ -2029,8 +2029,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "평문 비밀키 의심",
     r_protected: "보호 경로 변경됨",
     r_sync: "동기화 충돌 사본",
-  },
-  de: {
+  }),
+  de: () => ({
     secTitle: "Phase 1 · Tiefenprüfung des Auges & Multi-Agenten-Überwachung",
     secDesc: "Alle Scans laufen lokal, schreibgeschützt und gedrosselt in Stapeln, damit der Graph flüssig bleibt.",
     preset: "Überwachungsvoreinstellung",
@@ -2057,7 +2057,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "Geschützte Pfadpräfixe",
     protPathsDesc: "Durch Kommas getrennte Pfadpräfixe im Vault; Änderungen oder neue Dateien dort lösen einen roten Alarm aus.",
     agentsTitle: "Überwachung lokaler KI-Coding-Agenten",
-    agentsDesc: "Schreibgeschütztes Mitlesen lokaler Sitzungsprotokolle; nicht installierte Agenten werden still übersprungen.",
+    agentsDesc: "Lokale Logs beobachten. Verbindung und Rechte separat prüfen.",
     agentDir: "Eigenes Verzeichnis (optional)",
     synTitle: "Zusammenspiel von Auge und Avatar",
     synPostEdit: "Automatische Prüfung nach Avatar-Bearbeitung",
@@ -2065,7 +2065,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "Warnung bei gleichzeitigem Schreiben",
     synConflictDesc: "Schreiben zwei verschiedene Akteure innerhalb des Zeitfensters dieselbe Notiz, zeigt der Knoten einen roten Kollisionspuls.",
     conflictWindow: "Konfliktfenster (Sekunden)",
-    synDispatch: "Probleme mit einem Klick zuweisen",
+    synDispatch: "Manuelle Übergabe",
     synDispatchDesc: "Zeigt im Prüf-Popover des Auges eine Schaltfläche, die Notiz und Abweichungsübersicht in die Warteschlange schreibt.",
     healthSection: "Tiefenprüfung des Auges",
     activeAgent: "Aktiver Agent",
@@ -2073,9 +2073,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "Keine Auffälligkeiten gefunden",
     findingsCount: (n: number) => `${n} Auffälligkeiten`,
     conflictsTitle: "Konflikte durch gleichzeitiges Schreiben",
-    dispatchTo: "Zuweisen an",
-    dispatchBtn: "Zuweisen",
-    dispatched: (bot: string) => `An ${bot} zugewiesen`,
+    dispatchTo: "Manuelle Übergabe",
+    dispatchBtn: "Manuelle Übergabe",
+    dispatched: (bot: string) => `Manuelle Übergabe · ${bot}`,
     sevAlert: "Kritisch",
     sevWarn: "Warnung",
     postEditFound: (note: string, n: number) => `Prüfung nach Bearbeitung: ${note} hat ${n} Auffälligkeiten`,
@@ -2091,8 +2091,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "Vermuteter Klartext-Schlüssel",
     r_protected: "Geschützter Pfad geändert",
     r_sync: "Sync-Konfliktkopie",
-  },
-  fr: {
+  }),
+  fr: () => ({
     secTitle: "Phase 1 · Inspection approfondie de l'œil et surveillance multi-agents",
     secDesc: "Tous les scans sont locaux, en lecture seule et exécutés par lots limités pour garder le graphe fluide.",
     preset: "Préréglage de surveillance",
@@ -2119,7 +2119,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "Préfixes de chemins protégés",
     protPathsDesc: "Préfixes de chemins du coffre séparés par des virgules ; toute modification ou création y déclenche une alerte rouge.",
     agentsTitle: "Surveillance des agents de code IA locaux",
-    agentsDesc: "Lecture seule des journaux de session locaux ; les agents non installés sont ignorés sans erreur.",
+    agentsDesc: "Observation des journaux locaux. Connexion et droits à vérifier séparément.",
     agentDir: "Dossier personnalisé (facultatif)",
     synTitle: "Synergie œil × avatar",
     synPostEdit: "Inspection auto après modification par un avatar",
@@ -2127,7 +2127,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "Alerte d'écriture concurrente",
     synConflictDesc: "Si deux acteurs distincts écrivent la même note dans la fenêtre, le nœud affiche une pulsation de collision rouge.",
     conflictWindow: "Fenêtre de conflit (secondes)",
-    synDispatch: "Attribution des problèmes en un clic",
+    synDispatch: "Transfert manuel",
     synDispatchDesc: "Affiche dans la fenêtre d'inspection de l'œil un bouton qui ajoute la note et le résumé des anomalies à la file.",
     healthSection: "Inspection approfondie de l'œil",
     activeAgent: "Agent aux commandes",
@@ -2135,9 +2135,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "Aucune anomalie détectée",
     findingsCount: (n: number) => `${n} anomalies`,
     conflictsTitle: "Conflits d'écriture concurrente",
-    dispatchTo: "Attribuer à",
-    dispatchBtn: "Attribuer",
-    dispatched: (bot: string) => `Attribué à ${bot}`,
+    dispatchTo: "Transfert manuel",
+    dispatchBtn: "Transfert manuel",
+    dispatched: (bot: string) => `Transfert manuel · ${bot}`,
     sevAlert: "Critique",
     sevWarn: "Avertissement",
     postEditFound: (note: string, n: number) => `Contrôle après modification : ${note} présente ${n} anomalies`,
@@ -2153,8 +2153,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "Secret en clair suspecté",
     r_protected: "Chemin protégé modifié",
     r_sync: "Copie de conflit",
-  },
-  es: {
+  }),
+  es: () => ({
     secTitle: "Fase 1 · Inspección profunda del ojo y vigilancia multiagente",
     secDesc: "Todos los análisis son locales, de solo lectura y se ejecutan por lotes limitados para mantener el grafo fluido.",
     preset: "Preajuste de vigilancia",
@@ -2181,7 +2181,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "Prefijos de rutas protegidas",
     protPathsDesc: "Prefijos de rutas de la bóveda separados por comas; modificar o crear archivos allí genera una alerta roja.",
     agentsTitle: "Vigilancia de agentes de código IA locales",
-    agentsDesc: "Lectura de solo lectura de los registros de sesión locales; los agentes no instalados se omiten sin errores.",
+    agentsDesc: "Observa registros locales. Comprueba la conexión y permisos por separado.",
     agentDir: "Directorio personalizado (opcional)",
     synTitle: "Sinergia ojo × avatar",
     synPostEdit: "Inspección automática tras edición de avatar",
@@ -2189,7 +2189,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "Alerta de escritura concurrente",
     synConflictDesc: "Si dos actores distintos escriben la misma nota dentro de la ventana, el nodo muestra un pulso de colisión rojo.",
     conflictWindow: "Ventana de conflicto (segundos)",
-    synDispatch: "Asignación de problemas con un clic",
+    synDispatch: "Entrega manual",
     synDispatchDesc: "Muestra en la ventana de inspección del ojo un botón que añade la nota y el resumen de anomalías a la cola.",
     healthSection: "Inspección profunda del ojo",
     activeAgent: "Agente al mando",
@@ -2197,9 +2197,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "No se encontraron anomalías",
     findingsCount: (n: number) => `${n} anomalías`,
     conflictsTitle: "Conflictos de escritura concurrente",
-    dispatchTo: "Asignar a",
-    dispatchBtn: "Asignar",
-    dispatched: (bot: string) => `Asignado a ${bot}`,
+    dispatchTo: "Entrega manual",
+    dispatchBtn: "Entrega manual",
+    dispatched: (bot: string) => `Entrega manual · ${bot}`,
     sevAlert: "Crítico",
     sevWarn: "Advertencia",
     postEditFound: (note: string, n: number) => `Revisión tras edición: ${note} tiene ${n} anomalías`,
@@ -2215,8 +2215,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "Posible secreto en texto plano",
     r_protected: "Ruta protegida modificada",
     r_sync: "Copia de conflicto",
-  },
-  pt: {
+  }),
+  pt: () => ({
     secTitle: "Fase 1 · Inspeção profunda do olho e monitoramento multiagente",
     secDesc: "Todas as varreduras são locais, somente leitura e executadas em lotes limitados para manter o grafo fluido.",
     preset: "Predefinição de monitoramento",
@@ -2243,7 +2243,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     protPaths: "Prefixos de caminhos protegidos",
     protPathsDesc: "Prefixos de caminhos do cofre separados por vírgula; alterar ou criar arquivos neles gera um alerta vermelho.",
     agentsTitle: "Monitoramento de agentes de código de IA locais",
-    agentsDesc: "Leitura somente leitura dos logs de sessão locais; agentes não instalados são ignorados sem erros.",
+    agentsDesc: "Observa registros locais. Verifique a conexão e as permissões separadamente.",
     agentDir: "Diretório personalizado (opcional)",
     synTitle: "Sinergia olho × avatar",
     synPostEdit: "Inspeção automática após edição de avatar",
@@ -2251,7 +2251,7 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     synConflict: "Alerta de gravação concorrente",
     synConflictDesc: "Quando dois atores distintos gravam a mesma nota dentro da janela, o nó mostra um pulso de colisão vermelho.",
     conflictWindow: "Janela de conflito (segundos)",
-    synDispatch: "Envio de problemas com um clique",
+    synDispatch: "Entrega manual",
     synDispatchDesc: "Mostra no popover de inspeção do olho um botão que adiciona a nota e o resumo das anomalias à fila.",
     healthSection: "Inspeção profunda do olho",
     activeAgent: "Agente no comando",
@@ -2259,9 +2259,9 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     noFindings: "Nenhuma anomalia encontrada",
     findingsCount: (n: number) => `${n} anomalias`,
     conflictsTitle: "Conflitos de gravação concorrente",
-    dispatchTo: "Enviar para",
-    dispatchBtn: "Enviar",
-    dispatched: (bot: string) => `Enviado para ${bot}`,
+    dispatchTo: "Entrega manual",
+    dispatchBtn: "Entrega manual",
+    dispatched: (bot: string) => `Entrega manual · ${bot}`,
     sevAlert: "Crítico",
     sevWarn: "Aviso",
     postEditFound: (note: string, n: number) => `Verificação pós-edição: ${note} tem ${n} anomalias`,
@@ -2277,8 +2277,8 @@ const PHASE1_MAP: Record<LangCode, Phase1Strings> = {
     r_secret: "Possível segredo em texto puro",
     r_protected: "Caminho protegido alterado",
     r_sync: "Cópia de conflito",
-  },
-};
+  }),
+});
 
 export const PHASE1_KEYS: ReadonlyArray<keyof Phase1Strings> = ["secTitle","secDesc","preset","presetDesc","minimal","standard","full","custom","healthTitle","c_brokenLinks","c_brokenAttachments","c_orphans","c_emptyNotes","c_yaml","c_duplicates","c_staleOverdue","c_secrets","c_protectedGuard","c_syncConflicts","staleDays","staleDaysDesc","reqKeys","reqKeysDesc","protPaths","protPathsDesc","agentsTitle","agentsDesc","agentDir","synTitle","synPostEdit","synPostEditDesc","synConflict","synConflictDesc","conflictWindow","synDispatch","synDispatchDesc","healthSection","activeAgent","noAgent","noFindings","findingsCount","conflictsTitle","dispatchTo","dispatchBtn","dispatched","sevAlert","sevWarn","postEditFound","conflictToast","r_broken","r_attach","r_orphan","r_empty","r_yaml","r_dup","r_stale","r_overdue","r_secret","r_protected","r_sync"];
 
@@ -2344,8 +2344,8 @@ export interface Phase2Strings {
   load: (n: number) => string;
 }
 
-const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
-  zh: {
+const PHASE2_MAP = languageTable<Phase2Strings>({
+  zh: () => ({
     secTitle: "第 2 期 · 全角色头像生态与状态视觉",
     secDesc: "按来源分组显示头像，休眠项自动收起，保持侧栏清爽。",
     preset: "第 2 期预设",
@@ -2382,8 +2382,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "在派单或交接的两个头像之间绘制光弧。",
     blockedBadge: "阻塞 / 待拍板跳动角标",
     blockedBadgeDesc: "头像阻塞或等待拍板时显示跳动角标。",
-    loadRing: "头像负载 / 额度光环",
-    loadRingDesc: "在头像外圈显示细光环表示当前负载或额度占用。",
+    loadRing: "目标活跃度光环",
+    loadRingDesc: "按活跃目标数估算，活动会话至少一格，六格为满。",
     w_research: "查证",
     w_draft: "起草",
     w_archive: "归档",
@@ -2395,9 +2395,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "展开",
     collapse: "收起",
     dormant: (n: number) => `休眠 ${n}`,
-    load: (n: number) => `负载 ${n}%`,
-  },
-  en: {
+    load: (n: number) => `目标活跃度 ${n}%`,
+  }),
+  en: () => ({
     secTitle: "Phase 2 · Full-source avatar ecosystem & status visuals",
     secDesc: "Group avatars by source and auto-collapse dormant ones to keep the sidebar tidy.",
     preset: "Phase 2 preset",
@@ -2434,8 +2434,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "Draw a light arc between two avatars when work is dispatched or handed off.",
     blockedBadge: "Blocked / awaiting-decision pulsing badge",
     blockedBadgeDesc: "Show a pulsing badge when an avatar is blocked or waiting for a decision.",
-    loadRing: "Avatar load / quota ring",
-    loadRingDesc: "Show a thin outer ring around the avatar for current load or quota usage.",
+    loadRing: "Target activity ring",
+    loadRingDesc: "Estimated by active targets, from one segment per active session to six at most.",
     w_research: "Research",
     w_draft: "Draft",
     w_archive: "Archive",
@@ -2447,9 +2447,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "Expand",
     collapse: "Collapse",
     dormant: (n: number) => `${n} dormant`,
-    load: (n: number) => `Load ${n}%`,
-  },
-  ja: {
+    load: (n: number) => `Target activity ${n}%`,
+  }),
+  ja: () => ({
     secTitle: "フェーズ 2 · 全ソースのアバターと状態表示",
     secDesc: "アバターをソース別にグループ化し、休止中のものを自動で折りたたんでサイドバーをすっきり保ちます。",
     preset: "フェーズ 2 プリセット",
@@ -2486,8 +2486,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "作業の割り当てや受け渡し時に 2 つのアバター間へ光弧を描きます。",
     blockedBadge: "ブロック / 判断待ちの点滅バッジ",
     blockedBadgeDesc: "アバターがブロック中または判断待ちのとき点滅バッジを表示します。",
-    loadRing: "アバターの負荷 / クォータリング",
-    loadRingDesc: "アバターの外周に細いリングで現在の負荷やクォータ使用量を表示します。",
+    loadRing: "対象の活動リング",
+    loadRingDesc: "活動中の対象数により1～6段階で表示。",
     w_research: "調査",
     w_draft: "起草",
     w_archive: "アーカイブ",
@@ -2499,9 +2499,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "展開",
     collapse: "折りたたみ",
     dormant: (n: number) => `休止 ${n}`,
-    load: (n: number) => `負荷 ${n}%`,
-  },
-  ko: {
+    load: (n: number) => `対象の活動量 ${n}%`,
+  }),
+  ko: () => ({
     secTitle: "2단계 · 전체 소스 아바타 및 상태 표시",
     secDesc: "아바타를 소스별로 묶고 휴면 항목을 자동으로 접어 사이드바를 깔끔하게 유지합니다.",
     preset: "2단계 프리셋",
@@ -2538,8 +2538,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "작업을 배정하거나 인계할 때 두 아바타 사이에 광호를 그립니다.",
     blockedBadge: "차단 / 결정 대기 깜박임 배지",
     blockedBadgeDesc: "아바타가 차단되었거나 결정을 기다릴 때 깜박이는 배지를 표시합니다.",
-    loadRing: "아바타 부하 / 할당량 링",
-    loadRingDesc: "아바타 바깥에 얇은 링으로 현재 부하나 할당량 사용량을 표시합니다.",
+    loadRing: "대상 활동 링",
+    loadRingDesc: "활성 대상 수를 1~6칸으로 표시합니다.",
     w_research: "조사",
     w_draft: "초안",
     w_archive: "보관",
@@ -2551,9 +2551,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "펼치기",
     collapse: "접기",
     dormant: (n: number) => `휴면 ${n}`,
-    load: (n: number) => `부하 ${n}%`,
-  },
-  de: {
+    load: (n: number) => `대상 활동량 ${n}%`,
+  }),
+  de: () => ({
     secTitle: "Phase 2 · Avatar-Ökosystem aller Quellen & Statusdarstellung",
     secDesc: "Avatare nach Quelle gruppieren und ruhende automatisch einklappen, damit die Seitenleiste übersichtlich bleibt.",
     preset: "Phase-2-Voreinstellung",
@@ -2590,8 +2590,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "Einen Lichtbogen zwischen zwei Avataren zeichnen, wenn Arbeit zugewiesen oder übergeben wird.",
     blockedBadge: "Pulsierendes Abzeichen für blockiert / Entscheidung offen",
     blockedBadgeDesc: "Ein pulsierendes Abzeichen zeigen, wenn ein Avatar blockiert ist oder auf eine Entscheidung wartet.",
-    loadRing: "Last- / Kontingentring um Avatare",
-    loadRingDesc: "Einen dünnen Außenring um den Avatar für aktuelle Last oder Kontingentnutzung zeigen.",
+    loadRing: "Zielaktivitätsring",
+    loadRingDesc: "Aktive Ziele in einer Skala mit 1–6 Segmenten.",
     w_research: "Recherche",
     w_draft: "Entwurf",
     w_archive: "Archivierung",
@@ -2603,9 +2603,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "Ausklappen",
     collapse: "Einklappen",
     dormant: (n: number) => `${n} ruhend`,
-    load: (n: number) => `Last ${n}%`,
-  },
-  fr: {
+    load: (n: number) => `Zielaktivität ${n}%`,
+  }),
+  fr: () => ({
     secTitle: "Phase 2 · Écosystème d'avatars toutes sources et visuels d'état",
     secDesc: "Regrouper les avatars par source et replier automatiquement ceux en veille pour garder la barre latérale nette.",
     preset: "Préréglage phase 2",
@@ -2642,8 +2642,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "Tracer un arc lumineux entre deux avatars lors d'une attribution ou d'une passation.",
     blockedBadge: "Badge clignotant bloqué / en attente de décision",
     blockedBadgeDesc: "Afficher un badge clignotant quand un avatar est bloqué ou attend une décision.",
-    loadRing: "Anneau de charge / quota de l'avatar",
-    loadRingDesc: "Afficher un fin anneau autour de l'avatar pour la charge ou le quota utilisé.",
+    loadRing: "Anneau d’activité des cibles",
+    loadRingDesc: "Estimation par cibles actives, de 1 à 6 segments.",
     w_research: "Recherche",
     w_draft: "Rédaction",
     w_archive: "Archivage",
@@ -2655,9 +2655,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "Déplier",
     collapse: "Replier",
     dormant: (n: number) => `${n} en veille`,
-    load: (n: number) => `Charge ${n}%`,
-  },
-  es: {
+    load: (n: number) => `Activité des cibles ${n}%`,
+  }),
+  es: () => ({
     secTitle: "Fase 2 · Ecosistema de avatares de todas las fuentes y visuales de estado",
     secDesc: "Agrupa los avatares por fuente y pliega automáticamente los inactivos para mantener la barra lateral ordenada.",
     preset: "Preajuste de fase 2",
@@ -2694,8 +2694,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "Dibuja un arco luminoso entre dos avatares cuando se asigna o traspasa trabajo.",
     blockedBadge: "Insignia pulsante de bloqueo / espera de decisión",
     blockedBadgeDesc: "Muestra una insignia pulsante cuando un avatar está bloqueado o espera una decisión.",
-    loadRing: "Anillo de carga / cuota del avatar",
-    loadRingDesc: "Muestra un anillo fino alrededor del avatar con la carga o cuota actual.",
+    loadRing: "Anillo de actividad",
+    loadRingDesc: "De 1 a 6 segmentos según los objetivos activos.",
     w_research: "Investigación",
     w_draft: "Borrador",
     w_archive: "Archivo",
@@ -2707,9 +2707,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "Desplegar",
     collapse: "Plegar",
     dormant: (n: number) => `${n} inactivos`,
-    load: (n: number) => `Carga ${n}%`,
-  },
-  pt: {
+    load: (n: number) => `Actividad de objetivos ${n}%`,
+  }),
+  pt: () => ({
     secTitle: "Fase 2 · Ecossistema de avatares de todas as fontes e visuais de estado",
     secDesc: "Agrupe os avatares por fonte e recolha automaticamente os inativos para manter a barra lateral organizada.",
     preset: "Predefinição da fase 2",
@@ -2746,8 +2746,8 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     dispatchArcsDesc: "Desenhe um arco luminoso entre dois avatares quando o trabalho é atribuído ou passado adiante.",
     blockedBadge: "Emblema pulsante de bloqueio / aguardando decisão",
     blockedBadgeDesc: "Mostre um emblema pulsante quando um avatar está bloqueado ou aguarda decisão.",
-    loadRing: "Anel de carga / cota do avatar",
-    loadRingDesc: "Mostre um anel fino ao redor do avatar com a carga ou cota atual.",
+    loadRing: "Anel de atividade",
+    loadRingDesc: "De 1 a 6 segmentos conforme os alvos ativos.",
     w_research: "Pesquisa",
     w_draft: "Rascunho",
     w_archive: "Arquivamento",
@@ -2759,9 +2759,9 @@ const PHASE2_MAP: Record<LangCode, Phase2Strings> = {
     expand: "Expandir",
     collapse: "Recolher",
     dormant: (n: number) => `${n} inativos`,
-    load: (n: number) => `Carga ${n}%`,
-  },
-};
+    load: (n: number) => `Atividade dos alvos ${n}%`,
+  }),
+});
 
 export function getPhase2Strings(pref?: string): Phase2Strings {
   return PHASE2_MAP[resolveLang(pref)] || PHASE2_MAP.zh;
@@ -2840,8 +2840,8 @@ export interface Phase3Strings {
   stopped: string;
 }
 
-const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
-  zh: {
+const PHASE3_MAP = languageTable<Phase3Strings>({
+  zh: () => ({
     secTitle: "第 3 期 · 本机工程雷达与平台头像",
     secDesc: "只读监测本机端口、Git、构建测试、资源与热点目录，并显示平台、设备与外部渠道头像。不联网上传，不写入笔记。",
     enabled: "启用第 3 期",
@@ -2907,8 +2907,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "离线",
     running: "运行中",
     stopped: "已停止",
-  },
-  en: {
+  }),
+  en: () => ({
     secTitle: "Phase 3 · Local engineering radar & platform avatars",
     secDesc: "Read-only monitoring of local ports, Git, build/test, resources and hot folders, plus platform, device and external-channel avatars. No uploads, no note writes.",
     enabled: "Enable Phase 3",
@@ -2974,8 +2974,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "Offline",
     running: "Running",
     stopped: "Stopped",
-  },
-  ja: {
+  }),
+  ja: () => ({
     secTitle: "フェーズ 3 · ローカルエンジニアリングレーダーとプラットフォームアバター",
     secDesc: "ローカルポート、Git、ビルド/テスト、リソース、ホットフォルダーを読み取り専用で監視し、プラットフォーム・デバイス・外部チャネルのアバターを表示します。アップロードやノートへの書き込みはしません。",
     enabled: "フェーズ 3 を有効化",
@@ -3041,8 +3041,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "オフライン",
     running: "実行中",
     stopped: "停止",
-  },
-  ko: {
+  }),
+  ko: () => ({
     secTitle: "3단계 · 로컬 엔지니어링 레이더 및 플랫폼 아바타",
     secDesc: "로컬 포트, Git, 빌드/테스트, 리소스, 핫 폴더를 읽기 전용으로 감시하고 플랫폼, 기기, 외부 채널 아바타를 표시합니다. 업로드나 노트 쓰기는 하지 않습니다.",
     enabled: "3단계 사용",
@@ -3108,8 +3108,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "오프라인",
     running: "실행 중",
     stopped: "중지됨",
-  },
-  de: {
+  }),
+  de: () => ({
     secTitle: "Phase 3 · Lokales Engineering-Radar & Plattform-Avatare",
     secDesc: "Schreibgeschützte Überwachung lokaler Ports, Git, Build/Test, Ressourcen und Hot-Ordner sowie Plattform-, Geräte- und externe Kanal-Avatare. Keine Uploads, keine Notiz-Schreibvorgänge.",
     enabled: "Phase 3 aktivieren",
@@ -3175,8 +3175,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "Offline",
     running: "Läuft",
     stopped: "Gestoppt",
-  },
-  fr: {
+  }),
+  fr: () => ({
     secTitle: "Phase 3 · Radar d'ingénierie local et avatars de plateforme",
     secDesc: "Surveillance en lecture seule des ports locaux, de Git, du build/test, des ressources et des dossiers chauds, plus avatars de plateforme, d'appareil et de canal externe. Aucun envoi, aucune écriture de note.",
     enabled: "Activer la phase 3",
@@ -3242,8 +3242,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "Hors ligne",
     running: "En cours",
     stopped: "Arrêté",
-  },
-  es: {
+  }),
+  es: () => ({
     secTitle: "Fase 3 · Radar de ingeniería local y avatares de plataforma",
     secDesc: "Supervisión de solo lectura de puertos locales, Git, build/test, recursos y carpetas activas, además de avatares de plataforma, dispositivo y canal externo. Sin subidas ni escritura de notas.",
     enabled: "Activar fase 3",
@@ -3309,8 +3309,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "Sin conexión",
     running: "En ejecución",
     stopped: "Detenido",
-  },
-  pt: {
+  }),
+  pt: () => ({
     secTitle: "Fase 3 · Radar de engenharia local e avatares de plataforma",
     secDesc: "Monitoramento somente leitura de portas locais, Git, build/test, recursos e pastas ativas, além de avatares de plataforma, dispositivo e canal externo. Sem envios nem gravação de notas.",
     enabled: "Ativar fase 3",
@@ -3376,8 +3376,8 @@ const PHASE3_MAP: Record<LangCode, Phase3Strings> = {
     offline: "Offline",
     running: "Em execução",
     stopped: "Parado",
-  },
-}
+  }),
+});
 
 export function getPhase3Strings(pref?: string): Phase3Strings {
   return PHASE3_MAP[resolveLang(pref)] || PHASE3_MAP.zh;
@@ -3469,8 +3469,8 @@ export interface Phase4Strings {
   incSimilar: string;
 }
 
-const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
-  zh: {
+const PHASE4_MAP = languageTable<Phase4Strings>({
+  zh: () => ({
     secTitle: "第 4 期 · 统一运营中心",
     secDesc: "把第 1 期体检、第 2 期阻塞头像与第 3 期雷达的告警汇总成一个按严重度排序的告警中心，并给出跨期总览。仅在内存中确认或稍后提醒，不写入任何文件。",
     enabled: "启用第 4 期",
@@ -3549,8 +3549,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "纳入同坑复发",
     incSimilar: "纳入高度相似笔记",
     summaryHeader: "BigBBoy Agent Pulse UI · 统一告警摘要",
-  },
-  en: {
+  }),
+  en: () => ({
     secTitle: "Phase 4 · Unified operations center",
     secDesc: "Merge Phase 1 inspection, Phase 2 blocked avatars and Phase 3 radar warnings into one severity-sorted alert center, plus a cross-phase overview. Acknowledge or snooze in memory only; nothing is written to files.",
     enabled: "Enable Phase 4",
@@ -3629,8 +3629,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "Include recurring gotchas",
     incSimilar: "Include highly similar notes",
     summaryHeader: "BigBBoy Agent Pulse UI · Unified alert summary",
-  },
-  ja: {
+  }),
+  ja: () => ({
     secTitle: "フェーズ 4 · 統合オペレーションセンター",
     secDesc: "フェーズ 1 の点検、フェーズ 2 のブロック中アバター、フェーズ 3 のレーダー警告を重大度順の 1 つのアラートセンターにまとめ、フェーズ横断の概要を表示します。確認やスヌーズはメモリ内のみで、ファイルには書き込みません。",
     enabled: "フェーズ 4 を有効化",
@@ -3709,8 +3709,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "再発ゴチャを含める",
     incSimilar: "非常に類似したノートを含める",
     summaryHeader: "BigBBoy Agent Pulse UI · 統合アラート概要",
-  },
-  ko: {
+  }),
+  ko: () => ({
     secTitle: "4단계 · 통합 운영 센터",
     secDesc: "1단계 점검, 2단계 차단된 아바타, 3단계 레이더 경고를 심각도순 하나의 알림 센터로 모으고 단계 간 개요를 제공합니다. 확인과 다시 알림은 메모리에서만 처리하며 파일에 쓰지 않습니다.",
     enabled: "4단계 사용",
@@ -3789,8 +3789,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "반복 함정 포함",
     incSimilar: "매우 유사한 노트 포함",
     summaryHeader: "BigBBoy Agent Pulse UI · 통합 알림 요약",
-  },
-  de: {
+  }),
+  de: () => ({
     secTitle: "Phase 4 · Einheitliche Einsatzzentrale",
     secDesc: "Führt Befunde aus Phase 1, blockierte Avatare aus Phase 2 und Radarwarnungen aus Phase 3 in einer nach Schweregrad sortierten Alarmzentrale zusammen, plus phasenübergreifende Übersicht. Bestätigen oder Schlummern nur im Speicher; es wird nichts in Dateien geschrieben.",
     enabled: "Phase 4 aktivieren",
@@ -3869,8 +3869,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "Wiederkehrende Stolpersteine einbeziehen",
     incSimilar: "Sehr ähnliche Notizen einbeziehen",
     summaryHeader: "BigBBoy Agent Pulse UI · Einheitliche Alarmübersicht",
-  },
-  fr: {
+  }),
+  fr: () => ({
     secTitle: "Phase 4 · Centre d'opérations unifié",
     secDesc: "Regroupe les résultats de la phase 1, les avatars bloqués de la phase 2 et les alertes radar de la phase 3 dans un centre d'alertes trié par gravité, avec une vue d'ensemble inter-phases. Acquittement et report en mémoire uniquement ; rien n'est écrit dans des fichiers.",
     enabled: "Activer la phase 4",
@@ -3949,8 +3949,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "Inclure les pièges récurrents",
     incSimilar: "Inclure les notes très similaires",
     summaryHeader: "BigBBoy Agent Pulse UI · Résumé unifié des alertes",
-  },
-  es: {
+  }),
+  es: () => ({
     secTitle: "Fase 4 · Centro de operaciones unificado",
     secDesc: "Combina los hallazgos de la fase 1, los avatares bloqueados de la fase 2 y los avisos del radar de la fase 3 en un centro de alertas ordenado por gravedad, además de un resumen entre fases. Confirmar o posponer solo en memoria; no se escribe nada en archivos.",
     enabled: "Activar fase 4",
@@ -4029,8 +4029,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "Incluir errores recurrentes",
     incSimilar: "Incluir notas muy similares",
     summaryHeader: "BigBBoy Agent Pulse UI · Resumen unificado de alertas",
-  },
-  pt: {
+  }),
+  pt: () => ({
     secTitle: "Fase 4 · Central de operações unificada",
     secDesc: "Reúne os achados da fase 1, os avatares bloqueados da fase 2 e os avisos do radar da fase 3 em uma central de alertas ordenada por gravidade, além de uma visão geral entre fases. Confirmar ou adiar apenas na memória; nada é gravado em arquivos.",
     enabled: "Ativar fase 4",
@@ -4109,8 +4109,8 @@ const PHASE4_MAP: Record<LangCode, Phase4Strings> = {
     incGotcha: "Incluir armadilhas recorrentes",
     incSimilar: "Incluir notas muito semelhantes",
     summaryHeader: "BigBBoy Agent Pulse UI · Resumo unificado de alertas",
-  },
-}
+  }),
+});
 
 export function getPhase4Strings(pref?: string): Phase4Strings {
   return PHASE4_MAP[resolveLang(pref)] || PHASE4_MAP.zh;

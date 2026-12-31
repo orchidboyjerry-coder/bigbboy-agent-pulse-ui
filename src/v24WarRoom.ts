@@ -1,3 +1,5 @@
+import { kernel } from "./pulseKernel";
+import { HEALTH_CHECK_IDS, type HealthCheckId } from "./vaultHealth";
 import { warRoomSummary } from "./v25Model";
 /**
  * v2.4 unified health war-room: right-side light drawer (v2.3 Figure 2 docked state).
@@ -5,7 +7,7 @@ import { warRoomSummary } from "./v25Model";
  * undo ledger bars. Pure DOM/SVG, in-memory only.
  */
 import { getV24Strings, type V24Strings } from "./v24I18n";
-import { isL3Mc04LockedFile, isL3UuidProjectPath, redactExportText } from "./v24Guard";
+import { redactExportText } from "./v24Guard";
 import { isPathProtected } from "./types";
 
 export interface WarRoomItem {
@@ -310,7 +312,11 @@ export class V24WarRoom {
 
 /** Classify a finding path into L1 / L2 / L3 for the unified queue. */
 export function tierForFinding(path: string, checks: string[], customProtected: string[]): "l1" | "l2" | "l3" {
-  if (isL3UuidProjectPath(path) || isL3Mc04LockedFile(path) || isPathProtected(path, customProtected)) return "l3";
-  const manual = new Set(["brokenLinks", "brokenAttachments", "duplicates", "secrets", "syncConflicts", "yaml", "protectedGuard"]);
-  return checks.some((c) => manual.has(c)) ? "l2" : "l1";
+  let mask = 0;
+  for (const key of checks) {
+    const i = HEALTH_CHECK_IDS.indexOf(key as HealthCheckId);
+    if (i >= 0) mask |= 1 << i;
+  }
+  const tier = kernel().finding_tier(+isPathProtected(path, customProtected), mask);
+  return tier === 3 ? "l3" : tier === 2 ? "l2" : "l1";
 }

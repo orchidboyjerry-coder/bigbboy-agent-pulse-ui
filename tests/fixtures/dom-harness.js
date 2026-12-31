@@ -62,12 +62,14 @@ export function mount(doc) {
   const settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   settings.autoFitGraphViewport=false; settings.language="zh"; settings.exemptFolders=[];
   settings.agents=[{id:"A01",name:"A01 Lead",duty:"lead",avatarUrl:"",color:"#0284c7",accentRgb:"2, 132, 199"},{id:"E01",name:"E01 Eng",duty:"eng",avatarUrl:"",color:"#10b981",accentRgb:"16, 185, 129"}];
-  const state={test:false,reconnects:0};
+  const state={test:false,reconnects:0,requests:[],results:[]};
   globalThis.__notices=[];
   const manager = new NativeGraphOverlayManager(app, {
+    onCodexDrop:(paths,drag)=>state.requests.push({paths,drag}),
+    onCodexTasks:path=>state.results.push(path),
     getVersion:()=>"0.13.0", getSettings:()=>settings, saveSettings: async()=>{},
     getServerStatus:()=>({listening:true,port:18923,error:"",lastPacketAt:0,jsonlEnabled:false,jsonlPath:""}),
-    onActivityChange(){}, onTriggerTest(){ state.test=!state.test; manager.broadcastDomSync(); }, onStopTest(){state.test=false;},
+    onActivityChange(){}, onTriggerTest(){ state.test=!state.test; manager.broadcastDomSync(); },
     isTestLoopRunning:()=>state.test, onReconnectServer(){state.reconnects++;}, onApplyPreset(){},
   });
   manager.syncLeaves();

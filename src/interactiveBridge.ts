@@ -1,9 +1,12 @@
+import { kernel, words, floats, plan, putText, eraseText } from "./pulseKernel";
 import { drawVessel, vesselCurve, vesselWidth, trimEnds, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VesselStyle } from "./livingVessel";
 import { redactExportText } from "./v24Guard";
 import { App, Notice, TFile } from "obsidian";
 import type { CodexHistoryEntry, CodexJellyfishInspectSnapshot, ScreenPoint } from "./codexJellyfish";
-import { ActivityRecord, AgentProfile, BotSession, basenameOf, isPathProtected, normalizePathSlash } from "./types";
+import { ActivityRecord, AgentProfile, BotSession, basenameOf, normalizePathSlash } from "./types";
 import { getRuntimeStrings } from "./i18n";
+import { cx } from "./codexI18n";
+import { checkedNotePath } from "./types";
 import { resolveBloodDropletRoute, VesselTips } from "./jellyfishPhysics";
 
 export type CrossPulseKind = "dispatch" | "handoff" | "conflict" | "scan" | "heal" | "shield";
@@ -40,7 +43,6 @@ export interface PlanActualDiff {
 
 export class CrossEnginePulseLayer {
   private pulses: CrossEnginePulse[] = [];
-  private fallbackPairIdx = 0;
 
   public getActiveEndpointNodeIds(): string[] {
     const out = new Set<string>();
@@ -117,6 +119,7 @@ export class CrossEnginePulseLayer {
       getBotAnchorPoint: (botId: string) => ScreenPoint | null;
       getBotTargetNodeId?: (botId: string) => string | null;
       codexNodeIds?: string[];
+      harvestNodes?: ReadonlySet<string>;
       screenToWorld?: (pt: ScreenPoint) => ScreenPoint | null;
       worldToScreen?: (pt: ScreenPoint) => ScreenPoint | null;
       graphScale?: number;
@@ -127,6 +130,7 @@ export class CrossEnginePulseLayer {
       /** Unified pill collision boxes (node title labels etc.); capsule pills are shifted clear and registered here. */
       avoidBoxes?: Array<{ x1: number; y1: number; x2: number; y2: number }>;
       takeBeam?: () => boolean;
+      onEndpoint?: (id: string, kind: CrossPulseKind) => void;
     }
   ): boolean {
     const {
@@ -203,6 +207,7 @@ export class CrossEnginePulseLayer {
           (p.fromWorld && worldToScreen ? worldToScreen(p.fromWorld) : null) ||
           (p.nodeId && to ? (p.botId === "codex" ? brainPt : opts.getBotAnchorPoint(p.botId)) : null);
         if (!from || !to) continue;
+        if (p.fromNodeId && p.toNodeId && (opts.harvestNodes?.has(p.fromNodeId) || opts.harvestNodes?.has(p.toNodeId))) continue;
 
         const t = Math.max(0, Math.min(1, (nowMs - p.createdAt) / p.durationMs));
         const isRepairPulse = p.kind === "scan" || p.kind === "heal" || p.kind === "shield";
@@ -215,6 +220,8 @@ export class CrossEnginePulseLayer {
         const capillaryPulse = !!opts.eyeR && !!(p.fromNodeId || p.fromWorld) && !(brainPt && from === brainPt);
         if (capillaryPulse ? dimMult <= 0.01 : fade <= 0.01) continue;
         if (opts.takeBeam && !opts.takeBeam()) continue;
+        if (p.fromNodeId) opts.onEndpoint?.(p.fromNodeId,p.kind);
+        if (p.toNodeId) opts.onEndpoint?.(p.toNodeId,p.kind);
 
         // Blood-droplet colors strictly follow arterial SEND (red) vs venous SUCK (blue)
         const isSuck = p.behavior === "suck";
@@ -582,95 +589,84 @@ export function computePlanVsActual(
   language?: string
 ): PlanActualDiff {
   const rt = getRuntimeStrings(language);
-  const plannedSet = new Set<string>();
-  // Track ALL bots concurrently writing each node (Map<nodePath, Map<botId, { botId, botName }>>)
-  const botWriteOwners = new Map<string, Map<string, { botId: string; botName: string }>>();
-
+  const positions = new Map<string, number>();
+  const ids: string[] = [];
+  const index = (path: string) => {
+    let id = positions.get(path);
+    if (id === undefined) { id = ids.length; positions.set(path, id); ids.push(path); }
+    return id;
+  };
+  type Owner = { botId: string; botName: string };
+  const owners = new Map<number, Map<string, Owner>>();
+  const rows: number[] = [];
+  let ownerId = 0;
   for (const s of sessions.values()) {
-    const targets = [
-      ...(s.writeTargets || []),
-      ...(s.outputPath ? [s.outputPath] : []),
-      ...(s.targetQueries || []),
-    ];
-    for (const raw of targets) {
-      const p = resolveVaultPath(raw);
-      if (!p) continue;
-      plannedSet.add(p);
-      if (s.direction === "write" || s.state === "writing" || s.state === "coding") {
-        let owners = botWriteOwners.get(p);
-        if (!owners) {
-          owners = new Map();
-          botWriteOwners.set(p, owners);
-        }
-        owners.set(s.bot.id, { botId: s.bot.id, botName: s.bot.name || s.bot.id });
+    ownerId++;
+    if (s.state === "unknown" || s.state === "idle") continue;
+    const writes = new Set((s.writeTargets || []).map(resolveVaultPath).filter(Boolean));
+    if (s.outputPath) writes.add(resolveVaultPath(s.outputPath));
+    const reads = new Set((s.readTargets || []).map(resolveVaultPath).filter(Boolean));
+    const declared = new Set([...writes,...reads,...(s.targetQueries || []).map(resolveVaultPath)]);
+    for (const path of declared) {
+      if (!path) continue;
+      const write = kernel().beam_role(+writes.has(path), +reads.has(path), 0,
+          +(!writes.size && s.direction === "write")) === 1;
+      const id = index(path);
+      rows.push(id, write ? ownerId : 0);
+      if (write) {
+        let group = owners.get(id);
+        if (!group) owners.set(id, group = new Map());
+        group.set(s.bot.id, { botId: s.bot.id, botName: s.bot.name || s.bot.id });
       }
     }
   }
-
-  const actualSet = new Set<string>();
-  const protectedHits: string[] = [];
+  const split = rows.length / 2;
+  for (const target of codexSnap?.targets || []) {
+    if(target.dashed && !target.protectedHit) continue;
+    const path = resolveVaultPath(target.nodeId || target.query); if (!path) continue;
+    rows.push(index(path), +(target.mode === "write") | ((+(target.mode === "error")) << 1) | (+!!target.protectedHit << 2));
+  }
+  const planned: string[] = [], actual: string[] = [], matched: string[] = [], missed: string[] = [], unplanned: string[] = [], protectedHits: string[] = [];
   const collisions: PlanActualDiff["collisions"] = [];
-
-  // Bot <-> Bot concurrent write collisions (2+ Grok Bots writing the same node simultaneously)
-  for (const [p, owners] of botWriteOwners.entries()) {
-    if (owners.size >= 2) {
-      const list = Array.from(owners.values());
-      const first = list[0];
-      const others = list.slice(1).map((o) => o.botName).join(", ");
-      collisions.push({
-        nodeId: p,
-        botId: list.map((o) => o.botId).join("+"),
-        botName: list.map((o) => o.botName).join(" × "),
-        reason: rt.botCollisionReason(first.botName, others),
-      });
+  const result = { planned, actual, matched, missed, unplanned, collisions, protectedHits };
+  if (!rows.length) return result;
+  words(rows.length).set(rows);
+  kernel().plan_actual(ids.length, split, rows.length / 2 - split);
+  const flags = words(rows.length);
+  for (let i = 0; i < ids.length; i++) {
+    if (flags[i] & 1) planned.push(ids[i]);
+    if (flags[i] & 64) missed.push(ids[i]);
+  }
+  for (const [i, group] of owners) {
+    if (!(flags[i] & 8)) continue;
+    const list = Array.from(group.values());
+    collisions.push({      nodeId: ids[i], botId: list.map(o => o.botId).join("+"), botName: list.map(o => o.botName).join(" × "),
+      reason: rt.botCollisionReason(list[0].botName, list.slice(1).map(o => o.botName).join(", "))    });
+  }
+  for (let j = 2 * split; j < rows.length; j += 2) {
+    const i = rows[j], mode = rows[j + 1], path = ids[i];
+    if (mode & 3 && flags[i] & 2) {
+      actual.push(path);
+      if (flags[i] & 32) matched.push(path);
+      if (flags[i] & 128) unplanned.push(path);
+      flags[i] &= ~2;
+    }
+    if (mode & 4 && flags[i] & 4) {
+      protectedHits.push(path);
+      collisions.push({ nodeId: path, botId: "codex", botName: "Codex", reason: rt.protectedHitReason });
+      flags[i] &= ~4;
     }
   }
-
-  if (codexSnap) {
-    // Current-round targets ONLY (do NOT mix stale codexSnap.history into actualSet)
-    for (const t of codexSnap.targets) {
-      const p = resolveVaultPath(t.nodeId || t.query);
-      if (!p) continue;
-      if (t.mode === "write" || t.mode === "error") {
-        actualSet.add(p);
-      }
-      if (t.protectedHit && !protectedHits.includes(p)) {
-        protectedHits.push(p);
-        collisions.push({
-          nodeId: p,
-          botId: "codex",
-          botName: "Codex",
-          reason: rt.protectedHitReason,
-        });
-      }
+  for (let j = 2 * split; j < rows.length; j += 2) {
+    const i = rows[j];
+    if (!(rows[j + 1] & 1) || !(flags[i] & 16)) continue;
+    for (const owner of owners.get(i)?.values() || []) {
+      if (!collisions.some(c => c.nodeId === ids[i] && c.botId === owner.botId))
+        collisions.push({ nodeId: ids[i], ...owner, reason: rt.collisionReason(owner.botName) });
     }
-
-    // Live write collision: Bot(s) currently writing AND Codex currently writing same node
-    for (const t of codexSnap.targets) {
-      if (t.mode !== "write") continue;
-      const p = resolveVaultPath(t.nodeId || t.query);
-      const owners = botWriteOwners.get(p);
-      if (!owners) continue;
-      for (const botOwner of owners.values()) {
-        if (!collisions.some((c) => c.nodeId === p && c.botId === botOwner.botId)) {
-          collisions.push({
-            nodeId: p,
-            botId: botOwner.botId,
-            botName: botOwner.botName,
-            reason: rt.collisionReason(botOwner.botName),
-          });
-        }
-      }
-    }
+    flags[i] &= ~16;
   }
-
-  const planned = Array.from(plannedSet);
-  const actual = Array.from(actualSet);
-  const matched = actual.filter((p) => plannedSet.has(p));
-  const missed = planned.filter((p) => !actualSet.has(p));
-  const unplanned = actual.filter((p) => !plannedSet.has(p));
-
-  return { planned, actual, matched, missed, unplanned, collisions, protectedHits };
+  return result;
 }
 
 export function buildDuplicateBasenameSet(paths: string[]): Set<string> {
@@ -690,20 +686,23 @@ export function buildDuplicateBasenameSet(paths: string[]): Set<string> {
 export function formatReportLink(filePath: string, dupBasenames: Set<string>): string {
   const clean = normalizePathSlash(filePath);
   const base = basenameOf(clean);
-  if (!clean || !base) return `[[${base || clean}]]`;
-  const noExt = clean.replace(/\.md$/i, "");
-  if (dupBasenames.has(base.toLowerCase()) && noExt.includes("/")) {
-    return `[[${noExt}|${base}]]`;
-  }
-  return `[[${base}]]`;
+  return plan<string>("report-link", [base, clean, dupBasenames.has(base.toLowerCase())]);
 }
 
 export function appendCappedJsonl(prev: string, line: string, maxLines = 200): string {
-  const existing = prev ? prev.split(/\r?\n/).filter((l) => l.trim().length > 0) : [];
   const next = line.trim();
-  if (next) existing.push(next);
-  const capped = existing.length > maxLines ? existing.slice(existing.length - maxLines) : existing;
-  return capped.join("\n") + (capped.length > 0 ? "\n" : "");
+  const keep = Math.min(prev.length, Math.max(0, Math.floor(maxLines) - (next ? 1 : 0)));
+  const data: string[] = [];
+  if (keep) {
+    words(2 * keep); putText(prev);
+    try {
+      const n = kernel().queue_rows(prev.length, keep);
+      const offsets = words(2 * keep);
+      for (let i = n - 1; i >= 0; i--)data.push(prev.slice(offsets[2 * i], offsets[2 * i + 1]));
+    } finally { eraseText(prev.length); }
+  }
+  if (next && maxLines > 0) data.push(next);
+  return data.length ? data.join("\n") + "\n" : "";
 }
 
 export async function dispatchNodesToBot(
@@ -712,18 +711,18 @@ export async function dispatchNodesToBot(
   nodePaths: string[],
   actionHint?: string,
   language?: string
-): Promise<string> {
+): Promise<string | null> {
   const rt = getRuntimeStrings(language);
   const hint = actionHint || rt.defaultActionHint;
   const unique = Array.from(new Set(nodePaths.filter(Boolean)));
-  const wikilinks = unique.map((p) => `- [[${basenameOf(p)}]] (\`${p}\`)`).join("\n");
-  const payloadText = [
-    rt.dispatchPrompt(bot.name, bot.id, hint),
-    wikilinks,
-  ].join("\n");
+  const payloadText = plan<string>("dispatch-text", [rt.dispatchPrompt(bot.name, bot.id, hint),
+  unique.map(p => [basenameOf(p), p])]);
 
+  let copied = false;
+  let queued = false;
   try {
     await navigator.clipboard.writeText(payloadText);
+    copied = true;
   } catch {
     // clipboard may fail in restricted context; still write queue
   }
@@ -743,12 +742,14 @@ export async function dispatchNodesToBot(
     const exists = await adapter.exists(queuePath);
     const prev = exists ? await adapter.read(queuePath) : "";
     await adapter.write(queuePath, appendCappedJsonl(prev, line, 200));
+    queued = true;
   } catch {
     // best-effort local queue
   }
 
-  new Notice(rt.dispatchNotice(unique.length, bot.name), 4200);
-  return payloadText;
+  new Notice([bot.name, cx(language, copied ? "copied" : "copyFail"),
+    cx(language, queued ? "queued" : "queueFail")].join(" · "), 4200);
+  return copied || queued ? payloadText : null;
 }
 
 export function buildRoundBattleReportMarkdown(opts: {
@@ -865,51 +866,39 @@ export function buildRoundBattleReportMarkdown(opts: {
   return lines.join("\n") + "\n";
 }
 
+/** Both report commands use create-only writes. Even if another client wins
+ * a race after exists(), the host must never modify the competing note. */
+export async function createFreshReport(app: App, markdown:string, base:string, rawFolder?:string,
+    language?:string, protectedPaths:string[]=[]): Promise<TFile|null> {
+  const folder=normalizePathSlash(rawFolder ?? "Agent-Pulse-Reports");
+  const pathFor=(stem:string)=>checkedNotePath(folder,stem,protectedPaths,code=>new Error(cx(language,code)));
+  try {
+    let destination=pathFor(base);
+    if (folder && !(await app.vault.adapter.exists(folder))) await app.vault.createFolder(folder);
+    for(let i=2;await app.vault.adapter.exists(destination);i++) destination=pathFor(base+"-"+i);
+    return await app.vault.create(destination,redactExportText(markdown));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    new Notice(getRuntimeStrings(language).reportFailedNotice(redactExportText(message)),4500);
+    return null;
+  }
+}
+
 export async function saveRoundBattleReportToVault(
   app: App,
   markdown: string,
   opts?: { folder?: string; language?: string; protectedPaths?: string[] }
 ): Promise<TFile | null> {
   const rt = getRuntimeStrings(opts?.language);
-  const protectedPaths = opts?.protectedPaths || [];
-  const rawFolder = (opts?.folder ?? "Agent-Pulse-Reports").trim();
-  const folder = normalizePathSlash(rawFolder);
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   const baseStem = `${rt.reportFilePrefix}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  let stem = baseStem;
-  let fullPath = folder ? `${folder}/${stem}.md` : `${stem}.md`;
-
-  if (isPathProtected(fullPath, protectedPaths)) {
-    new Notice(rt.reportFailedNotice("protected path"), 4500);
-    return null;
-  }
-
-  try {
-    if (folder && !(await app.vault.adapter.exists(folder))) {
-      await app.vault.createFolder(folder);
-    }
-    let suffix = 2;
-    while (await app.vault.adapter.exists(fullPath)) {
-      stem = `${baseStem}-${suffix}`;
-      fullPath = folder ? `${folder}/${stem}.md` : `${stem}.md`;
-      suffix++;
-    }
-    if (isPathProtected(fullPath, protectedPaths)) {
-      new Notice(rt.reportFailedNotice("protected path"), 4500);
-      return null;
-    }
-    const created = await app.vault.create(fullPath, redactExportText(markdown));
-
-    // v2.4: automatic index generation removed.
-
+  const created=await createFreshReport(app,markdown,baseStem,opts?.folder,opts?.language,opts?.protectedPaths);
+  if(created) {
     void app.workspace.getLeaf(false).openFile(created);
-    new Notice(rt.reportCreatedNotice(fullPath), 4500);
-    return created;
-  } catch (err) {
-    new Notice(rt.reportFailedNotice(String(err)), 4500);
-    return null;
+    new Notice(rt.reportCreatedNotice(created.path),4500);
   }
+  return created;
 }
 
 // ============================================================
@@ -919,6 +908,7 @@ export async function saveRoundBattleReportToVault(
 export type RelayDirection = "bot-to-codex" | "codex-to-bot";
 
 export interface TriPartyRelayEvent {
+  taskId?: string;
   id: string;
   nodeId: string;
   direction: RelayDirection;
@@ -931,8 +921,8 @@ export interface TriPartyRelayEvent {
 }
 
 export class TriPartyRelayTracker {
-  private lastBotTouch = new Map<string, { botId: string; botName: string; action: string; ts: number }>();
-  private lastCodexTouch = new Map<string, { mode: string; ts: number }>();
+  private lastBotTouch = new Map<string, { botId: string; botName: string; action: string; ts: number; taskId?: string }>();
+  private lastCodexTouch = new Map<string, { mode: string; ts: number; taskId?: string }>();
   private relays: TriPartyRelayEvent[] = [];
   private seq = 0;
   private readonly windowMs: number;
@@ -946,14 +936,17 @@ export class TriPartyRelayTracker {
     botId: string,
     botName: string,
     action: string,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    taskId?: string
   ): TriPartyRelayEvent | null {
     const clean = normalizePathSlash(nodeId);
     if (!clean || !botId || botId === "local-edit") return null;
-    this.lastBotTouch.set(clean, { botId, botName: botName || botId, action, ts: nowMs });
+    this.lastBotTouch.set(clean, { botId, botName: botName || botId, action, ts: nowMs, taskId });
     const prevCodex = this.lastCodexTouch.get(clean);
-    if (prevCodex && nowMs - prevCodex.ts <= this.windowMs) {
-      return this.emitRelay(clean, "codex-to-bot", botId, botName || botId, action, prevCodex.mode, nowMs);
+    const route = kernel().relay(nowMs, prevCodex?.ts ?? NaN, this.windowMs, +(!!taskId && taskId === prevCodex?.taskId));
+    if (prevCodex && route) {
+      return this.emitRelay(clean, "codex-to-bot", botId, botName || botId, action, prevCodex.mode, nowMs,
+        route === 2 ? taskId : undefined);
     }
     return null;
   }
@@ -961,14 +954,17 @@ export class TriPartyRelayTracker {
   public recordCodexTouch(
     nodeId: string,
     mode: string,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    taskId?: string
   ): TriPartyRelayEvent | null {
     const clean = normalizePathSlash(nodeId);
     if (!clean) return null;
-    this.lastCodexTouch.set(clean, { mode, ts: nowMs });
+    this.lastCodexTouch.set(clean, { mode, ts: nowMs, taskId });
     const prevBot = this.lastBotTouch.get(clean);
-    if (prevBot && nowMs - prevBot.ts <= this.windowMs) {
-      return this.emitRelay(clean, "bot-to-codex", prevBot.botId, prevBot.botName, prevBot.action, mode, nowMs);
+    const route = kernel().relay(nowMs, prevBot?.ts ?? NaN, this.windowMs, +(!!taskId && taskId === prevBot?.taskId));
+    if (prevBot && route) {
+      return this.emitRelay(clean, "bot-to-codex", prevBot.botId, prevBot.botName, prevBot.action, mode, nowMs,
+        route === 2 ? taskId : undefined);
     }
     return null;
   }
@@ -980,17 +976,22 @@ export class TriPartyRelayTracker {
     botName: string,
     botAction: string,
     codexMode: string,
-    nowMs: number
+    nowMs: number,
+    taskId?: string
   ): TriPartyRelayEvent | null {
-    const dup = this.relays.find(
-      (r) => r.nodeId === nodeId && r.direction === direction && r.botId === botId && nowMs - r.createdAt < 2500
-    );
+    const stamps = floats(this.relays.length);
+    for (let i = 0; i < this.relays.length; i++) {
+      const r = this.relays[i];
+      stamps[i] = r.nodeId === nodeId && r.direction === direction && r.botId === botId && r.taskId === taskId ? r.createdAt : -Infinity;
+    }
+    const dup = this.relays[kernel().relay_match(this.relays.length, nowMs)];
     if (dup) {
       dup.createdAt = nowMs;
       dup.sparkUntilMs = nowMs + 3200;
       return dup;
     }
     const ev: TriPartyRelayEvent = {
+      taskId,
       id: `relay-${++this.seq}`,
       nodeId,
       direction,
@@ -1102,22 +1103,7 @@ export class TriPartyRelayTracker {
 export type PhysicalFeedbackKind = "read" | "write" | "error";
 
 export function classifyPhysicalFeedback(action: string): PhysicalFeedbackKind {
-  const a = (action || "").toLowerCase().trim();
-  if (a === "delete" || a === "deleted" || a === "error" || a === "alert" || a === "conflict") {
-    return "error";
-  }
-  if (
-    a === "write" ||
-    a === "writing" ||
-    a === "create" ||
-    a === "created" ||
-    a === "modify" ||
-    a === "coding" ||
-    a === "patch"
-  ) {
-    return "write";
-  }
-  return "read";
+  return plan<PhysicalFeedbackKind>("feedback", (action || "").toLowerCase().trim());
 }
 
 interface NodeFeedbackImpulse {
@@ -1157,7 +1143,7 @@ export class NodePhysicalFeedbackLayer {
   public render(
     ctx: CanvasRenderingContext2D,
     coords: Map<string, ScreenPoint>,
-    perfNow: number,
+    _perfNow: number,
     nowMs: number,
     isDarkTheme: boolean
   ): boolean {
@@ -1267,6 +1253,7 @@ export function mergeUnifiedTimeline(opts: {
     });
   }
   for (const c of opts.codexHistory) {
+    if (opts.filterTaskId && c.taskId !== opts.filterTaskId) continue;
     const ids = (c.targets || []).map((t) => normalizePathSlash(t.nodeId || t.query)).filter(Boolean);
     out.push({
       ts: c.ts,
@@ -1277,6 +1264,7 @@ export function mergeUnifiedTimeline(opts: {
     });
   }
   for (const rel of opts.relays || []) {
+    if (opts.filterTaskId && rel.taskId !== opts.filterTaskId) continue;
     out.push({
       ts: rel.createdAt,
       source: "relay",
@@ -1286,7 +1274,9 @@ export function mergeUnifiedTimeline(opts: {
       relayEvent: rel,
     });
   }
-  out.sort((a, b) => a.ts - b.ts);
-  const limit = opts.maxItems ?? 120;
-  return out.length > limit ? out.slice(out.length - limit) : out;
+  const v = floats(out.length);
+  for (let i = 0; i < out.length; i++)v[i] = out[i].ts;
+  const count = kernel().replay_order(out.length, Math.max(0, opts.maxItems ?? 120));
+  const sorted = floats(out.length);
+  return Array.from({ length: count }, (_, i) => out[sorted[i]]);
 }

@@ -1,6 +1,9 @@
+import { kernel, plan } from "./pulseKernel";
 import { App, Notice, PluginSettingTab, Setting, requestUrl } from "obsidian";
 import { getExtStrings, getRuntimeStrings, getStrings } from "./i18n";
 import type BigBBoyAgentPulsePlugin from "./main";
+import { monitorTitle } from "./monitorI18n";
+import { cx } from "./codexI18n";
 import { DockSide, hexToRgbString, pickPaletteColor } from "./types";
 import { getPhase1Strings, getPhase2Strings, getPhase3Strings, getPhase4Strings } from "./featureI18n";
 import { HEALTH_CHECK_IDS, effectiveHealthChecks, presetChecks, type HealthPreset } from "./vaultHealth";
@@ -16,7 +19,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  private copySnippet(label: string, text: string): void {
+  private cowPy(label: string, text: string): void {
     void navigator.clipboard.writeText(text).then(() => {
       new Notice(getStrings(this.plugin.settings.language).noticeCopied(label));
     });
@@ -30,9 +33,14 @@ export class ConstellationSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(str.settingsHeading(this.plugin.manifest.version))
       .setHeading();
+    const lang = this.plugin.settings.language;
+    new Setting(containerEl).setName("Codex × Grok Bot").addButton(b=>b.setButtonText(monitorTitle(lang)).onClick(()=>this.plugin.openMonitor()));
+    new Setting(containerEl).setName("Codex").setDesc(cx(lang,"guide"))
+      .addButton(b => b.setButtonText(cx(lang,"history")).onClick(() => this.plugin.codexUI.history()));
 
     // v2.4 graphical settings board (v2.3 Figure 3, A–E)
-    this.renderV24Board(containerEl);
+    const diagInit = this.plugin.overlayManager.getDiagnostics();
+    this.renderV24Board(containerEl, diagInit.nativeNodesCount);
     const v24Legacy = containerEl.createEl("details", { cls: "t1p-settings-details t1p-v24-legacy" });
     v24Legacy.createEl("summary", { text: str.setAdvVisualHeading });
 
@@ -66,87 +74,57 @@ export class ConstellationSettingTab extends PluginSettingTab {
 
     new Setting(wizardCard).setName(str.wizardHeading).setHeading();
     const statusBox = wizardCard.createDiv({ cls: "t1p-wizard-status" });
-    const diagInit = this.plugin.overlayManager.getDiagnostics();
-    const initOk = this.plugin.eventServer.isListening();
+    const initOk = this.plugin.eventServer.isListening() && this.plugin.eventServer.getBoundPort() === wPort;
     statusBox.addClass(initOk ? "is-ok" : "is-err");
     statusBox.setText(
       initOk
         ? str.wizardStatusListening(
             this.plugin.eventServer.getBoundPort(),
-            diagInit.activeAgents.length,
+            this.plugin.overlayManager.getLiveAgentCount(),
             diagInit.nativeNodesCount,
             diagInit.vaultNotesCount
           )
         : str.wizardStatusOffline(this.plugin.eventServer.getLastError() || str.healthOff)
     );
 
-    const runHealthCheck = async () => {
+    let checking = false;
+    const runHealthCheck = async (pulse = false) => {
+      if (checking) return;
+      checking = true;
       statusBox.removeClass("is-ok", "is-err");
       statusBox.setText(str.wizardStatusChecking(wPort));
       try {
-        const res = await requestUrl({ url: `http://127.0.0.1:${wPort}/health`, method: "GET", throw: false });
-        const data = (res.json || {}) as { ok?: boolean; port?: number };
+        await this.plugin.eventServer.checkLoopback(wPort, pulse, () => requestUrl({
+          url: `http://127.0.0.1:${wPort}/health`, method: "GET", headers: { "X-Pulse-Check": "1" }, throw: false,
+        }));
+        if (!statusBox.isConnected) return;
         const d = this.plugin.overlayManager.getDiagnostics();
-        if (res.status >= 200 && res.status < 300 && data?.ok !== false) {
-          statusBox.addClass("is-ok");
-          statusBox.setText(
-            str.wizardHealthOk(wPort, d.activeAgents.length, d.nativeNodesCount, d.vaultNotesCount)
-          );
-        } else {
-          statusBox.addClass("is-err");
-          statusBox.setText(str.wizardHealthErr(res.status, wPort));
-        }
+        statusBox.addClass("is-ok");
+        statusBox.setText(str.wizardHealthOk(wPort, this.plugin.overlayManager.getLiveAgentCount(), d.nativeNodesCount, d.vaultNotesCount));
+        if (pulse) new Notice(str.noticeSelfTestSent);
       } catch (err) {
+        if (!statusBox.isConnected) return;
         statusBox.addClass("is-err");
         statusBox.setText(str.wizardHealthUnreachable(wPort, err instanceof Error ? err.message : String(err)));
+      } finally {
+        checking = false;
       }
-    };
-
-    const sendRealTestPulse = async () => {
-      const files = this.app.vault.getMarkdownFiles();
-      const targetNote = files[0]?.path || "README.md";
-      const payload = {
-        bot_id: "QuickStart",
-        bot_name: "QuickStart Bot",
-        state: "writing",
-        direction: "write",
-        phase: "progress",
-        output_path: targetNote,
-        process_label: "QuickStart Test Pulse",
-        ttl_ms: 8000,
-      };
-      try {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (wTok) headers["Authorization"] = `Bearer ${wTok}`;
-        const res = await requestUrl({
-          url: `http://127.0.0.1:${wPort}/event`,
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload),
-          throw: false,
-        });
-        if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-      } catch {
-        this.plugin.overlayManager.handleEvent(payload);
-      }
-      new Notice(str.noticeSelfTestSent);
-      await runHealthCheck();
     };
 
     new Setting(wizardCard)
       .setName(str.wizardLiveDiagHeading)
       .addButton((b) => b.setButtonText(str.wizardHealthBtn).onClick(() => void runHealthCheck()))
       .addButton((b) =>
-        b.setCta().setButtonText(str.wizardPulseBtn).onClick(() => void sendRealTestPulse())
+        b.setCta().setButtonText(str.wizardPulseBtn).onClick(() => void runHealthCheck(true))
       );
 
     new Setting(wizardCard)
       .setName(str.wizardQuickCopyHeading)
-      .addButton((b) => b.setButtonText(str.wizardCopyCurl).onClick(() => this.copySnippet("curl", wCurl)))
+      .addButton((b) => b.setButtonText(str.wizardCopyCurl).onClick(() => this.cowPy("curl", wCurl)))
       .addButton((b) =>
-        b.setButtonText(str.wizardCopyHook).onClick(() => this.copySnippet("Codex / Claude Hook", wHook))
+        b.setButtonText(str.wizardCopyHook).onClick(() => this.cowPy("Codex / Claude Hook", wHook))
       )
-      .addButton((b) => b.setButtonText(str.wizardCopyPy).onClick(() => this.copySnippet("Python", wPy)));
+      .addButton((b) => b.setButtonText(str.wizardCopyPy).onClick(() => this.cowPy("Python", wPy)));
 
     new Setting(v24Legacy)
       .setName(str.setLang)
@@ -254,7 +232,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.massDeletionPct ?? 35))
           .onChange(async (val) => {
             const n = Number(val);
-            if (!Number.isNaN(n) && n >= 10 && n <= 95) {
+            if (kernel().setting_value(1, n, 0, 0)) {
               this.plugin.settings.massDeletionPct = n;
               await this.plugin.saveSettings();
             }
@@ -269,7 +247,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.bloatedWords ?? 3000))
           .onChange(async (val) => {
             const n = Number(val);
-            if (!Number.isNaN(n) && n >= 500 && n <= 50000) {
+            if (kernel().setting_value(2, n, 0, 0)) {
               this.plugin.settings.bloatedWords = n;
               await this.plugin.saveSettings();
             }
@@ -284,7 +262,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.staleDays ?? 30))
           .onChange(async (val) => {
             const n = Number(val);
-            if (!Number.isNaN(n) && n >= 7 && n <= 365) {
+            if (kernel().setting_value(3, n, 0, 0)) {
               this.plugin.settings.staleDays = n;
               await this.plugin.saveSettings();
             }
@@ -315,7 +293,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.stalledAfterSec ?? 90))
           .onChange(async (value) => {
             const parsed = Number.parseInt(value.trim(), 10);
-            if (!Number.isNaN(parsed) && parsed >= 15 && parsed <= 3600) {
+            if (kernel().setting_value(4, parsed, 0, 0)) {
               this.plugin.settings.stalledAfterSec = parsed;
               await this.plugin.saveSettings();
             }
@@ -411,12 +389,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
             if (v !== "custom") {
               const preset = v as HealthPreset;
               st.healthChecks = { ...presetChecks(preset) };
-              const agents: Record<string, boolean> = {};
-              for (const a of LOCAL_AGENT_IDS) agents[a] = preset === "full" ? true : preset === "standard" ? a === "codex" || a === "claude" : a === "codex";
-              st.localAgentEnabled = agents;
-              st.synergyPostEditInspect = true;
-              st.synergyConflictAlert = preset !== "minimal";
-              st.synergyDispatch = preset !== "minimal";
+              Object.assign(st, plan("health-agents", [preset, LOCAL_AGENT_IDS]));
             }
             await save();
             this.display();
@@ -440,7 +413,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
         .setDesc(P.staleDaysDesc)
         .addText((t) => t.setValue(staleStr).onChange(async (v) => {
           const n = Number.parseInt(v, 10);
-          if (Number.isFinite(n) && n >= 1 && n <= 3650) { st.staleDays = n; await save(); }
+          if (kernel().setting_value(5, n, 0, 0)) { st.staleDays = n; await save(); }
         }));
       new Setting(box)
         .setName(P.reqKeys)
@@ -457,16 +430,19 @@ export class ConstellationSettingTab extends PluginSettingTab {
           await save();
         }));
       new Setting(box).setName(P.agentsTitle).setDesc(P.agentsDesc).setHeading();
+      const watcher = this.plugin.codexWatcher.getStatus();
       for (const a of LOCAL_AGENT_IDS) {
         new Setting(box)
           .setName(LOCAL_AGENT_NAMES[a])
-          .setDesc(P.agentDir)
-          .addToggle((tg) => tg.setValue(effectiveAgentEnabled(st, a)).onChange(async (v) => {
+          .setDesc(a === "codex" ? P.agentDir + " · " + str.watchedLogs(watcher.watchedCount) : P.agentDir)
+          .addToggle((tg) => tg.setValue(effectiveAgentEnabled(st, a) && (a !== "codex" || st.enableCodexWatcher !== false)).onChange(async (v) => {
+            if (a === "codex") st.enableCodexWatcher = v;
             st.localAgentEnabled = { ...(st.localAgentEnabled || {}), [a]: v };
             st.phase1Preset = "custom";
             await save();
           }))
-          .addText((t) => t.setValue(st.localAgentDirs?.[a] || "").onChange(async (v) => {
+          .addText((t) => t.setValue(st.localAgentDirs?.[a] || (a === "codex" ? st.codexSessionsDir : "") || "").onChange(async (v) => {
+            if (a === "codex") st.codexSessionsDir = v.trim();
             st.localAgentDirs = { ...(st.localAgentDirs || {}), [a]: v.trim() };
             await save();
           }));
@@ -479,7 +455,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
       new Setting(box).setName(P.conflictWindow).addText((t) =>
         t.setValue(String(st.synergyConflictWindowSec ?? 15)).onChange(async (v) => {
           const n = Number.parseInt(v, 10);
-          if (Number.isFinite(n) && n >= 1 && n <= 600) { st.synergyConflictWindowSec = n; await save(); }
+          if (kernel().setting_value(6, n, 0, 0)) { st.synergyConflictWindowSec = n; await save(); }
         }));
       new Setting(box).setName(P.synDispatch).setDesc(P.synDispatchDesc).addToggle((tg) =>
         tg.setValue(st.synergyDispatch !== false).onChange(async (v) => { st.synergyDispatch = v; st.phase1Preset = "custom"; await save(); }));
@@ -506,13 +482,13 @@ export class ConstellationSettingTab extends PluginSettingTab {
             if (v !== "custom") {
               const preset = v as Phase2Preset;
               st.phase2Sources = { ...presetSources(preset) };
-              const minimal = preset === "minimal";
-              st.phase2GroupedBar = true;
-              st.phase2WorkflowBeams = !minimal;
-              st.phase2BeamAggregation = true;
-              st.phase2DispatchArcs = !minimal;
-              st.phase2BlockedBadge = true;
-              st.phase2LoadRing = !minimal;
+              const options = effectiveFlags({ phase2Preset: preset });
+              st.phase2GroupedBar = options.groupedBar;
+              st.phase2WorkflowBeams = options.workflowBeams;
+              st.phase2BeamAggregation = options.beamAggregation;
+              st.phase2DispatchArcs = options.dispatchArcs;
+              st.phase2BlockedBadge = options.blockedBadge;
+              st.phase2LoadRing = options.loadRing;
             }
             await save();
             this.display();
@@ -553,59 +529,26 @@ export class ConstellationSettingTab extends PluginSettingTab {
       }
     }
 
-    // ===== Phase 3: local engineering radar + platform/device/channel avatars =====
-    // v2.4: Phase 3 local hardware radar removed from the settings UI (kept unrendered for compatibility).
-    if (false as boolean) {
-      const R = getPhase3Strings(this.plugin.settings.language);
+    // Historical preferences remain readable, without implying an active radar.
+    {
       const st = this.plugin.settings;
-      const save = async () => {
-        await this.plugin.saveSettings();
-        this.plugin.syncOverlaySettings();
-        this.plugin.reconfigurePhase3Radar();
-      };
-      const box = v24Legacy.createDiv({ cls: "t1p-phase3-settings" });
-      new Setting(box).setName(R.secTitle).setDesc(R.secDesc).setHeading();
-      new Setting(box).setName(R.enabled).setDesc(R.enabledDesc).addToggle((tg) =>
-        tg.setValue(st.phase3Enabled !== false).onChange(async (v) => { st.phase3Enabled = v; await save(); }));
-      const splitList = (v: string) => v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
-      const toggle = (key: "phase3PortMonitor" | "phase3GitTracker" | "phase3ResourceRadar" | "phase3HotDirWatcher" | "phase3GithubAvatar" | "phase3HostAvatars" | "phase3ProcessAvatars" | "phase3ChannelAvatars", name: string, desc: string) => {
-        new Setting(box).setName(name).setDesc(desc).addToggle((tg) =>
-          tg.setValue(st[key] !== false).onChange(async (v) => { st[key] = v; await save(); }));
-      };
-      const text = (name: string, desc: string, get: () => string, set: (v: string) => void) => {
-        new Setting(box).setName(name).setDesc(desc).addText((t) => t.setValue(get()).onChange(async (v) => { set(v.trim()); await save(); }));
-      };
-      const num = (name: string, get: () => number, set: (n: number) => void, min: number, max: number) => {
-        new Setting(box).setName(name).addText((t) => t.setValue(String(get())).onChange(async (v) => {
-          const n = Number(v);
-          if (Number.isFinite(n) && n >= min && n <= max) { set(n); await save(); }
-        }));
-      };
-      new Setting(box).setName(R.radarTitle).setHeading();
-      toggle("phase3PortMonitor", R.portMonitor, R.portMonitorDesc);
-      text(R.ports, R.portsDesc, () => (st.phase3Ports || []).join(", "), (v) => { st.phase3Ports = splitList(v); });
-      toggle("phase3GitTracker", R.gitTracker, R.gitTrackerDesc);
-      text(R.repoPath, R.repoPathDesc, () => st.phase3RepoPath || "", (v) => { st.phase3RepoPath = v; });
-      text(R.testFile, R.testFileDesc, () => st.phase3TestSummaryFile || "", (v) => { st.phase3TestSummaryFile = v; });
-      toggle("phase3ResourceRadar", R.resourceRadar, R.resourceRadarDesc);
-      num(R.cpuWarn, () => st.phase3CpuWarnPct ?? 85, (n) => { st.phase3CpuWarnPct = n; }, 1, 100);
-      num(R.memWarn, () => st.phase3MemWarnPct ?? 90, (n) => { st.phase3MemWarnPct = n; }, 1, 100);
-      text(R.diskPath, R.diskPathDesc, () => st.phase3DiskPath || "", (v) => { st.phase3DiskPath = v; });
-      num(R.diskWarn, () => st.phase3DiskWarnFreePct ?? 15, (n) => { st.phase3DiskWarnFreePct = n; }, 0, 100);
-      num(R.diskAlert, () => st.phase3DiskAlertFreePct ?? 5, (n) => { st.phase3DiskAlertFreePct = n; }, 0, 100);
-      toggle("phase3HotDirWatcher", R.hotWatcher, R.hotWatcherDesc);
-      text(R.hotDirs, R.hotDirsDesc, () => (st.phase3HotDirs || []).join(", "), (v) => { st.phase3HotDirs = splitList(v); });
-      new Setting(box).setName(R.avatarsTitle).setHeading();
-      toggle("phase3GithubAvatar", R.github, R.githubDesc);
-      text(R.githubFile, "", () => st.phase3GithubSnapshotFile || "", (v) => { st.phase3GithubSnapshotFile = v; });
-      toggle("phase3HostAvatars", R.hosts, R.hostsDesc);
-      text(R.hostsFile, "", () => st.phase3HostsFile || "", (v) => { st.phase3HostsFile = v; });
-      num(R.hostOffline, () => st.phase3HostOfflineSec ?? 120, (n) => { st.phase3HostOfflineSec = n; }, 5, 86400);
-      toggle("phase3ProcessAvatars", R.processes, R.processesDesc);
-      text(R.processNames, R.processNamesDesc, () => (st.phase3Processes || []).join(", "), (v) => { st.phase3Processes = splitList(v); });
-      toggle("phase3ChannelAvatars", R.channels, R.channelsDesc);
-      text(R.channelFile, "", () => st.phase3ChannelEventsFile || "", (v) => { st.phase3ChannelEventsFile = v; });
-      num(R.pollSec, () => st.phase3PollSec ?? 15, (n) => { st.phase3PollSec = n; }, 5, 3600);
+      const R = getPhase3Strings(st.language);
+      const F = getPhase4Strings(st.language);
+      const archived = v24Legacy.createEl("details");
+      archived.createEl("summary", { text: getV24Strings(st.language).phase3Removed + " · " + str.archivedSettings });
+      const rows: [string, boolean | number | undefined][] = [
+        [R.enabled, st.phase3Enabled], [R.portMonitor, st.phase3PortMonitor],
+        [R.gitTracker, st.phase3GitTracker], [R.resourceRadar, st.phase3ResourceRadar],
+        [R.cpuWarn, st.phase3CpuWarnPct], [R.memWarn, st.phase3MemWarnPct],
+        [R.diskWarn, st.phase3DiskWarnFreePct], [R.hotWatcher, st.phase3HotDirWatcher],
+        [R.github, st.phase3GithubAvatar], [R.hosts, st.phase3HostAvatars],
+        [R.processes, st.phase3ProcessAvatars], [R.channels, st.phase3ChannelAvatars],
+        [F.incRadar, st.phase4IncludeRadar], [F.incPlatform, st.phase4IncludePlatform],
+      ];
+      for (const [label, value] of rows) {
+        archived.createDiv({ text: label + " · " + (value === undefined ? "—" :
+          typeof value === "boolean" ? (value ? "✓" : "✕") : String(value)) });
+      }
     }
 
     // ===== Phase 4: unified operations center =====
@@ -622,12 +565,10 @@ export class ConstellationSettingTab extends PluginSettingTab {
         tg.setValue(st.phase4Enabled !== false).onChange(async (v) => { st.phase4Enabled = v; await save(); }));
       new Setting(box).setName(F.alertCenter).setDesc(F.alertCenterDesc).addToggle((tg) =>
         tg.setValue(st.phase4AlertCenter !== false).onChange(async (v) => { st.phase4AlertCenter = v; await save(); }));
-      const inc: Array<["phase4IncludeHealth" | "phase4IncludeConflicts" | "phase4IncludeBlocked" | "phase4IncludeRadar" | "phase4IncludePlatform", string]> = [
+      const inc: Array<["phase4IncludeHealth" | "phase4IncludeConflicts" | "phase4IncludeBlocked", string]> = [
         ["phase4IncludeHealth", F.incHealth],
         ["phase4IncludeConflicts", F.incConflicts],
         ["phase4IncludeBlocked", F.incBlocked],
-        ["phase4IncludeRadar", F.incRadar],
-        ["phase4IncludePlatform", F.incPlatform],
       ];
       for (const [key, name] of inc) {
         new Setting(box).setName(name).addToggle((tg) =>
@@ -635,7 +576,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
       }
       new Setting(box).setName(F.snoozeMin).addText((t) => t.setValue(String(st.phase4SnoozeMin ?? 30)).onChange(async (v) => {
         const n = Number.parseInt(v, 10);
-        if (Number.isFinite(n) && n >= 1 && n <= 1440) { st.phase4SnoozeMin = n; await save(); }
+        if (kernel().setting_value(7, n, 0, 0)) { st.phase4SnoozeMin = n; await save(); }
       }));
       new Setting(box).setName(F.overview).setDesc(F.overviewDesc).addToggle((tg) =>
         tg.setValue(st.phase4Overview !== false).onChange(async (v) => { st.phase4Overview = v; await save(); }));
@@ -651,7 +592,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
         tg.setValue(st.phase4GotchaRadar !== false).onChange(async (v) => { st.phase4GotchaRadar = v; await save(); void this.plugin.overlayManager?.phase4i?.scan(); }));
       new Setting(box).setName(F.gotchaMin).addText((t) => t.setValue(String(st.phase4GotchaMinNotes ?? 2)).onChange(async (v) => {
         const n = Number.parseInt(v, 10);
-        if (Number.isFinite(n) && n >= 2 && n <= 50) { st.phase4GotchaMinNotes = n; await save(); void this.plugin.overlayManager?.phase4i?.scan(); }
+        if (kernel().setting_value(8, n, 0, 0)) { st.phase4GotchaMinNotes = n; await save(); void this.plugin.overlayManager?.phase4i?.scan(); }
       }));
       new Setting(box).setName(F.similarToggle).setDesc(F.similarToggleDesc).addToggle((tg) =>
         tg.setValue(st.phase4SimilarNotes !== false).onChange(async (v) => { st.phase4SimilarNotes = v; await save(); void this.plugin.overlayManager?.phase4i?.scan(); }));
@@ -663,7 +604,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
         tg.setValue(st.phase4ReadingHeat !== false).onChange(async (v) => { st.phase4ReadingHeat = v; await save(); }));
       new Setting(box).setName(F.coReadMin).addText((t) => t.setValue(String(st.phase4CoReadMin ?? 3)).onChange(async (v) => {
         const n = Number.parseInt(v, 10);
-        if (Number.isFinite(n) && n >= 1 && n <= 100) { st.phase4CoReadMin = n; await save(); }
+        if (kernel().setting_value(9, n, 0, 0)) { st.phase4CoReadMin = n; await save(); }
       }));
     }
 
@@ -686,13 +627,14 @@ export class ConstellationSettingTab extends PluginSettingTab {
       )
       .addButton((btn) =>
         btn.setButtonText(str.applyPort).onClick(async () => {
-          const parsed = Number.parseInt(pendingPort, 10);
-          if (!Number.isNaN(parsed) && parsed >= 1024 && parsed <= 65535) {
+          const parsed = Number(pendingPort);
+          if (Number.isInteger(parsed) && kernel().setting_value(10, parsed, 0, 0)) {
             this.plugin.settings.port = parsed;
             await this.plugin.saveSettings();
-            this.plugin.restartEventServer();
-            new Notice(str.noticePortApplied(parsed));
-            this.display();
+            this.plugin.restartEventServer(ok => {
+              new Notice(ok ? str.noticePortApplied(parsed) : str.wizardStatusOffline(this.plugin.eventServer.getLastError()));
+              if (statusBox.isConnected) this.display();
+            });
           }
         })
       );
@@ -767,34 +709,10 @@ export class ConstellationSettingTab extends PluginSettingTab {
 
     // 30-Second One-Click AI Integration Snippets & Live Diagnostics
     new Setting(v24Legacy).setName(str.secQuickConnect).setHeading();
-    const port = this.plugin.settings.port || 18923;
-    const tok = this.plugin.settings.authToken?.trim();
-    const authHdrCurl = tok ? ` -H "Authorization: Bearer ${tok}"` : "";
-    const authHdrPy = tok ? `, "Authorization": "Bearer ${tok}"` : "";
+    const port = wPort;
+    const tok = wTok;
     const authHdrPs = tok ? ` -Headers @{Authorization="Bearer ${tok}"}` : "";
-
-    const curlSnippet = `curl -s -X POST http://127.0.0.1:${port}/event -H "Content-Type: application/json"${authHdrCurl} -d '{"bot_id":"Agent-1","state":"writing","phase":"progress","output_path":"README.md","process_label":"Updating note"}'`;
     const psSnippet = `Invoke-RestMethod -Uri "http://127.0.0.1:${port}/event" -Method Post -ContentType "application/json"${authHdrPs} -Body (@{bot_id="Agent-1";state="writing";phase="progress";output_path="README.md";process_label="Updating note"} | ConvertTo-Json)`;
-    const pySnippet = `import urllib.request, json\nreq = urllib.request.Request("http://127.0.0.1:${port}/event", data=json.dumps({"bot_id":"Agent-1","state":"writing","output_path":"README.md","process_label":"Updating note"}).encode(), headers={"Content-Type":"application/json"${authHdrPy}})\nurllib.request.urlopen(req, timeout=2)`;
-    const claudeHookSnippet = JSON.stringify(
-      {
-        hooks: {
-          PostToolUse: [
-            {
-              matcher: "Write|Edit",
-              hooks: [
-                {
-                  type: "command",
-                  command: `curl -s -X POST http://127.0.0.1:${port}/event -H "Content-Type: application/json"${authHdrCurl} -d '{"bot_id":"Claude-Code","state":"writing","output_path":"$CLAUDE_FILE_PATH","tool_name":"Write"}'`,
-                },
-              ],
-            },
-          ],
-        },
-      },
-      null,
-      2
-    );
     const codexHookSnippet = JSON.stringify(
       {
         bot_id: "Codex",
@@ -825,24 +743,24 @@ export class ConstellationSettingTab extends PluginSettingTab {
     new Setting(v24Legacy)
       .setName(str.quickConnectDesc)
       .addButton((b) =>
-        b.setButtonText("Grok Bot").onClick(() => this.copySnippet("Grok Bot", grokBotSnippet))
+        b.setButtonText("Grok Bot").onClick(() => this.cowPy("Grok Bot", grokBotSnippet))
       )
       .addButton((b) =>
         b
           .setButtonText("Claude Code")
-          .onClick(() => this.copySnippet("Claude Code Hook", claudeHookSnippet))
+          .onClick(() => this.cowPy("Claude Code Hook", wHook))
       )
       .addButton((b) =>
-        b.setButtonText("Codex").onClick(() => this.copySnippet("Codex Hook", codexHookSnippet))
+        b.setButtonText("Codex").onClick(() => this.cowPy("Codex Hook", codexHookSnippet))
       );
 
     new Setting(v24Legacy)
       .setName("CLI / SDK")
-      .addButton((b) => b.setButtonText("Python").onClick(() => this.copySnippet("Python", pySnippet)))
+      .addButton((b) => b.setButtonText("Python").onClick(() => this.cowPy("Python", wPy)))
       .addButton((b) =>
-        b.setButtonText("PowerShell").onClick(() => this.copySnippet("PowerShell", psSnippet))
+        b.setButtonText("PowerShell").onClick(() => this.cowPy("PowerShell", psSnippet))
       )
-      .addButton((b) => b.setButtonText("cURL").onClick(() => this.copySnippet("cURL", curlSnippet)))
+      .addButton((b) => b.setButtonText("cURL").onClick(() => this.cowPy("cURL", wCurl)))
       .addButton((b) =>
         b.setButtonText(str.btnCopyDiag).onClick(() => {
           const diag = {
@@ -853,14 +771,18 @@ export class ConstellationSettingTab extends PluginSettingTab {
             lastPacketAt: this.plugin.eventServer.getLastPacketAt(),
             ...this.plugin.overlayManager.getDiagnostics(),
           };
-          this.copySnippet(str.btnCopyDiag, JSON.stringify(diag, null, 2));
+          this.cowPy(str.btnCopyDiag, JSON.stringify(diag, null, 2));
         })
       )
       .addButton((b) =>
         b
-          .setButtonText(str.btnSelfTest)
+          .setButtonText(this.plugin.overlayManager.isTestLoopRunning() ? str.stopTest : str.testPulse)
           .setCta()
-          .onClick(() => this.plugin.sendManualSelfTestPulse())
+          .onClick(() => {
+            const manager = this.plugin.overlayManager;
+            manager.triggerTestPulse();
+            b.setButtonText(manager.isTestLoopRunning() ? str.stopTest : str.testPulse);
+          })
       );
 
     // Tribal Galaxy Layout Presets
@@ -957,7 +879,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
     }
   }
 
-  private renderV24Board(containerEl: HTMLElement): void {
+  private renderV24Board(containerEl: HTMLElement, nativeNodesCount: number): void {
     const st = this.plugin.settings;
     let obs = "";
     try { obs = window.localStorage?.getItem("language") || ""; } catch { obs = ""; }
@@ -1028,20 +950,40 @@ export class ConstellationSettingTab extends PluginSettingTab {
     };
 
     // A — main graph stage
-    const A = section("A", S.secA, "60fps LOD");
-    { const lr = row(A, S.lod); lr.createSpan({ cls: "t1p-v24-chip", text: "1500 " + S.lodNodes }); }
+    const str = getStrings(st.language);
+    const A = section("A", S.secA, "Obsidian");
+    row(A, S.lodNodes).createSpan({ cls: "t1p-v24-chip", text: String(nativeNodesCount) });
     toggle(A, S.healthyPlain, st.enableNodeHealthMarkers === false, (v) => { st.enableNodeHealthMarkers = !v; });
-    const fpsRow = row(A, S.fps);
-    const wave = fpsRow.createDiv({ cls: "t1p-v24-wave", attr: { role: "img", "aria-label": S.fps + " 60fps" } });
-    for (let i = 0; i < 18; i++) wave.createSpan({ cls: "t1p-v24-wave-bar" }).style.height = (40 + Math.round(20 * Math.sin(i * 0.9))) + "%";
-    fpsRow.createSpan({ cls: "t1p-v24-slider-val", text: "60fps" });
+    // Sample the settings window once. Do not claim to measure graph FPS.
+    const fpsRow = row(A, "Obsidian · " + S.fps);
+    const wave = fpsRow.createDiv({ cls: "t1p-v24-wave", attr: { role: "img", "aria-label": S.fps } });
+    const sample = fpsRow.createSpan({ cls: "t1p-v24-slider-val", text: "…" });
+    const view = fpsRow.ownerDocument.defaultView;
+    let start = 0, last = 0, frames = 0;
+    const frame = (now: number) => {
+      if (!view || !wave.isConnected) return;
+      if (!start) start = now;
+      if (last && now > last) {
+        frames++;
+        if (wave.childElementCount >= 18) wave.firstElementChild?.remove();
+        wave.createSpan({ cls: "t1p-v24-wave-bar" }).style.height = Math.min(100, 1200 / (now - last)) + "%";
+        sample.setText(Math.round(1000 * frames / (now - start)) + " fps");
+      }
+      last = now;
+      if (now - start < 1000) view.requestAnimationFrame(frame);
+    };
+    view?.requestAnimationFrame(frame);
 
-    // B — agent live status
     const B = section("B", S.secB, S.sources);
     const srcs = B.createDiv({ cls: "t1p-v24-srcchips" });
-    for (const [ico, label] of [["🤖", S.srcAi], ["🛠", S.srcLocal], ["🔌", S.srcExternal]]) srcs.createSpan({ cls: "t1p-v24-chip is-ok", text: ico + " " + label });
+    const chips: [string, boolean][] = [
+      ["🤖 " + S.srcAi + " · Codex × " + this.plugin.codexUI.tasks.activeCount, this.plugin.codexUI.tasks.activeCount > 0],
+      ["🛠 " + S.srcLocal + " · " + str.setWatchVault, st.watchVaultWrites],
+      ["🔌 " + S.srcExternal + " · HTTP", this.plugin.eventServer.isListening()],
+    ];
+    for (const [label, on] of chips) srcs.createSpan({ cls: "t1p-v24-chip" + (on ? " is-ok" : ""), text: label + (on ? " ✓" : " —") });
     slider(B, "⏳ " + S.stall, st.stalledAfterSec ?? 90, 30, 300, 10, "s", (v) => { st.stalledAfterSec = v; });
-    const dots = row(B, S.conflictRadar);
+    const dots = row(B, S.conflictRadar + " · " + str.visualPreview);
     const dl = dots.createDiv({ cls: "t1p-v24-statedots" });
     for (const [cls, label] of [["is-think", "●"], ["is-stall", "◌"], ["is-off", "✕"], ["is-conflict", "⚡"]]) {
       const d = dl.createSpan({ cls: "t1p-v24-statedot " + cls, text: label });
@@ -1061,27 +1003,33 @@ export class ConstellationSettingTab extends PluginSettingTab {
     C.createDiv({ cls: "t1p-v24-fuse" }).createSpan({ text: "🛡 " + S.fuse });
 
     // D — timeline, daily, black-hole cleanup
-    const D = section("D", S.secD, S.zeroWrite);
+    const D = section("D", S.secD, str.visualPreview);
     const ring = row(D, S.memRing);
     const rg = ring.createDiv({ cls: "t1p-v24-miniring", text: "1h" });
     rg.setAttribute("role", "img");
     const idx = row(D, S.noIndexSetting);
     idx.createSpan({ cls: "t1p-v24-chip is-ok", text: "✕ " + S.noIndex });
     const wz = row(D, S.zeroWrite);
-    wz.createSpan({ cls: "t1p-v24-chip", text: "🕳 >1h · 0" });
+    wz.createSpan({ cls: "t1p-v24-chip", text: "🕳 · " + str.visualPreview });
 
     // E — safety boundary + probes
-    const E = section("E", S.secE, "🔒 " + S.redactLocked);
+    const E = section("E", S.secE, str.visualPreview);
     const locks = E.createDiv({ cls: "t1p-v24-locks" });
     locks.createSpan({ cls: "t1p-v24-chip is-lock", text: "🔒 " + S.l3Uuid });
     locks.createSpan({ cls: "t1p-v24-chip is-lock", text: "🔒 " + S.l3Mc04 });
     for (const p of st.protectedPaths || []) locks.createSpan({ cls: "t1p-v24-chip is-lock", text: "🔒 " + p });
-    const probes = E.createDiv({ cls: "t1p-v24-probes", attr: { title: S.probes } });
+    const probes = E.createDiv({ cls: "t1p-v24-probes", attr: { title: str.visualPreview } });
     for (const [ico, label] of [["⚡", S.probeConflict], ["↻", S.probeRecur], ["⏳", S.probeStall], ["⚪", S.probeOffline], ["🟢", S.probeHeal], ["🛡", S.probeCollide], ["🔒", S.probeRedact], ["↺", S.probeReset]]) {
       const p = probes.createDiv({ cls: "t1p-v24-probe", attr: { role: "button", tabindex: "0", title: label, "aria-label": label } });
       p.createSpan({ cls: "t1p-v24-probe-ico", text: ico });
       p.createSpan({ cls: "t1p-v24-probe-label", text: label });
-      p.addEventListener("click", () => { p.toggleClass("is-fired", true); window.setTimeout(() => p.toggleClass("is-fired", false), 900); });
+      const preview = () => {
+        p.toggleClass("is-fired", true);
+        window.setTimeout(() => p.toggleClass("is-fired", false), 900);
+        new Notice(str.visualPreview + " · " + label, 1300);
+      };
+      p.addEventListener("click", preview);
+      p.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); preview(); } });
     }
   }
 }

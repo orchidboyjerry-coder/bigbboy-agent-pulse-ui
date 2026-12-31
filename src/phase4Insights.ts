@@ -1,3 +1,4 @@
+import { textPrefix, floats, plan, eraseText, kernel, putText, words, ranked } from "./pulseKernel";
 /**
  * Phase 4 — Knowledge Evolution & Smart Insights. Pure, deterministic, read-only logic:
  * recurring gotcha radar, duplicate/similar note merge suggestions, reading heat & co-occurrence
@@ -78,34 +79,44 @@ export function extractGotchaSignatures(note: InsightNote): Map<string, string> 
     const item = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
     if (inGotchaSection && item) {
       const p = normalizePhrase(item[1]);
-      if (p.length >= 6) out.set("phrase:" + p.slice(0, 120), item[1].trim().slice(0, 120));
+      if (p.length >= 6) out.set("phrase:" + textPrefix(p, 120), textPrefix(item[1].trim(), 120));
     }
     const err = line.match(/\b(?:error|failed|failure|exception)\b[:\s]+(.{6,140})/i);
     if (err) {
       const p = normalizePhrase(err[1]);
-      if (p.length >= 6) out.set("phrase:" + p.slice(0, 120), err[1].trim().slice(0, 120));
+      if (p.length >= 6) out.set("phrase:" + textPrefix(p, 120), textPrefix(err[1].trim(), 120));
     }
   }
   return out;
 }
 
+function ordinals(keys: string[]) {
+  const indexed = [...new Set(keys)].sort();
+  return { indexed, ids:new Map(indexed.map((name,i)=>[name,i])) };
+}
+
 export function findRecurringGotchas(notes: InsightNote[], minNotes = 2, exempt?: string[]): GotchaCluster[] {
-  const min = Math.max(2, Math.floor(minNotes || 2));
-  const map = new Map<string, { label: string; notes: Set<string>; occurrences: number }>();
+  const hits: [string,string,string][] = [];
   for (const n of notes) {
     if (isExemptPath(n.path, exempt)) continue;
-    for (const [sig, label] of extractGotchaSignatures(n)) {
-      const cur = map.get(sig) || { label, notes: new Set<string>(), occurrences: 0 };
-      cur.notes.add(n.path);
-      cur.occurrences++;
-      map.set(sig, cur);
-    }
+    for (const [sig,label] of extractGotchaSignatures(n)) hits.push([sig,n.path,label]);
   }
-  const out: GotchaCluster[] = [];
-  for (const [signature, v] of map) {
-    if (v.notes.size >= min) out.push({ signature, label: v.label, notes: [...v.notes].sort(), occurrences: v.occurrences });
+  if (!hits.length) return [];
+  const keys=ordinals(hits.map(v=>v[0])), paths=ordinals(hits.map(v=>v[1]));
+  const size=hits.length*4, input=words(size);
+  for (let i=0;i<hits.length;i++) {
+    input[2*i]=keys.ids.get(hits[i][0])!;
+    input[2*i+1]=paths.ids.get(hits[i][1])!;
   }
-  return out.sort((a, b) => b.notes.length - a.notes.length || (a.signature < b.signature ? -1 : 1));
+  const end=kernel().recurring(hits.length,minNotes), v=words(size);
+  const out:GotchaCluster[]=[];
+  for (let i=0;i<end;) {
+    const [signature,,label]=hits[v[i++]], occurrences=v[i++], n=v[i++];
+    const files=Array.from(v.subarray(i,i+n),id=>paths.indexed[id]);
+    out.push({signature,label,notes:files,occurrences});
+    i+=n;
+  }
+  return out;
 }
 
 // ---------------- Duplicate / similar notes ----------------
@@ -136,31 +147,28 @@ function stripBody(content: string): string {
 }
 
 /** Tokens: latin/digit words plus CJK character bigrams. */
-export function tokenize(text: string): Set<string> {
+function spans(text: string, title: boolean): Set<string> {
   const out = new Set<string>();
-  for (const m of text.matchAll(/[a-z0-9_]{2,}/g)) out.add(m[0]);
-  for (const m of text.matchAll(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+/g)) {
-    const s = m[0];
-    if (s.length === 1) out.add(s);
-    for (let i = 0; i + 1 < s.length; i++) out.add(s.slice(i, i + 2));
-  }
+  if (!text) return out;
+  const max = text.length * 2;
+  words(max); putText(text);
+  try {
+    const n = kernel().tokens(text.length, +title);
+    const raw = words(max);
+    for (let i = 0; i < n; i += 2)out.add(text.slice(raw[i], raw[i + 1]));
+  } finally { eraseText(text.length); }
   return out;
 }
+
+export function tokenize(text: string) { return spans(text, false); }
 
 export function jaccard<T>(a: Set<T>, b: Set<T>): number {
-  if (a.size === 0 && b.size === 0) return 0;
-  let inter = 0;
-  for (const x of a) if (b.has(x)) inter++;
-  return inter / (a.size + b.size - inter);
+  let matches = 0;
+  for (const item of a) if (b.has(item)) matches++;
+  return kernel().overlap(a.size, b.size, matches);
 }
 
-function trigrams(s: string): Set<string> {
-  const out = new Set<string>();
-  const t = "^" + s + "$";
-  if (s.length < 2) { if (s) out.add(s); return out; }
-  for (let i = 0; i + 3 <= t.length; i++) out.add(t.slice(i, i + 3));
-  return out;
-}
+function trigrams(s: string) { return spans("^" + s + "$", true); }
 
 export function titleSimilarity(a: string, b: string): number {
   const x = normalizeTitle(a), y = normalizeTitle(b);
@@ -177,29 +185,64 @@ export interface SimilarityOptions {
   exempt?: string[];
 }
 
-export function findSimilarNotes(notes: InsightNote[], opts: SimilarityOptions = {}): MergeSuggestion[] {
-  const threshold = opts.threshold ?? 0.72;
-  const minChars = opts.minChars ?? 30;
-  const usable = notes
-    .filter((n) => !isExemptPath(n.path, opts.exempt))
-    .map((n) => ({ n, body: stripBody(n.content) }))
-    .filter((x) => x.body.replace(/\s+/g, "").length >= minChars)
-    .slice(0, opts.maxNotes ?? 1500)
-    .map((x) => ({ ...x, tokens: tokenize(x.body), title: normalizeTitle(x.n.basename) }));
-  const out: MergeSuggestion[] = [];
-  for (let i = 0; i < usable.length; i++) {
-    for (let j = i + 1; j < usable.length; j++) {
-      const A = usable[i], B = usable[j];
-      const titleScore = A.title && B.title ? (A.title === B.title ? 1 : jaccard(trigrams(A.title), trigrams(B.title))) : 0;
-      const bodyScore = jaccard(A.tokens, B.tokens);
-      const score = Math.round(Math.max(bodyScore, 0.3 * titleScore + 0.7 * bodyScore) * 1000) / 1000;
-      if (score < threshold) continue;
-      const shared = [...A.tokens].filter((t) => B.tokens.has(t)).sort((p, q) => q.length - p.length || (p < q ? -1 : 1)).slice(0, 6);
-      const [a, b] = A.n.path < B.n.path ? [A.n.path, B.n.path] : [B.n.path, A.n.path];
-      out.push({ a, b, score, titleScore: Math.round(titleScore * 1000) / 1000, bodyScore: Math.round(bodyScore * 1000) / 1000, shared });
-    }
+interface PairNote { path: string; tokens: Set<string>; title: Set<string> }
+
+/** Prepare once during the normal asynchronous file walk; no second Vault read. */
+export class SimilarityScan {
+  private notes: PairNote[] = [];
+  constructor(private options: SimilarityOptions = {}) { }
+  public add(n: InsightNote) {
+    if (this.notes.length >= (this.options.maxNotes ?? 1500)) return;
+    const body = stripBody(n.content);
+    if (body.replace(/\s+/g, "").length < (this.options.minChars ?? 30)) return;
+    this.notes.push({ path: n.path, tokens: tokenize(body), title: trigrams(normalizeTitle(n.basename)) });
   }
-  return out.sort((x, y) => y.score - x.score || (x.a < y.a ? -1 : 1)).slice(0, opts.maxResults ?? 50);
+  public results(): MergeSuggestion[] {
+    const notes = this.notes, n = notes.length;
+    if (n < 2) return [];
+    const size = n * (n - 1) / 2;
+    const requested = this.options.maxResults ?? 50;
+    const limit = Math.min(size, requested < 0 ? size : Math.trunc(requested));
+    if (!limit) return [];
+    const order = new Map(notes.map(v => v.path).sort().map((p, i) => [p, i]));
+    const body = new Map<string, number>(), titles = new Map<string, number>();
+    let length = 3 * n;
+    for (const note of notes) length += note.tokens.size + note.title.size;
+    length = Math.max(length, 5 * limit);
+    const packed = words(length);
+    let cursor = n;
+    const add = (values: Set<string>, map: Map<string, number>) => {
+      for (const key of values) {
+        let id = map.get(key);
+        if (id === undefined) { id = map.size; map.set(key, id); }
+        packed[cursor++] = id;
+      }
+    };
+    for (let i = 0; i < n; i++) {
+      const note = notes[i];
+      packed[i] = order.get(note.path)!;
+      packed[cursor++] = note.tokens.size;
+      packed[cursor++] = note.title.size;
+      add(note.tokens, body); add(note.title, titles);
+    }
+    const pairs = kernel().similar(n, body.size, titles.size, this.options.threshold ?? 0.72, limit);
+    const v = words(length);
+    const results: MergeSuggestion[] = [];
+    for (let i = 0; i < pairs * 5; i += 5) {
+      const x = notes[v[i]], y = notes[v[i + 1]];
+      const [a, b] = x.path < y.path ? [x.path, y.path] : [y.path, x.path];
+      const shared = [...x.tokens].filter(t => y.tokens.has(t))
+        .sort((p, q) => q.length - p.length || (p < q ? -1 : 1)).slice(0, 6);
+      results.push({ a, b, score: v[i + 2] / 1000, titleScore: v[i + 3] / 1000, bodyScore: v[i + 4] / 1000, shared });
+    }
+    return requested < 0 ? results.slice(0, requested) : results;
+  }
+}
+
+export function findSimilarNotes(notes: InsightNote[], opts: SimilarityOptions = {}): MergeSuggestion[] {
+  const scan = new SimilarityScan(opts);
+  for (const n of notes) if (!isExemptPath(n.path, opts.exempt)) scan.add(n);
+  return scan.results();
 }
 
 // ---------------- Reading heat & co-occurrence ----------------
@@ -213,6 +256,11 @@ export interface CoReadSuggestion {
 export class ReadingTracker {
   private heat = new Map<string, number>();
   private pairs = new Map<string, number>();
+  private pairRevision = 0;
+  private heatOrder?: Array<{ path: string; count: number }>;
+
+  /** Consecutive opens may change heat without introducing a co-read. */
+  public get coReadRevision(): number { return this.pairRevision; }
   private session: string[] = [];
   private lastTs = 0;
   public readonly sessionGapMs: number;
@@ -224,34 +272,34 @@ export class ReadingTracker {
   /** Record a note open. Notes opened within sessionGapMs of each other belong to one reading session. */
   public recordOpen(path: string, ts = Date.now()): void {
     if (!path || isProtectedUuidPath(path)) return;
-    if (ts - this.lastTs > this.sessionGapMs) this.session = [];
-    this.lastTs = ts;
-    this.heat.set(path, (this.heat.get(path) || 0) + 1);
-    if (this.session[this.session.length - 1] === path) return;
-    for (const other of new Set(this.session)) {
-      if (other === path) continue;
-      const key = other < path ? other + "\u0000" + path : path + "\u0000" + other;
-      this.pairs.set(key, (this.pairs.get(key) || 0) + 1);
-    }
-    this.session.push(path);
-    if (this.session.length > 50) this.session.shift();
+    const counts=this.session.map(other =>
+      this.pairs.get(other+"\u0000"+path) ?? this.pairs.get(path+"\u0000"+other) ?? 0);
+    const [total,session,updates] = plan<[number,string[],[string,string,number][]]>("read-open",
+      [path,ts-this.lastTs,this.sessionGapMs,this.heatOf(path),this.session,counts]);
+    this.lastTs=ts;
+    this.session=session;
+    this.heat.set(path,total);
+    this.heatOrder = undefined;
+    if (updates.length) this.pairRevision++;
+    for (const [a,b,count] of updates) this.pairs.set(a+"\u0000"+b,count);
   }
 
   public heatOf(path: string): number {
     return this.heat.get(path) || 0;
   }
 
+  private rankedHeat() {
+    return this.heatOrder ??= ranked(Array.from(this.heat, ([path, count]) => ({ path, count })), v => v.path, v => v.count);
+  }
+
   public topHeat(n = 10): Array<{ path: string; count: number }> {
-    return [...this.heat.entries()]
-      .map(([path, count]) => ({ path, count }))
-      .sort((a, b) => b.count - a.count || (a.path < b.path ? -1 : 1))
-      .slice(0, n);
+    // Only copy the small requested prefix. Consumers may sort or edit it.
+    const rows = this.rankedHeat();
+    return rows.slice(0, n < 0 ? Math.max(0, rows.length + n) : n).map(row => ({ ...row }));
   }
 
   public maxHeat(): number {
-    let m = 0;
-    for (const v of this.heat.values()) m = Math.max(m, v);
-    return m;
+    return this.rankedHeat()[0]?.count ?? 0;
   }
 
   /** 0..1 relative heat. */
@@ -261,14 +309,23 @@ export class ReadingTracker {
   }
 
   public coReadSuggestions(linked: (a: string, b: string) => boolean, minCount = 3, limit = 20): CoReadSuggestion[] {
-    const out: CoReadSuggestion[] = [];
-    for (const [key, count] of this.pairs) {
-      if (count < Math.max(1, minCount)) continue;
-      const [a, b] = key.split("\u0000");
-      if (linked(a, b) || linked(b, a)) continue;
-      out.push({ a, b, count });
+    if (!this.pairs.size) return [];
+    const pairs = Array.from(this.pairs, ([key,count]) => {
+      const [a,b]=key.split("\u0000");
+      return {a,b,count};
+    });
+    // Resolve host callbacks first: a callback can re-enter the Wasm module.
+    const links = pairs.map(p=>[+linked(p.a,p.b),+linked(p.b,p.a)]);
+    const order=ordinals(pairs.map(p=>p.a)).ids;
+    const size=pairs.length*4, input=floats(size);
+    for (let i=0;i<pairs.length;i++){
+      input[4*i]=pairs[i].count;
+      input[4*i+1]=order.get(pairs[i].a)!;
+      input[4*i+2]=links[i][0];
+      input[4*i+3]=links[i][1];
     }
-    return out.sort((x, y) => y.count - x.count || (x.a < y.a ? -1 : 1)).slice(0, limit);
+    const n=kernel().co_read(pairs.length,minCount, Math.min(limit,pairs.length));
+    return Array.from(floats(size).subarray(0,n),i=>pairs[i]);
   }
 
   public snapshot(): { heat: Record<string, number> } {
@@ -277,6 +334,7 @@ export class ReadingTracker {
 
   public restore(s: { heat?: Record<string, number> } | undefined): void {
     if (!s || !s.heat) return;
+    this.heatOrder = undefined;
     for (const [k, v] of Object.entries(s.heat)) if (typeof v === "number" && v > 0 && !isProtectedUuidPath(k)) this.heat.set(k, v);
   }
 }

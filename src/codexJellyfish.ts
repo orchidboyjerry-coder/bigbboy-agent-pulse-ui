@@ -1,13 +1,11 @@
-import { drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
-import { getRuntimeStrings, getStrings } from "./i18n";
+import { kernel, floats } from "./pulseKernel";
+import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
+import { getRuntimeStrings, getStrings, getExtStrings } from "./i18n";
+import { cx as codexLabel } from "./codexI18n";
 import { chooseZoneStation, pushOutOfZones, EyeballZones } from "./graphLayout";
 import {
   computeEyeballGaze,
   computeMultiNodeCentroid,
-  evalCapillaryDelayedFill,
-  evalIdleGazeStep,
-  evalPullCurve,
-  evalVesselBloodSurge,
   EYEBALL_MAX_GAZE_RATIO,
   EYEBALL_IDLE_GAZE_MIN_R,
   EYEBALL_IDLE_GAZE_MAX_R,
@@ -17,7 +15,6 @@ import {
   stepPupilRatio,
   EYEBALL_RADIUS,
   EYEBALL_SCALE_UP,
-  TRAILING_VESSEL_SPECS,
   VesselTips,
   EyeballGazeState,
   getVesselFlowSpec,
@@ -26,13 +23,11 @@ import {
   evalHeartbeatDoublePeak,
   stepOrganicBody,
   computeAnticipationSec,
-  evalSaccadeProgress,
+  evalSaccadePoint,
   saccadeDurationSec,
   evalFixationMicroMotion,
-  evalCircuitVeinCurrent,
   createCuriosityState,
   stepCuriosity,
-  stepElasticRetraction,
   estimateCameraShift,
   OrganicBodyState,
   CuriosityState,
@@ -55,13 +50,22 @@ export interface CodexJellyfishTargetInput {
 }
 
 export interface CodexJellyfishSignal {
-  state: "reading" | "thinking" | "writing" | "command" | "waiting" | "error" | "complete";
+  /** A native dispatch owns its targets independently of file-tail activity. */
+  taskId?: string;
+  threadId?: string;
+  observerName?: string;
+  terminal?: boolean;
+  activityOnly?: boolean;
+  replayOnly?: boolean;
+  state: "reading" | "thinking" | "writing" | "command" | "waiting" | "error" | "complete" | "cancelled";
   targets: CodexJellyfishTargetInput[];
   contextLoad?: number; // 0..1
   label?: string;
   alertReason?: string;
   protectedHit?: boolean;
   isTest?: boolean;
+  /** True only when the scheduler deliberately starts a new sample. */
+  demoRound?: boolean;
   ttlMs?: number;
   cwd?: string;
   isExternalRepo?: boolean;
@@ -78,6 +82,7 @@ export interface CodexJellyfishHoverInfo {
 }
 
 export interface CodexHistoryEntry {
+  taskId?: string;
   ts: number;
   state: CodexJellyfishSignal["state"];
   label: string;
@@ -97,6 +102,7 @@ export interface CodexHistoryEntry {
 }
 
 export interface CodexJellyfishInspectSnapshot {
+  observerName?: string;
   visible: boolean;
   brainPt: ScreenPoint | null;
   state: CodexJellyfishSignal["state"];
@@ -122,13 +128,15 @@ export interface CodexJellyfishInspectSnapshot {
 }
 
 interface ActiveTarget {
+  taskId?: string;
+  threadId?: string;
   query: string;
   mode: CodexTargetMode;
   dashed: boolean;
   label: string;
   protectedHit: boolean;
   expiresAt: number;
-  updatedAt: number;
+  observation: number;
   isTest: boolean;
 }
 
@@ -160,31 +168,10 @@ interface RetractingTentacle {
 }
 
 /** Section 18 eyeball-only states. */
-export type EyeMood = "none" | "think" | "wait" | "error" | "pending" | "summon" | "complete";
-
-// Multi-segment kinematic physics chain for the strictly 2 trailing blood vessels (1 artery + 1 vein)
-interface ChainTentacle {
-  anchorX: number;
-  anchorY: number;
-  segLen: number;
-  baseWidth: number;
-  vesselKind: "artery" | "vein";
-  fanRad: number;
-  phase: number;
-  pts: Array<{ x: number; y: number }>;
-  prevPts: Array<{ x: number; y: number }>;
-}
+export type EyeMood = "none" | "command" | "cancelled" | "think" | "wait" | "error" | "pending" | "summon" | "complete";
 
 type CodexGateMode = "normal" | "handover" | "alert";
 type MovePhase = "hover" | "orient" | "cast" | "latch" | "pull" | "settle";
-
-interface ScleraVeinSpec {
-  pts: Array<[number, number]>;
-  band: "artery" | "vein" | "iris";
-  phaseOffset: number;
-  padAtEnd: boolean;
-  level: "trunk" | "branch";
-}
 
 interface Palette {
   bgCutout: string;
@@ -398,33 +385,34 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
  * directly onto the iris center (gx, gy, sqrt(1 - gx^2 - gy^2)).
  * Guarantees sclera PCB veins stay 100% locked to the iris & pupil at every gaze angle.
  */
-function rotateSphereGaze(pt: [number, number, number], gx: number, gy: number): { x: number; y: number; z: number } {
-  const [x, y, z] = pt;
-  const dRaw = Math.hypot(gx, gy);
-  if (dRaw < 1e-6) return { x, y, z };
-  const d = Math.min(0.96, dRaw);
-  const ux = gx / dRaw;
-  const uy = gy / dRaw;
-  const cosA = Math.sqrt(Math.max(0.01, 1 - d * d));
-  const sinA = d;
-  // Decompose (x, y) into component parallel (p) and perpendicular (q) to gaze axis u=(ux, uy)
-  const p = x * ux + y * uy;
-  const q = -x * uy + y * ux;
-  const pRot = p * cosA + z * sinA;
-  const zRot = -p * sinA + z * cosA;
-  return {
-    x: pRot * ux - q * uy,
-    y: pRot * uy + q * ux,
-    z: zRot,
-  };
+const boundMeshes = new WeakSet<object>();
+const sphereSize = SPHERE_TRACES.reduce((n, t) => n + t.pts3d.length + Number(!!t.pad) + Number(!!t.midPad), 0);
+function projectCircuits(gx: number, gy: number, time: number, surge: number, packets: number) {
+  const engine = kernel();
+  if (!boundMeshes.has(engine)) {
+    const mesh = floats(sphereSize * 5);
+    let i = 0;
+    const put = (p: [number, number, number], u: number, phase: number) => {
+      mesh[i++] = p[0]; mesh[i++] = p[1]; mesh[i++] = p[2]; mesh[i++] = u; mesh[i++] = phase;
+    };
+    for (const t of SPHERE_TRACES) {
+      const n = t.pts3d.length;
+      for (let j = 0; j < n; j++)put(t.pts3d[j], (j + 0.5) / Math.max(1, n - 1), t.phase);
+      if (t.pad) put(t.pad.pt, 0.86, t.phase);
+      if (t.midPad) put(t.midPad.pt, 0.46, t.phase);
+    }
+    engine.set_sphere(sphereSize);
+    boundMeshes.add(engine);
+  }
+  const projected = floats(sphereSize * 4);
+  engine.sphere_frame(gx, gy, time, surge, packets);
+  return projected;
 }
+
 
 const IDLE_FADE_DELAY_MS = 15000;
 const FADE_OUT_MS = 850;
 const STALL_ALERT_MS = 25000;
-const DEBOUNCE_MS = 240;
-const CLUSTER_RADIUS_PX = 250;
-const CHAIN_SEGS = 9;
 
 function modePriority(m: CodexTargetMode): number {
   if (m === "error") return 4;
@@ -438,76 +426,6 @@ function basenameOf(p: string): string {
   const idx = norm.lastIndexOf("/");
   const base = idx >= 0 ? norm.slice(idx + 1) : norm;
   return base.replace(/\.md$/i, "");
-}
-
-function easeOutExpo(t: number): number {
-  const u = Math.max(0, Math.min(1, t));
-  return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u);
-}
-
-/**
- * Orthographic 3D sphere projection for sclera circuit traces (base radius 25):
- * points nearer the limb compress radially, so traces read as wrapped on the sphere.
- */
-function projectScleraSphere(pt: [number, number]): [number, number] {
-  const Rb = 25;
-  const r = Math.hypot(pt[0], pt[1]);
-  if (r < 1e-6) return [pt[0], pt[1]];
-  const n = Math.min(1, r / Rb);
-  const sr = Rb * Math.sin((n * Math.PI) / 2);
-  const k = sr / r;
-  return [pt[0] * k, pt[1] * k];
-}
-
-
-/** Catmull-Rom smoothing of a soft chain into a dense polyline (keeps exact endpoints). */
-function smoothChainPoints(pts: Array<{ x: number; y: number }>, sub = 4): Array<{ x: number; y: number }> {
-  if (pts.length < 3) return pts.map((p) => ({ x: p.x, y: p.y }));
-  const out: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    for (let k = 0; k < sub; k++) {
-      const t = k / sub;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      out.push({
-        x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
-        y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
-      });
-    }
-  }
-  const last = pts[pts.length - 1];
-  out.push({ x: last.x, y: last.y });
-  return out;
-}
-
-function samplePolyline(pts: Array<[number, number]>, u: number): { x: number; y: number } {
-  const clamped = Math.max(0, Math.min(1, u));
-  if (pts.length === 1) return { x: pts[0][0], y: pts[0][1] };
-  let total = 0;
-  const segLens: number[] = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-    segLens.push(l);
-    total += l;
-  }
-  if (total <= 0.001) return { x: pts[0][0], y: pts[0][1] };
-  let dist = clamped * total;
-  for (let i = 0; i < segLens.length; i++) {
-    if (dist <= segLens[i] || i === segLens.length - 1) {
-      const f = segLens[i] > 0.001 ? Math.max(0, Math.min(1, dist / segLens[i])) : 0;
-      return {
-        x: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
-        y: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
-      };
-    }
-    dist -= segLens[i];
-  }
-  const last = pts[pts.length - 1];
-  return { x: last[0], y: last[1] };
 }
 
 /**
@@ -524,46 +442,32 @@ export function hitTestTentacleCurve(
   maxT = 0.90
 ): number | null {
   if (pts.length < 2) return null;
-  const segCount = pts.length - 1;
-  let best = maxDist;
-  let hit = false;
-  for (let i = 0; i < segCount; i++) {
-    const t0 = i / segCount;
-    const t1 = (i + 1) / segCount;
-    if (t1 < minT || t0 > maxT) continue;
-    const a = pts[i];
-    const b = pts[i + 1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const lenSq = dx * dx + dy * dy;
-    let localU = lenSq < 1e-6 ? 0 : ((mx - a.x) * dx + (my - a.y) * dy) / lenSq;
-    localU = Math.max(0, Math.min(1, localU));
-    const globalT = t0 + localU * (t1 - t0);
-    if (globalT < minT) {
-      localU = Math.max(0, Math.min(1, (minT - t0) / Math.max(1e-6, t1 - t0)));
-    } else if (globalT > maxT) {
-      localU = Math.max(0, Math.min(1, (maxT - t0) / Math.max(1e-6, t1 - t0)));
-    }
-    const px = a.x + dx * localU;
-    const py = a.y + dy * localU;
-    const d = Math.hypot(mx - px, my - py);
-    if (d < best) {
-      best = d;
-      hit = true;
-    }
+  const points = floats(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    points[2 * i] = pts[i].x;
+    points[2 * i + 1] = pts[i].y;
   }
-  return hit ? best : null;
+  const distance = kernel().curve_distance(pts.length, mx, my, maxDist, minT, maxT);
+  return distance < 0 ? null : distance;
 }
 
 export class CodexJellyfishRenderer {
   private targets = new Map<string, ActiveTarget>();
   private state: CodexJellyfishSignal["state"] = "reading";
-  private contextLoad = 0.18;
+  // -1 means the runtime has supplied no measurement. Zero is a valid sample.
+  private contextLoad = -1;
+  private workUntil = 0;
+  private observation = 0;
+  private terminal = false;
+  private manualFocus?: { node: string; detail: string; until: number };
+  private blinkAt = 3.7;
+  private aperture = 0;
   private detailLabel = "";
   private alertReason = "";
   private hasAlert = false;
   private consecutiveErrors = 0;
   private isTest = false;
+  private observerName?: string;
   private active = false;
   private language = "auto";
 
@@ -620,8 +524,7 @@ export class CodexJellyfishRenderer {
     stretchAngle: number;
     currentSurge: number;
   } | null = null;
-  private lastTargetComputeAt = 0;
-  private lastPerfNow = 0;
+  private lastPerfNow = NaN;
   private currentAlpha = 0;
   private appearAlpha = 0;
   private currentScale = 2.0;
@@ -631,8 +534,6 @@ export class CodexJellyfishRenderer {
 
   // 6-stage biological locomotion state machine
   private movePhase: MovePhase = "hover";
-  private phaseElapsed = 0;
-  private pullDuration = 0.62;
   private pullStartX = 0;
   private pullStartY = 0;
   private pullEndX = 0;
@@ -641,7 +542,6 @@ export class CodexJellyfishRenderer {
   private overshootY = 0;
   private grappleHookPt: ScreenPoint = { x: 0, y: 0 };
   private grappleHookMode: CodexTargetMode = "write";
-  private grappleHookFlash = 0;
 
   // Underwater inertia visuals: brake wake & return propulsion jet ring
   private brakeWakeProg = 0;
@@ -654,33 +554,26 @@ export class CodexJellyfishRenderer {
   private jetRingActive = false;
   private jetRingX = 0;
   private jetRingY = 0;
-  private jetRingAngle = 0;
   private jetRingStrength = 0;
 
   // 2.5D spherical eyeball gaze & slow lifelike idle looking state (NO whole-body rotation!)
   private gazeNormX = 0.52;
   private gazeNormY = -0.34;
-  private idleGazeFromX = 0.52;
-  private idleGazeFromY = -0.34;
   private idleGazeToX = 0.52;
   private idleGazeToY = -0.34;
-  private idleGazePhase: "gliding" | "lingering" = "lingering";
   private idleGazeElapsed = 0;
   private idleGazeDuration = 2.1;
   private idleGazeSeed = 20261226;
 
-  private focusIndex = 0;
-  private focusTimer = 0;
   private focusNodeId = "";
   private focusFlash = 0;
   private heartbeatPhase = 0;
-  private tentacleReach = new Map<string, number>();
   private retracting: RetractingTentacle[] = [];
-  private chains: ChainTentacle[] = [];
 
   // Organic biomechanics state
   private body: OrganicBodyState = { x: 0, y: 0, vx: 0, vy: 0, anticipation: 0, arcSign: 1, tripStartX: 0, tripStartY: 0 };
   private simTime = 0;
+  private gazeTime = 0;
   private destX = 0;
   private destY = 0;
   private destInit = false;
@@ -706,15 +599,20 @@ export class CodexJellyfishRenderer {
   private microSaccX = 0;
   private microSaccY = 0;
   private microNextIn = 0.6;
-  private attentionTimer = 0;
-  private attentionDwell = 1.4;
-  private attentionNodeId = "";
+  private harvestAngle = NaN;
+  private pausedBearing = NaN;
+  private harvestSince = 0;
+  // One pass per connection, independent of endpoint order and camera motion.
+  private attention = { seen: new Set<string>(), current: "", elapsed: 0, task: "" };
+  private patrolAttention = { seen: new Set<string>(), current: "", elapsed: 0 };
+  private resetAttention(task = ""): void {
+    this.attention = { seen: new Set<string>(), current: "", elapsed: 0, task };
+  }
   private startledWide = 0;
   private circuitSurge = 0;
   private curiosity: CuriosityState = createCuriosityState();
   private followHoldX = 0;
   private followHoldY = 0;
-  private followHoldValid = false;
   private followHoldSpotId = "";
   private externalRepo = false;
   private protectedSignal = false;
@@ -722,13 +620,8 @@ export class CodexJellyfishRenderer {
   private summonPt: ScreenPoint | null = null;
   private completeAt = -1e9;
   private eyeMood: EyeMood = "none";
-  private vesselBorn = new Map<string, number>();
-  private vesselBornPerf = new Map<string, number>();
-  private vesselTouch = new Map<string, number>();
-  private vesselStyleMem = new Map<string, VesselStyle>();
   /** Section 22: vessels actually drawn on the last frame (keyed by node). */
-  private vesselDrawn = new Map<string, { style: VesselStyle; seed: number; widthK: number; born: number; reach: number; pt: ScreenPoint }>();
-  private vesselRetractPerf = -1;
+  private vesselDrawn = new Map<string, { style: VesselStyle; seed: number; widthK: number; born: number; reach: number; pt: ScreenPoint; touchedAt?: number }>();
   private errorFlashAt = new Map<string, number>();
   private curiosityCands: CuriosityCandidate[] = [];
   private camIds: string[] = [];
@@ -736,8 +629,6 @@ export class CodexJellyfishRenderer {
   private camPrevY: number[] = [];
   private camNextX: number[] = [];
   private camNextY: number[] = [];
-  private camScratchX: number[] = [];
-  private camScratchY: number[] = [];
   private camScale = 0;
   private pendingNudgeX = 0;
   private pendingNudgeY = 0;
@@ -754,234 +645,62 @@ export class CodexJellyfishRenderer {
   // Inspector & replay timeline state
   private cwd = "";
   private history: CodexHistoryEntry[] = [];
+  private beforeTimeline?: ReturnType<CodexJellyfishRenderer["liveState"]>;
   private replayActive = false;
   private replayPaused = false;
   private replayElapsedMs = 0;
   private replayDurationMs = 5000;
   private replayLastIndex = -1;
 
-  constructor() {
-    this.initChainSpecs();
-  }
-
   private nextIdleRand(): number {
     this.idleGazeSeed = (Math.imul(this.idleGazeSeed, 1664525) + 1013904223) >>> 0;
     return this.idleGazeSeed / 4294967296;
   }
 
-  private initChainSpecs(): void {
-    // Strictly 2 clean trailing blood vessels emerging from ONE compact lower-left rear root:
-    // Vessel 0 = Artery Red (#E05252 wall / #FB7185 core, SEND / OUTPUT)
-    // Vessel 1 = Vein Blue (#4895C9 wall / #38BDF8 core, RECEIVE / INTAKE)
-    const defs = TRAILING_VESSEL_SPECS;
-    this.chains = defs.map((d) => ({
-      anchorX: d.anchorX,
-      anchorY: d.anchorY,
-      segLen: d.segLen,
-      baseWidth: d.baseWidth,
-      vesselKind: d.vesselKind,
-      fanRad: d.fanRad,
-      phase: d.phase,
-      pts: [],
-      prevPts: [],
-    }));
+  private liveState() {
+    const { targets, state, contextLoad, detailLabel, alertReason, hasAlert, isTest, observerName, active,
+      lastEventAt, workUntil, observation, terminal, idleSince, externalRepo, protectedSignal, cwd, consecutiveErrors, completeAt } = this;
+    return { targets, state, contextLoad, detailLabel, alertReason, hasAlert, isTest, observerName, active,
+      lastEventAt, workUntil, observation, terminal, idleSince, externalRepo, protectedSignal, cwd, consecutiveErrors, completeAt, attention: this.attention };
   }
 
-  private trailAngle = Math.PI * 0.72;
-  private trailReady = false;
-  private lastChainScale = 0;
-
-  private chainRoot(cx: number, cy: number, s: number, ch: ChainTentacle): { x: number; y: number } {
-    const ang = this.trailAngle + ch.fanRad * 0.65;
-    const rr = EYEBALL_R * 0.78 * s;
-    return { x: cx + Math.cos(ang) * rr, y: cy + Math.sin(ang) * rr };
+  public endTimelinePreview(): void {
+    if (!this.beforeTimeline) return;
+    Object.assign(this, this.beforeTimeline);
+    this.beforeTimeline = undefined;
   }
 
-  private resetChainPositions(cx: number, cy: number, s: number): void {
-    for (const ch of this.chains) {
-      ch.pts = [];
-      ch.prevPts = [];
-      const root = this.chainRoot(cx, cy, s, ch);
-      const dx = Math.cos(this.trailAngle + ch.fanRad);
-      const dy = Math.sin(this.trailAngle + ch.fanRad);
-      for (let i = 0; i <= CHAIN_SEGS; i++) {
-        const px = root.x + dx * (i * ch.segLen * s);
-        const py = root.y + dy * (i * ch.segLen * s);
-        ch.pts.push({ x: px, y: py });
-        ch.prevPts.push({ x: px, y: py });
+  /** Live state can receive signals for hours without drawing a frame during a demo. */
+  public expireTargets(nowMs: number): void {
+    // A new error can pin its own observation, not every previous task's files.
+    const holdingError = this.hasAlert && (this.state === "error" || this.protectedSignal);
+    for (const [k, t] of this.targets) {
+      if (t.expiresAt <= nowMs && (!holdingError || t.observation !== this.observation)) {
+        this.targets.delete(k);
       }
     }
-  }
-
-  private updateChains(
-    drawX: number,
-    drawY: number,
-    s: number,
-    dt: number,
-    perfNow: number,
-    isPulling: boolean,
-    isSettling: boolean
-  ): void {
-    // True biological trailing behavior:
-    // - While moving (speed > 12), smoothly stream opposite the actual motion vector.
-    // - While hovering/glancing in place, NEVER whip around like an antenna following gaze!
-    //   Keep the settled trailing angle and let the two vessels float lazily in fluid.
-    const speed = Math.hypot(this.vx, this.vy);
-    if (!this.trailReady) {
-      this.trailAngle = speed > 12 ? Math.atan2(-this.vy, -this.vx) : Math.PI * 0.72;
-      this.trailReady = true;
-    } else if (speed > 12) {
-      const want = Math.atan2(-this.vy, -this.vx);
-      let d = want - this.trailAngle;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      const rate = isPulling ? 4.4 : 2.8;
-      this.trailAngle += d * (1 - Math.exp(-dt * rate));
-    }
-
-    const clampedDt = Math.min(0.04, Math.max(0.005, dt));
-    const dtScale = clampedDt * 60;
-    // Motion tension: smooth sweeping S-curves at hover AND graceful swimming undulation while moving (never straight sticks!)
-    const speedNorm = Math.min(1, speed / 220);
-    const settleBoost = isSettling ? 1.25 : 1.0;
-    const curveGain = (isPulling ? 0.82 : 1.0 - 0.18 * speedNorm) * settleBoost;
-
-    for (let ci = 0; ci < this.chains.length; ci++) {
-      const ch = this.chains[ci];
-      const root = this.chainRoot(drawX, drawY, s, ch);
-      const rootX = root.x;
-      const rootY = root.y;
-
-      // Independent organic drift angle per vessel so artery & vein NEVER look like 2 parallel wires
-      const isArtery = ch.vesselKind === "artery";
-      const wanderAng =
-        Math.sin(perfNow * (isArtery ? 0.00052 : 0.00041) + ch.phase * 5.3) * 0.18 * (1 - 0.35 * speedNorm);
-      const baseAng = this.trailAngle + ch.fanRad * (isArtery ? 0.86 : 1.18) + wanderAng;
-      const dirX = Math.cos(baseAng);
-      const dirY = Math.sin(baseAng);
-      const perpX = -dirY;
-      const perpY = dirX;
-
-      // Short, supple single-S biological curve (natural relaxed optic vessels, zero wire stiffness or tight squiggles)
-      const waveFreq1 = isArtery ? 0.00145 : 0.00112;
-      const waveFreq2 = isArtery ? 0.00078 : 0.00058;
-      const waveCycles = isArtery ? 0.72 : 0.62;
-      const archSign = isArtery ? 1 : -1;
-      const amp1 = (isArtery ? 9.5 : 11.5) * s * curveGain;
-      const amp2 = (isArtery ? 4.8 : 6.0) * s * curveGain;
-      const curlShrink = 1 - 0.12 * curveGain;
-
-      const targetSeg = ch.segLen * s;
-
-      if (ch.pts.length !== CHAIN_SEGS + 1 || ch.prevPts.length !== CHAIN_SEGS + 1) {
-        ch.pts = [];
-        ch.prevPts = [];
-        for (let i = 0; i <= CHAIN_SEGS; i++) {
-          const frac = i / CHAIN_SEGS;
-          const env = Math.pow(frac, 1.05);
-          const lat =
-            (Math.sin(frac * Math.PI * waveCycles + ch.phase * 6.28) * amp1 +
-              archSign * Math.sin(frac * Math.PI) * amp2) *
-            env;
-          const px = rootX + dirX * i * targetSeg * curlShrink + perpX * lat;
-          const py = rootY + dirY * i * targetSeg * curlShrink + perpY * lat;
-          ch.pts.push({ x: px, y: py });
-          ch.prevPts.push({ x: px, y: py });
-        }
-      }
-
-      // Keep vessel points tightly scaled 1:1 during rapid graph zoom
-      if (ch.pts.length === CHAIN_SEGS + 1 && this.lastChainScale > 0 && Math.abs(s - this.lastChainScale) / this.lastChainScale > 0.005) {
-        const zr = s / this.lastChainScale;
-        const ox = ch.pts[0].x;
-        const oy = ch.pts[0].y;
-        for (let i = 1; i <= CHAIN_SEGS; i++) {
-          ch.pts[i].x = rootX + (ch.pts[i].x - ox) * zr;
-          ch.pts[i].y = rootY + (ch.pts[i].y - oy) * zr;
-          ch.prevPts[i].x = rootX + (ch.prevPts[i].x - ox) * zr;
-          ch.prevPts[i].y = rootY + (ch.prevPts[i].y - oy) * zr;
-        }
-      }
-      const rootJump = Math.hypot(rootX - ch.pts[0].x, rootY - ch.pts[0].y);
-      if (rootJump > 60 * s) {
-        const jdx = rootX - ch.pts[0].x;
-        const jdy = rootY - ch.pts[0].y;
-        for (let i = 0; i <= CHAIN_SEGS; i++) {
-          ch.pts[i].x += jdx;
-          ch.pts[i].y += jdy;
-          ch.prevPts[i].x += jdx;
-          ch.prevPts[i].y += jdy;
-        }
-      }
-
-      ch.prevPts[0].x = rootX;
-      ch.prevPts[0].y = rootY;
-      ch.pts[0].x = rootX;
-      ch.pts[0].y = rootY;
-
-      const damping = isSettling ? 0.85 : 0.88;
-      // Traveling peristaltic pulse kick along the vessel when active
-      const pulseSign = isArtery ? -1 : 1;
-
-      for (let i = 1; i <= CHAIN_SEGS; i++) {
-        const cur = ch.pts[i];
-        const old = ch.prevPts[i];
-        const frac = i / CHAIN_SEGS;
-        const env = Math.pow(frac, 1.12);
-        const vx = (cur.x - old.x) * damping;
-        const vy = (cur.y - old.y) * damping;
-        old.x = cur.x;
-        old.y = cur.y;
-
-        // Lush living S-curve ribbon target (NEVER a straight ray!)
-        const wave1 = Math.sin(frac * Math.PI * waveCycles + pulseSign * perfNow * waveFreq1 + ch.phase * 6.28);
-        const wave2 = Math.sin(frac * Math.PI * 0.92 - perfNow * waveFreq2 + ch.phase * 3.14);
-        const staticArch = archSign * Math.sin(frac * Math.PI * 1.35) * 0.45;
-        const latOffset = (wave1 * amp1 + (wave2 + staticArch) * amp2) * env;
-
-        const targetX = rootX + dirX * i * targetSeg * curlShrink + perpX * latOffset;
-        const targetY = rootY + dirY * i * targetSeg * curlShrink + perpY * latOffset;
-
-        // Fluid guidance toward the sweeping S-wave (stronger lateral swimming undulation during fast dashes)
-        const follow = (isPulling || speed > 40 ? 0.115 : 0.068) * (0.45 + 0.55 * frac) * dtScale;
-        cur.x += vx + (targetX - cur.x) * follow;
-        cur.y += vy + (targetY - cur.y) * follow;
-      }
-
-      // Distance constraints preserve true vessel length while allowing deep S-bends
-      for (let iter = 0; iter < 3; iter++) {
-        ch.pts[0].x = rootX;
-        ch.pts[0].y = rootY;
-        for (let i = 1; i <= CHAIN_SEGS; i++) {
-          const p0 = ch.pts[i - 1];
-          const p1 = ch.pts[i];
-          const dx = p1.x - p0.x;
-          const dy = p1.y - p0.y;
-          const d = Math.hypot(dx, dy) || 0.0001;
-          const diff = (d - targetSeg) / d;
-          if (i === 1) {
-            p1.x -= dx * diff;
-            p1.y -= dy * diff;
-          } else {
-            p0.x += dx * diff * 0.5;
-            p0.y += dy * diff * 0.5;
-            p1.x -= dx * diff * 0.5;
-            p1.y -= dy * diff * 0.5;
-          }
-        }
-      }
-    }
-    this.lastChainScale = s;
   }
 
   public ingestSignal(signal: CodexJellyfishSignal, nowMs = Date.now()): void {
+    if (signal.replayOnly) {
+      if (!this.beforeTimeline) {
+        this.beforeTimeline = this.liveState();
+        this.resetAttention();
+      }
+      this.targets = new Map();
+      this.isTest = false;
+    } else this.endTimelinePreview();
     const incomingTest = Boolean(signal.isTest);
     if (!incomingTest && this.isTest) {
       return;
     }
 
+    if (incomingTest ? (!this.isTest || signal.demoRound) : (signal.taskId && signal.taskId !== this.attention.task)) {
+      this.resetAttention(signal.taskId);
+    }
     if (incomingTest) {
       for (const r of this.lastResolved) {
+        if (signal.targets?.some(t => t.query === r.nodeId && t.mode === r.mode && !t.dashed)) continue;
         const d = this.vesselDrawn.get(r.nodeId);
         const reach = d ? d.reach : 0;
         const st = d?.style;
@@ -1010,20 +729,19 @@ export class CodexJellyfishRenderer {
 
     const prevState = this.state;
     this.isTest = incomingTest;
+    this.observerName = signal.observerName;
     this.state = signal.state;
-    this.externalRepo = Boolean(signal.isExternalRepo) || (signal.state !== "waiting" && (signal.targets || []).some((t) => t.mode === "amber"));
+    this.externalRepo = Boolean(signal.isExternalRepo);
+    this.manualFocus = undefined;
     this.protectedSignal = Boolean(signal.protectedHit);
-    if (signal.state === "complete" && prevState !== "complete") this.completeAt = performance.now();
+    if ((signal.state === "complete" || signal.state === "cancelled") && prevState !== signal.state) {
+      this.completeAt = NaN;
+    }
     this.lastEventAt = nowMs;
-    if (typeof signal.contextLoad === "number" && Number.isFinite(signal.contextLoad)) {
-      this.contextLoad = Math.max(0.05, Math.min(1, signal.contextLoad));
-    }
-    if (signal.label) {
-      this.detailLabel = signal.label;
-    }
-    if (signal.cwd) {
-      this.cwd = signal.cwd;
-    }
+    this.contextLoad = typeof signal.contextLoad === "number" && Number.isFinite(signal.contextLoad)
+      ? Math.max(0, Math.min(1, signal.contextLoad)) : -1;
+    this.detailLabel = signal.label || "";
+    this.cwd = signal.cwd || "";
 
     if (signal.state === "error" || signal.protectedHit) {
       this.consecutiveErrors = Math.min(9, this.consecutiveErrors + 1);
@@ -1036,7 +754,7 @@ export class CodexJellyfishRenderer {
       this.hasAlert = true;
       this.alertReason = signal.alertReason || getRuntimeStrings(this.language).jellyWaitingAlert;
       this.idleSince = 0;
-    } else if (signal.state === "complete") {
+    } else if (signal.state === "complete" || signal.state === "cancelled") {
       this.consecutiveErrors = 0;
       this.hasAlert = false;
       this.alertReason = "";
@@ -1061,24 +779,33 @@ export class CodexJellyfishRenderer {
       }
     }
 
-    const ttl = Math.max(3500, signal.ttlMs || 10000);
+    if (signal.taskId) {
+      for (const [key, target] of this.targets) {
+        if (target.threadId && signal.threadId && target.threadId !== signal.threadId) continue;
+        if (target.taskId && (target.taskId !== signal.taskId || signal.terminal)) this.targets.delete(key);
+      }
+    }
+    const terminal = signal.terminal || signal.state === "complete" || signal.state === "cancelled";
+    const ttl = terminal ? 1400 : Math.max(3500, signal.ttlMs || 10000);
+    this.terminal = Boolean(terminal);
+    this.workUntil = nowMs + ttl;
+    this.observation++;
     for (const t of signal.targets || []) {
       const q = (t.query || "").trim();
       if (!q) continue;
       const key = q.toLowerCase();
-      const existing = this.targets.get(key);
-      const nextMode =
-        existing && existing.expiresAt > nowMs && modePriority(existing.mode) > modePriority(t.mode)
-          ? existing.mode
-          : t.mode;
+      // A new observation supersedes a previous action on the same path.
+      // Retaining a higher-priority write after a read reverses the flow.
       this.targets.set(key, {
+        taskId: signal.taskId,
+        threadId: signal.threadId,
         query: q,
-        mode: nextMode,
+        mode: t.mode,
         dashed: Boolean(t.dashed),
         label: t.label || basenameOf(q),
         protectedHit: Boolean(t.protectedHit || signal.protectedHit),
         expiresAt: nowMs + ttl,
-        updatedAt: nowMs,
+        observation: this.observation,
         isTest: incomingTest,
       });
     }
@@ -1086,7 +813,7 @@ export class CodexJellyfishRenderer {
     this.active = true;
 
     // Record to 40-step ring buffer when not replaying
-    if (!this.replayActive) {
+    if (!this.replayActive && !signal.activityOnly && !signal.replayOnly) {
       const hTargets = (signal.targets || [])
         .filter((t) => (t.query || "").trim().length > 0)
         .map((t) => ({
@@ -1099,6 +826,7 @@ export class CodexJellyfishRenderer {
         }));
       this.history.push({
         ts: nowMs,
+        taskId: signal.taskId,
         state: signal.state,
         label: signal.label || this.detailLabel || "",
         alertReason: this.alertReason || "",
@@ -1114,11 +842,23 @@ export class CodexJellyfishRenderer {
     }
   }
 
+  private clearVesselFrame(): void {
+    this.pendingDraw = null;
+    this.lastTentacleCurves.clear();
+    this.vesselDrawn.clear();
+    this.errorFlashAt.clear();
+    this.retracting.length = 0;
+    this.lastResolved = [];
+  }
+
   public clearTestSignals(): void {
     for (const [k, v] of this.targets.entries()) {
       if (v.isTest) this.targets.delete(k);
     }
     if (this.isTest) {
+      this.resetAttention();
+      this.lastEventAt = this.workUntil = 0;
+      this.contextLoad = -1;
       this.active = false;
       this.isTest = false;
       this.hasAlert = false;
@@ -1126,13 +866,16 @@ export class CodexJellyfishRenderer {
       this.idleSince = 0;
       this.appearAlpha = 0;
       this.movePhase = "hover";
-      this.retracting = [];
-      this.lastResolved = [];
+      this.clearVesselFrame();
       this.currentAlpha = 0;
     }
   }
 
   public clearAll(): void {
+    this.resetAttention();
+    this.lastEventAt = this.workUntil = 0;
+    this.manualFocus = undefined;
+    this.contextLoad = -1;
     this.targets.clear();
     this.active = false;
     this.isTest = false;
@@ -1141,8 +884,7 @@ export class CodexJellyfishRenderer {
     this.idleSince = 0;
     this.appearAlpha = 0;
     this.movePhase = "hover";
-    this.retracting = [];
-    this.lastResolved = [];
+    this.clearVesselFrame();
     this.currentAlpha = 0;
   }
 
@@ -1190,14 +932,13 @@ export class CodexJellyfishRenderer {
     this.activeEditorNodeId = nodeId ? nodeId.replace(/\\/g, "/") : null;
   }
 
-  public summonToNode(nodeId: string, label: string, detailLabel: string): void {
-    this.ingestSignal({
-      state: "reading",
-      label: detailLabel,
-      targets: [{ query: nodeId, mode: "read", label }],
-      ttlMs: 9500,
-    });
-    this.focusNodeId = nodeId;
+  public summonToNode(nodeId: string, _label: string, detailLabel: string): void {
+    // Local navigation is not an observed Codex read or a replayable task.
+    const now = Date.now();
+    if (this.hasWork(now)) return;
+    this.manualFocus = { node: nodeId, detail: detailLabel, until: now + 5500 };
+    this.active = true;
+    this.idleSince = now;
   }
 
   /** Shift eyeball screen coordinates in lockstep when camera pan shifts the Graph View canvas. */
@@ -1239,16 +980,6 @@ export class CodexJellyfishRenderer {
       r.pt.x += dx;
       r.pt.y += dy;
     }
-    for (const ch of this.chains) {
-      for (let i = 0; i < ch.pts.length; i++) {
-        ch.pts[i].x += dx;
-        ch.pts[i].y += dy;
-        if (ch.prevPts[i]) {
-          ch.prevPts[i].x += dx;
-          ch.prevPts[i].y += dy;
-        }
-      }
-    }
   }
 
   /** Apply a camera similarity transform (scale k about origin + translation) to every screen-space physics anchor. */
@@ -1289,14 +1020,6 @@ export class CodexJellyfishRenderer {
       r.pt.x = fx(r.pt.x);
       r.pt.y = fy(r.pt.y);
     }
-    for (const ch of this.chains) {
-      for (let i = 0; i < ch.pts.length; i++) {
-        ch.pts[i].x = fx(ch.pts[i].x);
-        ch.pts[i].y = fy(ch.pts[i].y);
-        ch.prevPts[i].x = fx(ch.prevPts[i].x);
-        ch.prevPts[i].y = fy(ch.prevPts[i].y);
-      }
-    }
   }
 
   /** Detect user pan/zoom of the graph canvas from persistent node positions and move the eyeball rigidly with it. */
@@ -1314,7 +1037,7 @@ export class CodexJellyfishRenderer {
     }
     const k = this.camScale > 0 && gs > 0 ? gs / this.camScale : 1;
     if (this.initializedPos && m >= 2) {
-      const est = estimateCameraShift(this.camPrevX, this.camPrevY, this.camNextX, this.camNextY, m, k, this.camScratchX, this.camScratchY);
+      const est = estimateCameraShift(this.camPrevX, this.camPrevY, this.camNextX, this.camNextY, m, k);
       if (est && est.inliers >= Math.max(2, Math.ceil(m * 0.5))) {
         const tx = est.tx - this.pendingNudgeX;
         const ty = est.ty - this.pendingNudgeY;
@@ -1340,7 +1063,10 @@ export class CodexJellyfishRenderer {
 
   private beginSaccade(toX: number, toY: number): void {
     const amp = Math.hypot(toX - this.gazeNormX, toY - this.gazeNormY);
-    if (amp < 0.012) return;
+    if (amp < 0.012) {
+      this.saccadeActive = false;
+      return;
+    }
     this.saccadeActive = true;
     this.saccadeT = 0;
     this.saccadeDur = saccadeDurationSec(amp);
@@ -1354,9 +1080,10 @@ export class CodexJellyfishRenderer {
   private advanceSaccade(dt: number): void {
     if (!this.saccadeActive) return;
     this.saccadeT += dt;
-    const k = evalSaccadeProgress(this.saccadeT / this.saccadeDur);
-    this.gazeNormX = this.saccadeFromX + (this.saccadeToX - this.saccadeFromX) * k;
-    this.gazeNormY = this.saccadeFromY + (this.saccadeToY - this.saccadeFromY) * k;
+    const p = evalSaccadePoint(this.saccadeT / this.saccadeDur, this.gazeTime - this.saccadeT,
+      this.saccadeFromX, this.saccadeFromY, this.saccadeToX, this.saccadeToY);
+    this.gazeNormX = p.x;
+    this.gazeNormY = p.y;
     if (this.saccadeT >= this.saccadeDur) {
       this.saccadeActive = false;
       this.gazeNormX = this.saccadeToX;
@@ -1371,15 +1098,29 @@ export class CodexJellyfishRenderer {
     return { x: g.offsetX / maxOff, y: g.offsetY / maxOff };
   }
 
+  /** A live turn may be reasoning, using a tool, or awaiting input without
+   * a note target. Do not let ambient patrol impersonate any such turn. */
+  public hasWork(nowMs = Date.now()): boolean {
+    return this.active && (this.replayActive || !!this.beforeTimeline || nowMs < this.workUntil ||
+      (this.hasAlert && !this.terminal && (this.state === "waiting" || this.state === "error" || this.protectedSignal)));
+  }
+
   /** Idle auto-patrol: keep the eyeball present and gently roaming real nodes while nothing real is running. */
   public setIdlePatrolHold(hold: boolean): void {
-    if (hold === this.idlePatrolHold) return;
+    if (hold === this.idlePatrolHold && (!hold || this.active)) return;
     this.idlePatrolHold = hold;
+    this.resetPatrolAttention();
     if (hold && !this.active) {
       this.active = true;
       this.appearAlpha = Math.max(this.appearAlpha, 0.05);
       if (this.idleSince === 0) this.idleSince = Date.now();
     }
+  }
+
+  private resetPatrolAttention(): void {
+    this.patrolAttention.seen.clear();
+    this.patrolAttention.current = "";
+    this.patrolAttention.elapsed = 0;
   }
 
   public isIdlePatrolHolding(): boolean {
@@ -1395,10 +1136,54 @@ export class CodexJellyfishRenderer {
   private zones: EyeballZones | null = null;
   private zoneKey = "";
   private zoneAngle: number | null = null;
+  private detourKey = "";
+  private detourSide = 0;
 
-  /** Star-system keep-out circles in screen space; null disables avoidance. */
-  public setKeepOutZones(zones: EyeballZones | null): void {
-    this.zones = zones && zones.zones.length ? zones : null;
+  private galaxyZones: EyeballZones | null = null;
+  private nodeRadii?: ReadonlyMap<string, number>;
+  private reduceContacts = false;
+  private readonly obstacleIds: string[] = [];
+  private driftX = 0;
+  private driftY = 0;
+
+  /** Explicit circles remain supported for callers without rendered node metrics. */
+  public setKeepOutZones(zones: EyeballZones | null, radii?: ReadonlyMap<string, number>, reduced = false): void {
+    this.reduceContacts = reduced;
+    this.galaxyZones = zones && zones.zones.length ? zones : null;
+    this.nodeRadii = radii;
+  }
+
+  private resolveObstacles(coords: Map<string, ScreenPoint>, eyeR: number): void {
+    const field = this.galaxyZones, radii = this.nodeRadii;
+    this.driftX = this.driftY = 0;
+    if (!radii) {
+      this.zones = field;
+    } else {
+      // Use existing native sprite measurements. A system's outer orbit is
+      // empty space between stars, not an opaque obstacle.
+      const ids = this.obstacleIds, data = floats(Math.max(4, 4 * radii.size));
+      ids.length = 0;
+      for (const [id, r] of radii) {
+        const pt = coords.get(id);
+        if (!pt || !(r > 0) || !Number.isFinite(r + pt.x + pt.y)) continue;
+        const i = ids.length * 4, owner = field?.owner.get(id);
+        ids.push(id);
+        data[i] = pt.x; data[i + 1] = pt.y; data[i + 2] = r;
+        data[i + 3] = +(owner !== undefined && field?.zones[owner]?.key === id);
+      }
+      kernel().eye_field(ids.length, this.body.x, this.body.y, this.destX, this.destY, eyeR);
+      this.driftX = data[1]; this.driftY = data[2];
+      const zones: EyeballZones["zones"] = [], owner = new Map<string, number>();
+      const core = field?.zones.find(z => z.key === "core");
+      if (core) zones.push(core);
+      for (let j = 0; j < data[0]; j++) {
+        const id = ids[data[3 + j]], pt = coords.get(id)!;
+        owner.set(id, zones.length);
+        zones.push({ key: id, x: pt.x, y: pt.y, r: radii.get(id)! });
+      }
+      this.zones = zones.length ? { zones, owner } : null;
+    }
+    if (!this.zones) this.detourSide = 0;
   }
 
   private outsideZones(wantX: number, wantY: number, focusId: string | null, focus: ScreenPoint | null, eyeR: number, bounds: { minX: number; minY: number; maxX: number; maxY: number }): ScreenPoint {
@@ -1466,19 +1251,8 @@ export class CodexJellyfishRenderer {
     return this.active && this.currentAlpha > 0.02;
   }
 
-  /**
-   * Live canvas-space tip coordinates of the 2 trailing vessels:
-   * arteryTip = end of the red artery (SEND / OUTPUT origin), veinTip = end of the blue vein (RECEIVE / INTAKE sink).
-   */
-  public getVesselTips(): VesselTips | null {
-    if (!this.active || !this.initializedPos || this.currentAlpha <= 0.02) return null;
-    const artery = this.chains.find((c) => c.vesselKind === "artery");
-    const vein = this.chains.find((c) => c.vesselKind === "vein");
-    if (!artery || !vein || artery.pts.length === 0 || vein.pts.length === 0) return null;
-    const a = artery.pts[artery.pts.length - 1];
-    const v = vein.pts[vein.pts.length - 1];
-    return { arteryTip: { x: a.x, y: a.y }, veinTip: { x: v.x, y: v.y } };
-  }
+  /** R06 removed trailing vessels. Preserve the public tip query for older callers. */
+  public getVesselTips(): VesselTips | null { return null; }
 
   /** Boost pupil workload reflex and tint the pupil to match the active blood droplet color. */
   public noteBloodDropletFlow(send: boolean, receive: boolean, nowMs = Date.now(), dropletRgb?: string | null): void {
@@ -1502,6 +1276,11 @@ export class CodexJellyfishRenderer {
       this.pupilTargetRgb = [14, 165, 233];
       this.pupilTintUntil = nowMs + 480;
     }
+  }
+
+  /** Camera feedback shares the same single caption as local patrol and agent status. */
+  public followCaption(nowMs: number): string {
+    return nowMs < this.followToastUntil ? this.followToastText : "";
   }
 
   public getBrainScreenPoint(): ScreenPoint | null {
@@ -1596,6 +1375,9 @@ export class CodexJellyfishRenderer {
     this.cwd = entry.cwd;
     this.idleSince = 0;
     this.lastEventAt = nowMs;
+    this.workUntil = nowMs + 8000;
+    this.terminal = false;
+    this.observation++;
     this.active = true;
     for (const t of entry.targets) {
       this.targets.set(t.query.toLowerCase(), {
@@ -1605,7 +1387,7 @@ export class CodexJellyfishRenderer {
         label: t.label,
         protectedHit: t.protectedHit,
         expiresAt: nowMs + 8000,
-        updatedAt: nowMs,
+        observation: this.observation,
         isTest: entry.isTest,
       });
     }
@@ -1629,8 +1411,15 @@ export class CodexJellyfishRenderer {
     return best;
   }
 
+  private localStatus(): string {
+    if (this.hasWork()) return "";
+    if (this.manualFocus) return this.manualFocus.detail;
+    return this.idlePatrolHold ? getExtStrings(this.language).patrolBadge : getStrings(this.language).idle;
+  }
+
   public getInspectSnapshot(): CodexJellyfishInspectSnapshot {
     const rt = getRuntimeStrings(this.language);
+    const local = this.localStatus();
     const stateMap: Record<CodexJellyfishSignal["state"], string> = {
       reading: rt.jellyDetailReading,
       thinking: rt.jellyDetailThinking,
@@ -1639,6 +1428,7 @@ export class CodexJellyfishRenderer {
       waiting: rt.jellyDetailWaiting,
       error: rt.jellyDetailError,
       complete: rt.jellyDetailComplete,
+      cancelled: codexLabel(this.language, "cancelled"),
     };
     const mergedTargets: CodexJellyfishInspectSnapshot["targets"] = [];
     const seen = new Set<string>();
@@ -1654,7 +1444,7 @@ export class CodexJellyfishRenderer {
       });
     }
     for (const t of this.targets.values()) {
-      if (!seen.has(t.query)) {
+      if (t.observation === this.observation && !seen.has(t.query)) {
         mergedTargets.push({
           nodeId: t.query,
           query: t.query,
@@ -1669,12 +1459,13 @@ export class CodexJellyfishRenderer {
       visible: this.isVisible(),
       brainPt: this.getBrainScreenPoint(),
       state: this.state,
-      stateLabel: stateMap[this.state] || this.state,
-      detail: this.detailLabel,
+      observerName: local ? undefined : this.observerName,
+      stateLabel: local || stateMap[this.state] || this.state,
+      detail: local ? "" : this.detailLabel,
       alertReason: this.alertReason,
       hasAlert: this.hasAlert,
       cwd: this.cwd,
-      contextLoadPct: Math.round(this.contextLoad * 100),
+      contextLoadPct: local || this.contextLoad < 0 ? -1 : Math.round(this.contextLoad * 100),
       isTest: this.isTest,
       targets: mergedTargets,
       history: this.history.slice(),
@@ -1686,12 +1477,18 @@ export class CodexJellyfishRenderer {
 
   public getActiveNodeIds(): string[] {
     if (!this.isVisible()) return [];
-    return this.lastResolved.map((r) => r.nodeId);
+    return this.lastResolved.filter((r) => this.vesselStyleFor(r) !== null).map((r) => r.nodeId);
+  }
+
+  /** Only include tips actually drawn on this frame, never a queued target or a retracting vessel. */
+  public getLinkedTips(): readonly string[] {
+    if (!this.isVisible()) return [];
+    return [...this.lastTentacleCurves.keys()].filter(id => (this.vesselDrawn.get(id)?.reach ?? 0) >= 0.8);
   }
 
   public getActiveWriteNodeIds(): string[] {
     if (!this.isVisible()) return [];
-    return this.lastResolved.filter((r) => r.mode === "write").map((r) => r.nodeId);
+    return this.lastResolved.filter((r) => this.vesselStyleFor(r) === "write").map((r) => r.nodeId);
   }
 
   public hitTest(mx: number, my: number): CodexJellyfishHoverInfo | null {
@@ -1699,6 +1496,7 @@ export class CodexJellyfishRenderer {
     const hitR = 42 * EYE_K * this.currentScale;
     if (Math.hypot(mx - this.x, my - this.y) > hitR) return null;
     const rt = getRuntimeStrings(this.language);
+    const local = this.localStatus();
     const stateMap: Record<CodexJellyfishSignal["state"], string> = {
       reading: rt.jellyCardReading,
       thinking: rt.jellyCardThinking,
@@ -1707,13 +1505,14 @@ export class CodexJellyfishRenderer {
       waiting: rt.jellyCardWaiting,
       error: rt.jellyCardError,
       complete: rt.jellyCardComplete,
+      cancelled: codexLabel(this.language, "cancelled"),
     };
     return {
-      title: rt.jellyCardTitle,
-      stateLabel: stateMap[this.state] || rt.jellyCardRunning,
-      detail: this.detailLabel || rt.jellyCardDefaultDetail,
+      title: local || this.observerName || rt.jellyCardTitle,
+      stateLabel: local || stateMap[this.state] || rt.jellyCardRunning,
+      detail: local ? "" : this.detailLabel || rt.jellyCardDefaultDetail,
       alertReason: this.hasAlert ? this.alertReason : "",
-      contextLoadPct: Math.round(this.contextLoad * 100),
+      contextLoadPct: local || this.contextLoad < 0 ? -1 : Math.round(this.contextLoad * 100),
       targets: this.lastResolved.map((r) => ({
         label: r.label,
         mode: r.mode,
@@ -1723,257 +1522,41 @@ export class CodexJellyfishRenderer {
     };
   }
 
-  private resolveQuery(query: string, coords: Map<string, ScreenPoint>): string | null {
-    if (!query || coords.size === 0) return null;
-    const q = query.replace(/\\/g, "/").trim();
-    if (coords.has(q)) return q;
-    if (coords.has(`${q}.md`)) return `${q}.md`;
-    const lower = q.toLowerCase();
-    const baseLower = basenameOf(q).toLowerCase();
+  // Only build this frame-local fallback when an exact path misses. Keep
+  // keys for requested aliases only; panning, renames and replacements need
+  // no cache invalidation. Undefined = absent, null = more than one match.
+  private resolveAliases(coords: Map<string, ScreenPoint>) {
+    type Matches = Map<string, string | null | undefined>;
+    const paths: Matches = new Map(), names: Matches = new Map();
+    for (const t of this.targets.values()) {
+      if ((this.isTest && !t.isTest) || t.observation !== this.observation) continue;
+      const query = t.query.replace(/\\/g, "/").trim();
+      if (coords.has(query) || coords.has(query + ".md")) continue;
+      paths.set(query.toLowerCase(), undefined);
+      if (!query.includes("/")) names.set(basenameOf(query).toLowerCase(), undefined);
+    }
+    const record = (table: Matches, key: string, id: string) => {
+      if (table.has(key)) table.set(key, table.get(key) === undefined ? id : null);
+    };
     for (const id of coords.keys()) {
-      if (id.toLowerCase() === lower) return id;
+      const key = id.toLowerCase();
+      record(paths, key, id);
+      if (key.endsWith(".md")) record(paths, key.slice(0,-3), id);
+      if (names.size) record(names, basenameOf(id).toLowerCase(), id);
     }
-    for (const id of coords.keys()) {
-      if (basenameOf(id).toLowerCase() === baseLower) return id;
+    // A path match wins even when its basename occurs in several folders.
+    for (const [key, id] of paths) {
+      if (id === undefined && !key.includes("/")) paths.set(key, names.get(basenameOf(key)));
     }
-    if (baseLower.length >= 3) {
-      for (const id of coords.keys()) {
-        if (id.toLowerCase().includes(baseLower)) return id;
-      }
-    }
-    return null;
+    return paths;
   }
 
-  /**
-   * Shared anatomical living blood vessel renderer with:
-   * 1. Local peristaltic vessel wall swelling (1.0x -> 1.45x at each blood surge crest)
-   * 2. Distinct cardiac double-peak arterial outward pump (#FB7185 core inside #E05252 wall)
-   *    vs smooth continuous venous inward return (#38BDF8 core inside #4895C9 wall)
-   * 3. 120-180ms phase-delayed capillary fork filling near the tips (ZERO shadowBlur!)
-   */
-  private drawLivingBloodVessel(
-    ctx: CanvasRenderingContext2D,
-    opts: {
-      pts: Array<{ x: number; y: number }>;
-      kind: "artery" | "vein";
-      wallColor: string;
-      glowColor: string;
-      liquidCoreColor: string;
-      baseWidth: number;
-      minWidth: number;
-      alpha: number;
-      s: number;
-      phase: number;
-      surgeGain: number;
-      dashed?: boolean;
-      capillaryForks?: Array<{ forkIndex: number; side: -1 | 1; length: number; angleRad: number }>;
-    }
-  ): void {
-    const {
-      pts,
-      kind,
-      wallColor,
-      glowColor,
-      liquidCoreColor,
-      baseWidth,
-      minWidth,
-      alpha,
-      s,
-      phase,
-      surgeGain,
-      dashed,
-      capillaryForks,
-    } = opts;
-    const segCount = pts.length - 1;
-    if (segCount <= 0) return;
-
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    for (let k = 0; k < segCount; k++) {
-      const u = (k + 0.5) / segCount;
-      const taper = 1 - u * 0.64;
-      const surge = evalVesselBloodSurge(u, phase, kind);
-      const effectiveSwell = 1 + (surge.swell - 1) * surgeGain;
-      const wWall = Math.max(minWidth, baseWidth * s * taper * effectiveSwell);
-      const p0 = pts[k];
-      const p1 = pts[k + 1];
-
-      // Layer 1: Soft translucent perivascular glow (intensifies smoothly at peristaltic crest, ZERO shadowBlur)
-      ctx.globalAlpha = (0.16 + 0.24 * surge.surgeIntensity * surgeGain) * alpha * (0.45 + 0.55 * taper);
-      ctx.strokeStyle = glowColor;
-      ctx.lineWidth = wWall * (1.85 + 0.35 * surge.surgeIntensity * surgeGain);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-
-      // Layer 2: Anatomical tubular vessel wall with peristaltic local bulge
-      ctx.globalAlpha = Math.min(0.96, (0.72 + 0.22 * surge.surgeIntensity * surgeGain) * alpha);
-      ctx.strokeStyle = wallColor;
-      ctx.lineWidth = wWall;
-      if (dashed) ctx.setLineDash([4.5 * s, 3.0 * s]);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-      if (dashed) ctx.setLineDash([]);
-
-      // Layer 3: Luminous liquid blood core surging inside the vessel lumen
-      const coreAlpha = (0.28 + 0.68 * surge.surgeIntensity * surgeGain) * alpha;
-      if (coreAlpha > 0.04) {
-        ctx.globalAlpha = Math.min(0.98, coreAlpha);
-        ctx.strokeStyle = liquidCoreColor;
-        ctx.lineWidth = Math.max(0.45, wWall * (0.34 + 0.24 * surge.surgeIntensity * surgeGain));
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-      }
-
-      // Layer 4: Peak systolic liquid specular sheen right at the surging blood crest
-      if (surge.surgeIntensity * surgeGain > 0.62) {
-        const crestStrength = (surge.surgeIntensity * surgeGain - 0.62) / 0.38;
-        ctx.globalAlpha = Math.min(0.92, crestStrength * 0.85 * alpha);
-        ctx.strokeStyle = "#FFFFFF";
-        ctx.lineWidth = Math.max(0.4, wWall * 0.18);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-      }
-    }
-
-    // Delayed Capillary Tip Forks (~120-180ms phase lag after main-trunk blood surge passes bifurcation)
-    if (capillaryForks && capillaryForks.length > 0) {
-      for (const fork of capillaryForks) {
-        const idx = Math.max(1, Math.min(segCount - 1, fork.forkIndex));
-        const pPrev = pts[idx - 1];
-        const pBase = pts[idx];
-        const pNext = pts[Math.min(segCount, idx + 1)];
-        const tx = pNext.x - pPrev.x;
-        const ty = pNext.y - pPrev.y;
-        const tLen = Math.hypot(tx, ty) || 1;
-        const baseAng = Math.atan2(ty / tLen, tx / tLen) + fork.side * fork.angleRad;
-        const lenPx = fork.length * s;
-        const midX = pBase.x + Math.cos(baseAng + fork.side * 0.34) * (lenPx * 0.54);
-        const midY = pBase.y + Math.sin(baseAng + fork.side * 0.34) * (lenPx * 0.54);
-        const tipX = pBase.x + Math.cos(baseAng) * lenPx;
-        const tipY = pBase.y + Math.sin(baseAng) * lenPx;
-
-        const forkU = idx / segCount;
-        const capFill = evalCapillaryDelayedFill(phase, forkU, kind, 0.15) * surgeGain;
-        const capSwell = 1 + 0.38 * capFill;
-
-        // Delicate hair-thin capillary wall
-        ctx.globalAlpha = (0.48 + 0.42 * capFill) * alpha;
-        ctx.strokeStyle = wallColor;
-        ctx.lineWidth = Math.max(0.45, 0.72 * s * capSwell);
-        ctx.beginPath();
-        ctx.moveTo(pBase.x, pBase.y);
-        ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-        ctx.stroke();
-
-        // Delayed luminous liquid fill brightening inside the capillary fork
-        if (capFill > 0.22) {
-          ctx.globalAlpha = Math.min(0.92, capFill * 0.85 * alpha);
-          ctx.strokeStyle = liquidCoreColor;
-          ctx.lineWidth = Math.max(0.35, 0.42 * s * capSwell);
-          ctx.beginPath();
-          ctx.moveTo(pBase.x, pBase.y);
-          ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-          ctx.stroke();
-        }
-      }
-    }
-
-    ctx.restore();
-  }
-
-  /**
-   * Render the strictly 2 trailing blood vessels (red artery + blue vein) behind the eyeball
-   */
-  private drawTrailingVessels(
-    ctx: CanvasRenderingContext2D,
-    P: Palette,
-    isDarkTheme: boolean,
-    alpha: number,
-    s: number,
-    perfNow: number,
-    hasSend: boolean,
-    hasReceive: boolean
-  ): void {
-    const arterySpec = getVesselFlowSpec("write", isDarkTheme);
-    const veinSpec = getVesselFlowSpec("read", isDarkTheme);
-
-    for (let i = 0; i < this.chains.length; i++) {
-      const ch = this.chains[i];
-      if (ch.pts.length < 3) continue;
-      const smoothPts = smoothChainPoints(ch.pts, 4);
-      const isArtery = ch.vesselKind === "artery";
-      const spec = isArtery ? arterySpec : veinSpec;
-      const activeForKind = isArtery ? hasSend : hasReceive;
-      const rate = isArtery ? (activeForKind ? 0.00105 : 0.00048) : activeForKind ? 0.00088 : 0.00042;
-      const phase = perfNow * rate + ch.phase;
-      const surgeGain = activeForKind ? 1.0 : 0.52;
-
-      const smoothLast = smoothPts.length - 1;
-      const forks: Array<{ forkIndex: number; side: -1 | 1; length: number; angleRad: number }> = [
-        {
-          forkIndex: Math.max(4, Math.round(smoothLast * (isArtery ? 0.56 : 0.62))),
-          side: isArtery ? -1 : 1,
-          length: 10.5,
-          angleRad: 0.52,
-        },
-        {
-          forkIndex: Math.max(6, Math.round(smoothLast * (isArtery ? 0.78 : 0.84))),
-          side: isArtery ? 1 : -1,
-          length: 7.4,
-          angleRad: 0.42,
-        },
-      ];
-
-      this.drawLivingBloodVessel(ctx, {
-        pts: smoothPts,
-        kind: ch.vesselKind,
-        wallColor: spec.color,
-        glowColor: spec.glow,
-        liquidCoreColor: spec.core,
-        baseWidth: ch.baseWidth * 1.18,
-        minWidth: 0.42,
-        alpha: alpha * 0.94,
-        s,
-        phase,
-        surgeGain,
-        capillaryForks: forks,
-      });
-    }
-  }
-
-  /**
-   * Render the grapple blood vessel during locomotion cast/latch/pull
-   */
-  /** Current extend reach of an active vessel (for handing over to the retract animation). */
-  private vesselReachNow(id: string, perfNow: number): number {
-    const born = this.vesselBornPerf.get(id);
-    if (born === undefined) return this.tentacleReach.get(id) ?? 0;
-    return vesselGroupReach(0, 1, perfNow - born, -1).reach;
-  }
-
-  /** Section 17 vessel choice: write / read only; null = no vessel (state shown by the eyeball). */
+  /** Only confirmed file observations can carry a directional flow. */
   private vesselStyleFor(t: { mode: CodexTargetMode; dashed: boolean; protectedHit: boolean }): VesselStyle | null {
-    if (t.protectedHit || t.mode === "error" || this.state === "error") return null;
-    if (this.state === "thinking" || this.state === "waiting") return null;
-    if (this.pendingNodeId) return null;
-    if (t.mode === "amber") {
-      // External repo anchor: normal write / read vessel while writing or reading.
-      if (this.state === "writing" || this.state === "command") return "write";
-      if (this.state === "reading") return "read";
-      return null;
-    }
-    if (t.mode === "read") return t.dashed && !this.externalRepo ? null : "read";
-    return "write";
+    if (this.pendingNodeId || this.protectedSignal || t.protectedHit || t.dashed) return null;
+    if (this.state === "reading" && t.mode === "read") return "read";
+    if (this.state === "writing" && t.mode === "write") return "write";
+    return null;
   }
 
   private drawGrappleVessel(
@@ -2037,11 +1620,12 @@ export class CodexJellyfishRenderer {
     s: number,
     alpha: number,
     perfNow: number,
-    isFocused: boolean
+    isFocused: boolean,
+    body?: number
   ): void {
     const pulse = 0.5 + 0.5 * Math.sin(perfNow * 0.0042);
-    const outerR = (isFocused ? 11.5 : 9.4) * s + pulse * 0.9 * s;
-    const innerR = (isFocused ? 8.8 : 7.1) * s + pulse * 0.5 * s;
+    const innerR = Math.max((isFocused ? 8.8 : 7.1) * s, (body ?? 0) + (isFocused ? 4 : 2.8) * s) + pulse * 0.5 * s;
+    const outerR = innerR + ((isFocused ? 2.7 : 2.3) + pulse * 0.4) * s;
 
     ctx.save();
     // Subtle translucent emerald aura band (zero shadowBlur)
@@ -2150,9 +1734,10 @@ export class CodexJellyfishRenderer {
     ctx.lineCap = "round";
     ctx.lineJoin = "miter";
     {
-      const tf = ctx.getTransform();
-      const pxScale = Math.max(0.05, Math.hypot(tf.a, tf.b));
-      const screenPx = (v: number) => v / pxScale;
+      // Traces, via holes and current are painted in the same local space as
+      // the sphere. Device pixel ratio must not enlarge the pads on zoom-out.
+      const ink = 1 / Math.max(1, this.currentScale);
+      const traceSize = (v: number) => v * ink;
       const gx = Math.max(-0.92, Math.min(0.92, gaze.offsetX / Math.max(1e-3, R)));
       const gy = Math.max(-0.92, Math.min(0.92, gaze.offsetY / Math.max(1e-3, R)));
       const working = hasSend || hasReceive;
@@ -2217,27 +1802,26 @@ export class CodexJellyfishRenderer {
         return "#34D399";
       };
 
-      const drawPad = (
-        pt3d: [number, number, number],
-        tone: "coral" | "steel" | "emerald",
-        charge: number
-      ) => {
-        const e = rotateSphereGaze(pt3d, gx, gy);
+      const mesh = projectCircuits(gx, gy, perfNow * pulseSpeed, surge, packetCount);
+      let cursor = 0;
+      const drawPad = (tone: "coral" | "steel" | "emerald") => {
+        const e = { x: mesh[cursor], y: mesh[cursor + 1], z: mesh[cursor + 2] }, charge = mesh[cursor + 3];
+        cursor += 4;
         if (e.z <= 0.14) return;
         const limb = Math.max(0, Math.min(1, (e.z - 0.10) / 0.30));
         const lit = Math.max(0, Math.min(1, charge));
-        const padR = screenPx(1.45 + lit * 0.65);
+        const padR = traceSize(1.22 + lit * 0.52);
         if (lit > 0.25) {
           ctx.globalAlpha = Math.min(0.85, lit * 0.72) * limb * alpha;
           ctx.fillStyle = currentArcColor(tone);
           ctx.beginPath();
-          ctx.arc(e.x * R, e.y * R, padR + screenPx(0.9), 0, Math.PI * 2);
+          ctx.arc(e.x * R, e.y * R, padR + traceSize(0.9), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = (0.90 + 0.10 * lit) * limb * alpha;
         ctx.fillStyle = lit > 0.55 ? "#FFFFFF" : "#F8FAFC";
         ctx.strokeStyle = lit > 0.45 ? currentArcColor(tone) : padStroke(tone);
-        ctx.lineWidth = screenPx(0.75 + lit * 0.35);
+        ctx.lineWidth = traceSize(0.75 + lit * 0.35);
         ctx.beginPath();
         ctx.arc(e.x * R, e.y * R, padR, 0, Math.PI * 2);
         ctx.fill();
@@ -2246,56 +1830,53 @@ export class CodexJellyfishRenderer {
 
       for (let i = 0; i < SPHERE_TRACES.length; i++) {
         const tr = SPHERE_TRACES[i];
-        const proj = tr.pts3d.map((pt) => rotateSphereGaze(pt, gx, gy));
-        const n = proj.length;
-        const pulseU = (perfNow * pulseSpeed + tr.phase) % 1;
+        const n = tr.pts3d.length;
+        const offset = cursor;
+        cursor += 4 * n;
         const baseWidthPx = tr.isBranch ? 0.72 : tr.tone === "coral" ? 0.96 : 0.88;
         const arcColor = currentArcColor(tr.tone);
 
         for (let k = 0; k < n - 1; k++) {
-          const p0 = proj[k];
-          const p1 = proj[k + 1];
-          if (p0.z <= 0.02 || p1.z <= 0.02) continue;
+          const j = offset + k * 4;
           const u = (k + 0.5) / (n - 1);
-          const limb = Math.max(0, Math.min(1, (Math.min(p0.z, p1.z) - 0.02) / 0.24));
+          if (mesh[j + 2] <= 0.02 || mesh[j + 6] <= 0.02) continue;
+          const limb = Math.max(0, Math.min(1, (Math.min(mesh[j + 2], mesh[j + 6]) - 0.02) / 0.24));
           const baseA = (isDarkTheme ? (tr.isBranch ? 0.44 : 0.56) : (tr.isBranch ? 0.76 : 0.88)) * limb * alpha * circuitDim;
           if (baseA < 0.02) continue;
           ctx.globalAlpha = baseA;
           ctx.strokeStyle = mood === "error" ? (isDarkTheme ? "#e0643a" : "#c2410c") : ext || mood === "wait" ? (isDarkTheme ? "#c08a2a" : "#a86f14") : isDarkTheme ? "rgba(110, 138, 158, 0.86)" : toneRgb(tr.tone, u);
-          ctx.lineWidth = screenPx(isDarkTheme ? (tr.isBranch ? 0.65 : 0.75) : baseWidthPx);
+          ctx.lineWidth = traceSize(isDarkTheme ? (tr.isBranch ? 0.65 : 0.75) : baseWidthPx);
           ctx.beginPath();
-          ctx.moveTo(p0.x * R, p0.y * R);
-          ctx.lineTo(p1.x * R, p1.y * R);
+          ctx.moveTo(mesh[j] * R, mesh[j + 1] * R);
+          ctx.lineTo(mesh[j + 4] * R, mesh[j + 5] * R);
           ctx.stroke();
 
           // Live electric current supply flowing inward from outer sclera toward the pupil core
-          const charge = evalCircuitVeinCurrent(u, pulseU, surge, packetCount);
+          const charge = mesh[j + 3];
           if (charge > 0.14) {
             const energyAlpha = Math.min(0.98, charge * (working || isAlertMode ? 0.96 : 0.74)) * limb * alpha;
             ctx.globalAlpha = energyAlpha;
             ctx.strokeStyle = arcColor;
-            ctx.lineWidth = screenPx(baseWidthPx + (compactLod ? 0.45 : 0.68) * charge);
+            ctx.lineWidth = traceSize(baseWidthPx + (compactLod ? 0.45 : 0.68) * charge);
             ctx.beginPath();
-            ctx.moveTo(p0.x * R, p0.y * R);
-            ctx.lineTo(p1.x * R, p1.y * R);
+            ctx.moveTo(mesh[j] * R, mesh[j + 1] * R);
+            ctx.lineTo(mesh[j + 4] * R, mesh[j + 5] * R);
             ctx.stroke();
 
             // Razor-thin hot white electric core right at the current packet crest
             if (charge > 0.56) {
               ctx.globalAlpha = Math.min(1, (charge - 0.42) * 1.65) * limb * alpha;
               ctx.strokeStyle = "#FFFFFF";
-              ctx.lineWidth = screenPx(Math.max(0.42, baseWidthPx * 0.52));
+              ctx.lineWidth = traceSize(Math.max(0.42, baseWidthPx * 0.52));
               ctx.beginPath();
-              ctx.moveTo(p0.x * R, p0.y * R);
-              ctx.lineTo(p1.x * R, p1.y * R);
+              ctx.moveTo(mesh[j] * R, mesh[j + 1] * R);
+              ctx.lineTo(mesh[j + 4] * R, mesh[j + 5] * R);
               ctx.stroke();
             }
           }
         }
-        const padCharge = evalCircuitVeinCurrent(0.86, pulseU, surge, packetCount);
-        const midPadCharge = evalCircuitVeinCurrent(0.46, pulseU, surge, packetCount);
-        if (tr.pad) drawPad(tr.pad.pt, tr.pad.tone, padCharge);
-        if (tr.midPad) drawPad(tr.midPad.pt, tr.midPad.tone, midPadCharge);
+        if (tr.pad) drawPad(tr.pad.tone);
+        if (tr.midPad) drawPad(tr.midPad.tone);
       }
     }
     ctx.restore();
@@ -2317,7 +1898,7 @@ export class CodexJellyfishRenderer {
     // 3b. Expressive Emerald-Cyan Iris + Deep Pupil with 2.5D Elliptical Foreshortening
     const irisR = R * 0.44;
     // Workload-driven pupil dilation (0.30 idle -> 0.68 heavy) + subtle physiological breathing micro-tremor (+-0.025)
-    const pupilBreath = Math.sin(perfNow * 0.0018) * (isIdle ? 0.018 : 0.025);
+    const pupilBreath = (Math.sin(this.simTime * 1.8) + 0.31 * Math.sin(this.simTime * 3.13)) * (isIdle ? 0.018 : 0.025);
     const moodP = this.eyeMood;
     let pupilTarget = pupilRatio + pupilBreath + 0.16 * this.startledWide;
     if (moodP === "wait") pupilTarget = 0.2;
@@ -2325,6 +1906,9 @@ export class CodexJellyfishRenderer {
     else if (moodP === "pending") pupilTarget = 0.15;
     else if (moodP === "summon") pupilTarget = 0.7;
     else if (moodP === "complete") pupilTarget = Math.min(pupilTarget, 0.36);
+    // The mechanical aperture briefly contracts within its titanium bezel.
+    // This leaves every sclera circuit and the tracked gaze point intact.
+    pupilTarget *= 1 - 0.72 * this.aperture;
     const pupilR = irisR * Math.max(moodP === "pending" ? 0.1 : 0.14, Math.min(0.9, pupilTarget));
     const pupilLoad = Math.max(0, Math.min(1, (pupilRatio - 0.17) / 0.63));
 
@@ -2335,6 +1919,9 @@ export class CodexJellyfishRenderer {
     ctx.save();
     ctx.rotate(gaze.angle);
     ctx.scale(gaze.foreshorten, 1);
+    // Project along the gaze axis without rolling the iris. Near centre,
+    // tiny involuntary movements can change the angle by almost a half turn.
+    ctx.rotate(-gaze.angle);
 
     // Dark titanium outer mechanical iris bezel ring (#1e2a36) with precision gear notches
     const bezelOuterR = irisR * 1.17;
@@ -2374,6 +1961,8 @@ export class CodexJellyfishRenderer {
       think: ["#BAE6FD", "#38BDF8", "#1D6FB8", "#1E3A5F"],
       wait: ["#B8862F", "#8A5E14", "#5E3F0C", "#3B2A0A"],
       error: ["#FCA5A5", "#EF4444", "#B91C1C", "#5F1D1D"],
+      command: ["#E0E7FF", "#A5B4FC", "#6366F1", "#3730A3"],
+      cancelled: ["#E2E8F0", "#94A3B8", "#64748B", "#334155"],
       pending: ["#FDE68A", "#FBBF24", "#B7791F", "#6B4A12"],
     };
     const st4 = irisStops[moodP] ?? ["#5EEAD4", "#14B8A6", "#0D7A70", "#3D627A"];
@@ -2431,9 +2020,11 @@ export class CodexJellyfishRenderer {
 
     // Pupil with +0.08R corneal refraction forward shift; dynamically shifts color to match active blood droplets
     const pupilShift = R * EYEBALL_PUPIL_CORNEA_SHIFT * gaze.normDist;
+    const pupilX = Math.cos(gaze.angle) * pupilShift;
+    const pupilY = Math.sin(gaze.angle) * pupilShift;
     ctx.globalAlpha = 0.99 * alpha;
     if (tintAmt > 0.04) {
-      const pGrad = ctx.createRadialGradient(pupilShift, 0, pupilR * 0.08, pupilShift, 0, pupilR);
+      const pGrad = ctx.createRadialGradient(pupilX, pupilY, pupilR * 0.08, pupilX, pupilY, pupilR);
       const cr = Math.round(5 + (Math.min(255, tr + 38) - 5) * tintAmt);
       const cg = Math.round(8 + (Math.min(255, tg + 38) - 8) * tintAmt);
       const cb = Math.round(15 + (Math.min(255, tb + 38) - 15) * tintAmt);
@@ -2448,7 +2039,7 @@ export class CodexJellyfishRenderer {
       ctx.fillStyle = "#05080F";
     }
     ctx.beginPath();
-    ctx.arc(pupilShift, 0, pupilR, 0, Math.PI * 2);
+    ctx.arc(pupilX, pupilY, pupilR, 0, Math.PI * 2);
     ctx.fill();
 
     if (this.externalRepo && moodP !== "error" && moodP !== "pending" && moodP !== "wait") {
@@ -2583,7 +2174,9 @@ export class CodexJellyfishRenderer {
       let radarR = R * 1.18 * radarScale;
       if (moodR === "pending") radarR = R * 1.12;
       if (moodR === "summon") radarR = R * 1.35;
-      const radarRot = perfNow * 0.00022;
+      const sweep = floats(2);
+      kernel().eye_radar(this.simTime, +(moodR === "command"), +(moodR === "think"));
+      const radarRot = sweep[0], marker = sweep[1];
       const amber = isDarkTheme ? "#FBBF24" : "#D97706";
       ctx.save();
       if (moodR === "wait") {
@@ -2643,14 +2236,34 @@ export class CodexJellyfishRenderer {
           ctx.arc(0, 0, radarR + 1.5, a0, a0 + arcSpan);
           ctx.stroke();
         }
-        if (moodR === "think") {
-          // one bright arc slowly turning, ~3s per revolution
-          const ta = ((perfNow / 3000) % 1) * Math.PI * 2 - radarRot;
+        if (moodR === "command") {
+          // Opposed escapements mark a live tool without implying file I/O.
+          ctx.globalAlpha = 0.95 * alpha;
+          ctx.strokeStyle = isDarkTheme ? "#C7D2FE" : "#4F46E5";
+          ctx.lineWidth = 2.25;
+          for (let i = 0; i < 2; i++) {
+            const a = marker + i * Math.PI;
+            ctx.beginPath();
+            ctx.arc(0, 0, radarR + 2, a, a + 0.6);
+            ctx.stroke();
+          }
+        } else if (moodR === "cancelled") {
+          // A collapsing broken ring contrasts with the expanding success pulse.
+          const rest = Math.max(0, 1 - (perfNow - this.completeAt) / 950);
+          ctx.globalAlpha = rest * alpha;
+          ctx.strokeStyle = isDarkTheme ? "#CBD5E1" : "#475569";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([3, 4]);
+          ctx.beginPath();
+          ctx.arc(0, 0, R * (1.08 + rest * 0.52), 0, 2 * Math.PI);
+          ctx.stroke();
+        } else if (moodR === "think") {
+          // One slower arc across the top for reasoning.
           ctx.globalAlpha = 0.95 * alpha;
           ctx.strokeStyle = isDarkTheme ? "#7DD3FC" : "#2563EB";
           ctx.lineWidth = 2.4;
           ctx.beginPath();
-          ctx.arc(0, 0, radarR + 1.5, ta, ta + 0.9);
+          ctx.arc(0, 0, radarR + 1.5, marker, marker + 0.9);
           ctx.stroke();
         }
       }
@@ -2694,17 +2307,18 @@ export class CodexJellyfishRenderer {
       };
     }
 
-    const sorted = [...resolved].sort((a, b) => b.weight - a.weight);
-    const anchor = sorted[0];
-    const cluster: ResolvedTarget[] = [anchor];
-    for (let i = 1; i < sorted.length && cluster.length < 5; i++) {
-      const cand = sorted[i];
-      const d = Math.hypot(cand.pt.x - anchor.pt.x, cand.pt.y - anchor.pt.y);
-      if (d <= CLUSTER_RADIUS_PX * Math.max(0.65, Math.min(2.2, gs))) {
-        cluster.push(cand);
-      }
+    // Use the same stable Rust ranker for work and demo. The old radius around
+    // a single tip silently dropped valid files on the far side of the graph.
+    const order = floats(resolved.length*3);
+    for (let i=0; i<resolved.length; i++) {
+      const {pt,weight}=resolved[i];
+      order[i*3] = +(pt.x<0 || pt.y<0 || pt.x>width || pt.y>height);
+      order[i*3+1] = weight;
+      order[i*3+2] = i;
     }
-
+    const count=kernel().ranked(resolved.length,0,5);
+    const cluster: ResolvedTarget[] = [];
+    for (let i=0;i<count;i++) cluster.push(resolved[order[i]]);
     const { cx, cy } = computeMultiNodeCentroid(cluster, allCoords, gs, width, height);
     return { cluster, cx, cy };
   }
@@ -2715,6 +2329,8 @@ export class CodexJellyfishRenderer {
    * BEFORE labels & blood-droplet pulses read getBrainScreenPoint()/getPupilScreenPoint() — zero 1-frame lag!
    */
   public step(opts: {
+    /** Only the active patrol's visible vessels, in their actual draw order. */
+    patrolNodeIds?: readonly string[];
     perfNow: number;
     nowMs: number;
     isDarkTheme: boolean;
@@ -2725,33 +2341,39 @@ export class CodexJellyfishRenderer {
   }): boolean {
     this.pendingDraw = null;
     if (!this.active) return false;
+    if (!this.appearAlpha) this.harvestAngle = this.pausedBearing = NaN;
     const { perfNow, nowMs, isDarkTheme, width, height, coords, graphScale } = opts;
 
-    for (const [k, t] of this.targets.entries()) {
-      // Waiting also sets hasAlert; only a current error / protected hit keeps expired targets alive.
-      const holdingError = this.state === "error" || this.protectedSignal;
-      if (t.expiresAt <= nowMs && (!this.hasAlert || !holdingError)) {
-        this.targets.delete(k);
-      }
+    // A terminal alert belongs to the finished task. The history retains it
+    // when the pulse ends; a live approval request remains until resolved.
+    if (this.hasAlert && !this.hasWork(nowMs)) {
+      this.hasAlert = false;
+      this.alertReason = "";
     }
+    this.expireTargets(nowMs);
 
-    if (!this.isTest && !this.idleSince && !this.hasAlert && this.lastEventAt > 0) {
-      if (nowMs - this.lastEventAt > STALL_ALERT_MS && this.state !== "complete") {
+    if (!this.isTest && !this.terminal && !this.idleSince && !this.hasAlert && this.lastEventAt > 0) {
+      if (nowMs - this.lastEventAt > STALL_ALERT_MS && this.state !== "complete" && this.state !== "cancelled") {
         this.hasAlert = true;
         this.alertReason = getRuntimeStrings(this.language).jellyStallAlert;
       }
     }
 
-    if (!this.hasAlert && this.targets.size === 0 && this.idleSince === 0) {
-      this.idleSince = nowMs;
+    if (!this.hasWork(nowMs)) {
+      this.externalRepo = false;
+      this.contextLoad = -1;
+      if (!this.idleSince) this.idleSince = nowMs;
     }
 
-    const dt =
-      this.lastPerfNow > 0
-        ? clampDt((perfNow - this.lastPerfNow) / 1000)
-        : 0.016;
+
+    // The overlay freezes by repeating its frame timestamp. Keep handling
+    // real signals and camera gestures, without inventing 16 ms per redraw.
+    const elapsed = Number.isFinite(this.lastPerfNow) ? (perfNow - this.lastPerfNow) / 1000 : 0.016;
+    const gazeDt = kernel().glance_dt(elapsed);
+    const dt = gazeDt > 0 ? clampDt(gazeDt) : 0;
     this.lastPerfNow = perfNow;
     this.simTime += dt;
+    this.gazeTime += gazeDt;
     const targetRadar = this.isHovered || this.followLocked ? 1 : 0;
     this.radarExpand += (targetRadar - this.radarExpand) * Math.min(1, dt * 8.5);
 
@@ -2778,8 +2400,7 @@ export class CodexJellyfishRenderer {
         this.currentAlpha = 0;
         this.appearAlpha = 0;
         this.movePhase = "hover";
-        this.retracting = [];
-        this.lastResolved = [];
+        this.clearVesselFrame();
         return false;
       }
       if (idleElapsed > IDLE_FADE_DELAY_MS) {
@@ -2790,8 +2411,12 @@ export class CodexJellyfishRenderer {
     this.currentAlpha = alpha;
 
     const resolvedMap = new Map<string, ResolvedTarget>();
+    let aliases: Map<string, string | null | undefined> | undefined;
     for (const t of this.targets.values()) {
-      const nodeId = this.resolveQuery(t.query, coords);
+      if ((this.isTest && !t.isTest) || t.observation !== this.observation) continue;
+      const q = t.query.replace(/\\/g, "/").trim();
+      const nodeId = coords.has(q) ? q : coords.has(q + ".md") ? q + ".md" :
+        (aliases ??= this.resolveAliases(coords)).get(q.toLowerCase());
       if (!nodeId) continue;
       const pt = coords.get(nodeId);
       if (!pt) continue;
@@ -2822,13 +2447,17 @@ export class CodexJellyfishRenderer {
     const { cluster, cx, cy } = this.pickClusterAndCentroid(allResolved, coords, width, height, gs);
     this.lastResolved = cluster;
 
-    const isAlertState = this.state === "error" || this.hasAlert && this.state !== "waiting";
-    const startled = this.state === "error" || cluster.some((c) => c.protectedHit);
-    const isWorking = cluster.length > 0 && this.state !== "complete" && this.state !== "waiting";
+    if (!Number.isFinite(this.completeAt)) this.completeAt = perfNow - Math.max(0, nowMs - this.lastEventAt);
+    const onDuty = this.hasWork(nowMs);
+    if (this.manualFocus && (nowMs >= this.manualFocus.until || onDuty)) this.manualFocus = undefined;
+    const summoned = this.summonPt || (this.manualFocus && coords.get(this.manualFocus.node));
+    const startled = onDuty && (this.state === "error" || this.protectedSignal || cluster.some((c) => c.protectedHit));
+    const isWorking = onDuty && !startled && this.state !== "complete" && this.state !== "cancelled" && this.state !== "waiting";
     const isIdle = !isWorking;
 
     // Safe viewport bounds (clear of left/right avatar docks and top toolbar)
     const eyeR = EYEBALL_R * s;
+    this.resolveObstacles(coords, eyeR);
     const boundMinX = Math.max(56, eyeR + 18);
     const boundMaxX = Math.min(width - 72, width - eyeR - 26);
     const boundMinY = Math.max(64, eyeR + 26);
@@ -2838,26 +2467,31 @@ export class CodexJellyfishRenderer {
     let wantX = cx;
     let wantY = cy;
     let curiousGaze: ScreenPoint | null = null;
-    if (cluster.length === 0) {
-      // Idle curiosity & patrol
-      this.curiosityCands.length = 0;
-      let scanned = 0;
-      for (const [id, pt] of coords) {
-        if (scanned++ > 400) break;
-        if (!this.followLocked && (pt.x < boundMinX - 40 || pt.x > boundMaxX + 40 || pt.y < boundMinY - 40 || pt.y > boundMaxY + 40)) continue;
-        this.curiosityCands.push({ id, x: pt.x, y: pt.y });
-        if (this.curiosityCands.length >= 48) break;
-      }
+    if (cluster.length === 0 && onDuty && this.initializedPos) {
+      // No observed file: never pick an unrelated note as a stand-in.
+      wantX = this.body.x;
+      wantY = this.body.y;
+    } else if (cluster.length === 0) {
       if (!this.destInit) {
         this.curiosity.targetX = this.initializedPos ? this.x : cx;
         this.curiosity.targetY = this.initializedPos ? this.y : cy;
       }
-      if (!this.idlePatrolPinned) stepCuriosity(
+      if (dt > 0 && !this.idlePatrolPinned) stepCuriosity(
         this.curiosity,
         dt,
         this.body.x,
         this.body.y,
-        this.curiosityCands,
+        () => {
+          this.curiosityCands.length = 0;
+          let scanned = 0;
+          for (const [id, pt] of coords) {
+            if (scanned++ > 400) break;
+            if (!this.followLocked && (pt.x < boundMinX - 40 || pt.x > boundMaxX + 40 || pt.y < boundMinY - 40 || pt.y > boundMaxY + 40)) continue;
+            this.curiosityCands.push({ id, x: pt.x, y: pt.y });
+            if (this.curiosityCands.length >= 48) break;
+          }
+          return this.curiosityCands;
+        },
         this.followLocked
           ? this.graphWanderBounds(coords)
           : { minX: boundMinX, minY: boundMinY, maxX: Math.max(boundMinX, boundMaxX), maxY: Math.max(boundMinY, boundMaxY) },
@@ -2873,7 +2507,6 @@ export class CodexJellyfishRenderer {
         wantX = station.x;
         wantY = station.y;
         curiousGaze = this.idlePatrolGazePt ?? spot ?? null;
-        this.followHoldValid = false;
       } else if (spot && (this.curiosity.phase === "spot" || this.curiosity.phase === "glance" || this.curiosity.phase === "approach" || this.curiosity.phase === "inspect")) {
         curiousGaze = spot;
         if (this.curiosity.phase === "approach" || this.curiosity.phase === "inspect") {
@@ -2912,9 +2545,82 @@ export class CodexJellyfishRenderer {
       }
     }
 
-    let startX = cx;
-    let startY = cy;
-    if (this.zones) {
+    // The same endpoints drive each fixation and the slower body drift.
+    // Never create a task or vessel for an inferred focus.
+    const connected: { nodeId: string; pt: ScreenPoint }[] = isWorking
+      ? cluster.filter(c => this.vesselStyleFor(c) !== null) : [];
+    if (summoned && this.manualFocus) {
+      wantX = summoned.x;
+      wantY = summoned.y - eyeR - 52;
+    }
+    const patrolling = this.idlePatrolHold && !onDuty && !summoned;
+    // A job or summons can preempt the director between frames. Release
+    // the interrupted ambient glance, including its old dwell clock.
+    if (!patrolling && this.patrolAttention.seen.size) this.resetPatrolAttention();
+    if (patrolling && opts.patrolNodeIds) {
+      for (const nodeId of opts.patrolNodeIds) {
+        const pt = coords.get(nodeId);
+        if (pt) connected.push({ nodeId, pt });
+      }
+    }
+    const harvesting = connected.length > 0 && !startled && !summoned && !this.pendingNodeId;
+    let fixation: { nodeId: string; pt: ScreenPoint } | undefined;
+    const pass = patrolling ? this.patrolAttention : this.attention;
+    for (const id of pass.seen) {
+      if (!connected.some(c => c.nodeId === id)) pass.seen.delete(id);
+    }
+    if (harvesting) {
+      const data = floats(Math.max(6, connected.length * 3));
+      for (let i = 0; i < connected.length; i++) {
+        data[2 * i] = connected[i].pt.x;
+        data[2 * i + 1] = connected[i].pt.y;
+        data[2 * connected.length + i] = +pass.seen.has(connected[i].nodeId);
+      }
+      const current = connected.findIndex(c => c.nodeId === pass.current);
+      // Hold one approach bearing for the visible eye, even if work
+      // alternates between disjoint notes. The centroid follows each group.
+      if (Number.isFinite(this.pausedBearing)) this.harvestAngle = this.pausedBearing;
+      if (!Number.isFinite(this.harvestAngle)) this.harvestSince = this.simTime;
+      this.pausedBearing = NaN;
+      kernel().eye_harvest(connected.length, eyeR, this.harvestAngle,
+        this.initializedPos ? this.body.x : NaN, this.initializedPos ? this.body.y : NaN,
+        gazeDt, current, pass.elapsed,
+        !this.followLocked ? width : 0, height, +patrolling, this.simTime - this.harvestSince, this.gazeTime);
+      wantX = data[0]; wantY = data[1];
+      this.harvestAngle = data[2];
+      fixation = connected[data[3]];
+      pass.elapsed = data[4];
+      if (data[5]) pass.seen.clear();
+      pass.current = fixation?.nodeId ?? "";
+      if (fixation) pass.seen.add(fixation.nodeId);
+    } else {
+      // Keep only the bearing across retraction or a temporary tool call.
+      // Re-anchoring at the end of each partial arc can add up to full turns.
+      if (Number.isFinite(this.harvestAngle)) this.pausedBearing = this.harvestAngle;
+      this.harvestAngle = NaN;
+      if (!connected.length) {
+        pass.current = "";
+        pass.elapsed = 0;
+      }
+      fixation = startled ? cluster.find(c => c.protectedHit || c.mode === "error") : undefined;
+    }
+    if (fixation && fixation.nodeId !== this.focusNodeId) this.focusFlash = 1;
+    this.focusNodeId = fixation?.nodeId ?? "";
+    this.focusFlash = Math.max(0, this.focusFlash - dt * 2.4);
+
+    // Galaxy avoidance and a camera transform can otherwise push even a
+    // working eye far offscreen while all of its active nodes remain visible.
+    const keepInView = !this.followLocked && (cluster.length ? cluster : connected).some(({pt}) =>
+      pt.x >= 0 && pt.y >= 0 && pt.x <= width && pt.y <= height);
+    let startX = harvesting ? wantX : cx;
+    let startY = harvesting ? wantY : cy;
+    if (this.zones && harvesting) {
+      // Project the moving goal along a keep-out rim, instead of pinning the
+      // entire batch to one stationary bearing.
+      const out = pushOutOfZones(this.zones.zones, wantX, wantY, eyeR + 18);
+      startX = wantX = out.x;
+      startY = wantY = out.y;
+    } else if (this.zones) {
       let focusId: string | null = null;
       let focus: ScreenPoint | null = null;
       if (cluster.length > 0) {
@@ -2942,6 +2648,12 @@ export class CodexJellyfishRenderer {
       startY = wantY;
     }
 
+    if (keepInView) {
+      wantX = kernel().eye_axis(wantX, eyeR, width);
+      wantY = kernel().eye_axis(wantY, eyeR, height);
+      startX = kernel().eye_axis(startX, eyeR, width);
+      startY = kernel().eye_axis(startY, eyeR, height);
+    }
     if (!this.initializedPos) {
       this.x = startX;
       this.y = startY;
@@ -2959,8 +2671,6 @@ export class CodexJellyfishRenderer {
       this.destY = startY;
       this.destInit = true;
       this.initializedPos = true;
-      this.lastTargetComputeAt = nowMs;
-      this.resetChainPositions(startX, startY, s);
     }
 
     // Continuous destination tracking (no debounce freeze, no phase reset)
@@ -2973,7 +2683,7 @@ export class CodexJellyfishRenderer {
         this.body.tripStartX = this.body.x;
         this.body.tripStartY = this.body.y;
         this.body.arcSign = this.nextIdleRand() < 0.5 ? -1 : 1;
-        if (speedNow < 40 * s) {
+        if (speedNow < 40 * s && this.body.anticipation <= 0) {
           this.body.anticipation = computeAnticipationSec(bodyDist, s);
         }
         if (bodyDist > 120 * s) this.circuitSurge = Math.min(1, Math.max(this.circuitSurge, 0.78));
@@ -3013,20 +2723,43 @@ export class CodexJellyfishRenderer {
     this.lastSeenAlert = startled;
     this.lastSeenEventAt = this.lastEventAt;
 
+    // Anticipate occlusion before contact. Keep the chosen side of each
+    // obstructing system even if a moving destination crosses its centre.
+    let steerX = this.destX, steerY = this.destY;
+    if (this.zones) {
+      const zs = this.zones.zones, pack = floats(Math.max(4, 3 * zs.length));
+      let i = 0, previous = -1;
+      for (const z of zs) {
+        if (this.detourSide && z.key === this.detourKey) previous = i / 3;
+        pack[i++] = z.x; pack[i++] = z.y; pack[i++] = z.r;
+      }
+      kernel().eye_route(zs.length, this.body.x, this.body.y, steerX, steerY,
+        this.body.vx, this.body.vy, eyeR, previous, this.detourSide,
+        this.followLocked ? 0 : width, height);
+      steerX = pack[0]; steerY = pack[1];
+      this.detourKey = zs[pack[2]]?.key ?? "";
+      this.detourSide = pack[3];
+    }
+    if (!this.detourSide && steerX === this.destX && steerY === this.destY) {
+      steerX += this.driftX;
+      steerY += this.driftY;
+    }
     // Body integration: continuous spring-damper, velocity preserved across retargets
-    const anticipating = this.body.anticipation > 0;
+    const anticipating = !this.detourSide && this.body.anticipation > 0;
     const thrust = anticipating ? 0.0 : 1;
-    const thinkingSlow = this.state === "thinking" ? 0.78 : 1;
-    stepOrganicBody(this.body, {
-      targetX: this.destX,
-      targetY: this.destY,
+    const thinkingSlow = onDuty && this.state === "thinking" ? 0.78 : 1;
+    if (dt > 0) stepOrganicBody(this.body, {
+      targetX: steerX,
+      targetY: steerY,
       dt,
       s,
       thrust,
-      omega: (cluster.length === 0 ? 2.6 : 4.6) * thinkingSlow,
+      omega: harvesting ? 4.1 : (cluster.length === 0 ? 2.4 : 3.6) * thinkingSlow,
       zeta: 0.88,
-      maxSpeed: cluster.length === 0 ? 220 : 540,
-      arcGain: 0.5,
+      // Pan and zoom have already been compensated. Limit flight in screen
+      // space so a close-up cannot accelerate the eye across the whole view.
+      maxSpeed: (this.detourSide ? 240 : harvesting || cluster.length ? 202 : 148) / s,
+      arcGain: this.detourSide ? 0 : harvesting ? 0.12 : 0.5,
     });
     if (anticipating) {
       // Gentle hold: bleed a little speed without snapping to zero
@@ -3046,13 +2779,13 @@ export class CodexJellyfishRenderer {
     this.alertTremble = Math.max(0, this.alertTremble - dt * 1.6);
     this.startledWide = Math.max(0, this.startledWide - dt * 0.7);
 
-    if (this.zones) {
+    if (dt > 0 && this.zones) {
       const out = pushOutOfZones(this.zones.zones, this.body.x, this.body.y, eyeR + 12);
       const ox = out.x - this.body.x, oy = out.y - this.body.y;
       const od = Math.hypot(ox, oy);
       if (od > 0.01) {
         const nx = ox / od, ny = oy / od;
-        const lim = Math.max(2, 420 * Math.max(0.6, s) * dt);
+        const lim = Math.max(1, 180 * dt);
         const kk = od > lim ? lim / od : 1;
         this.body.x += ox * kk;
         this.body.y += oy * kk;
@@ -3063,14 +2796,22 @@ export class CodexJellyfishRenderer {
         }
         // Slide around the zone toward the destination.
         const tx = -ny, ty = nx;
-        const side = (this.destX - this.body.x) * tx + (this.destY - this.body.y) * ty >= 0 ? 1 : -1;
+        const side = (steerX - this.body.x) * tx + (steerY - this.body.y) * ty >= 0 ? 1 : -1;
         const along = (this.body.vx * tx + this.body.vy * ty) * side;
-        const want = Math.min(160 * Math.max(0.6, s), Math.hypot(this.destX - this.body.x, this.destY - this.body.y) * 2);
+        const want = Math.min(160 * Math.min(1.2, Math.max(0.6, s)), Math.hypot(this.destX - this.body.x, this.destY - this.body.y) * 2);
         if (along < want) {
           this.body.vx += tx * side * (want - along) * Math.min(1, dt * 6);
           this.body.vy += ty * side * (want - along) * Math.min(1, dt * 6);
         }
       }
+    }
+    if (keepInView) {
+      const safeX = kernel().eye_axis(this.body.x, eyeR, width);
+      const safeY = kernel().eye_axis(this.body.y, eyeR, height);
+      if ((this.body.x - safeX) * this.body.vx > 0) this.body.vx = 0;
+      if ((this.body.y - safeY) * this.body.vy > 0) this.body.vy = 0;
+      this.body.x = safeX;
+      this.body.y = safeY;
     }
     this.x = this.body.x;
     this.y = this.body.y;
@@ -3087,8 +2828,8 @@ export class CodexJellyfishRenderer {
     const buoyScale = this.buoyancyAmp / 1.75;
     let drawX = this.x + buoy.x * buoyScale * 0.55 + this.recoilX;
     let drawY = this.y + buoy.y * buoyScale + this.recoilY;
-    if (this.summonPt && this.eyeMood === "summon") {
-      const lx = this.summonPt.x - drawX, ly = this.summonPt.y - drawY;
+    if (summoned && this.eyeMood === "summon") {
+      const lx = summoned.x - drawX, ly = summoned.y - drawY;
       const ld = Math.hypot(lx, ly) || 1;
       drawX += (lx / ld) * 5 * s;
       drawY += (ly / ld) * 5 * s;
@@ -3116,45 +2857,8 @@ export class CodexJellyfishRenderer {
     const grappleReach = 0;
     const grappleTaut = 0;
 
-    // ---- Attention: weighted multi-target scanning ----
-    if (cluster.length > 0) {
-      this.attentionTimer += dt;
-      const stillThere = cluster.some((c) => c.nodeId === this.attentionNodeId);
-      if (!stillThere || (cluster.length > 1 && this.attentionTimer >= this.attentionDwell) || (startled && !stillThere)) {
-        let pick = cluster[0];
-        if (startled) {
-          pick = cluster.find((c) => c.protectedHit || c.mode === "error") ?? cluster[0];
-        } else if (cluster.length > 1) {
-          // Weighted by mode priority; avoid immediate repeat
-          let total = 0;
-          for (const c of cluster) total += c.nodeId === this.attentionNodeId ? 0.15 : c.weight;
-          let r = this.nextIdleRand() * total;
-          for (const c of cluster) {
-            r -= c.nodeId === this.attentionNodeId ? 0.15 : c.weight;
-            if (r <= 0) {
-              pick = c;
-              break;
-            }
-          }
-        }
-        if (pick.nodeId !== this.attentionNodeId) this.focusFlash = 1;
-        this.attentionNodeId = pick.nodeId;
-        this.focusNodeId = pick.nodeId;
-        this.attentionTimer = 0;
-        // Dwell 0.9..2.2 s, shorter for writes (more urgent), reading scans a bit faster
-        const base = pick.mode === "write" ? 0.9 : this.state === "reading" ? 1.0 : 1.3;
-        this.attentionDwell = Math.min(2.2, base + this.nextIdleRand() * 0.9);
-      }
-      this.focusNodeId = this.attentionNodeId;
-    } else {
-      this.attentionNodeId = "";
-      this.focusNodeId = "";
-    }
-    this.focusFlash = Math.max(0, this.focusFlash - dt * 2.4);
-
     // Section 22: extend / retract is decided by whether a vessel is drawn, not by whether the node is a target.
-    this.vesselRetractPerf = perfNow;
-    for (const [id, d] of Array.from(this.vesselDrawn.entries())) {
+    for (const [id, d] of this.vesselDrawn) {
       const c = cluster.find((x) => x.nodeId === id);
       const stillDrawn = !!c && this.vesselStyleFor(c) !== null;
       if (stillDrawn) continue;
@@ -3163,12 +2867,8 @@ export class CodexJellyfishRenderer {
         this.retracting.push({ nodeId: id, pt: { x: pt.x, y: pt.y }, mode: "read", dashed: false, reach: d.reach, style: d.style, seed: d.seed, widthK: d.widthK, retractAt: perfNow });
       }
       this.vesselDrawn.delete(id);
-      this.vesselStyleMem.delete(id);
-      this.vesselTouch.delete(id);
     }
-    for (const c of cluster) this.tentacleReach.set(c.nodeId, 1);
-    for (const id of Array.from(this.tentacleReach.keys())) if (!cluster.some((c) => c.nodeId === id)) this.tentacleReach.delete(id);
-    {
+    if (this.retracting.length) {
       const fresh = this.retracting.filter((r) => r.retractAt === perfNow);
       fresh.forEach((r, k) => { r.order = k; r.group = fresh.length; });
     }
@@ -3180,25 +2880,24 @@ export class CodexJellyfishRenderer {
     }
 
     const hasSend =
-      cluster.some((c) => c.mode === "write" || c.mode === "amber" || c.mode === "error") ||
+      cluster.some((c) => this.vesselStyleFor(c) === "write") ||
       nowMs < this.dropletBoostUntil.send;
-    const hasReceive = cluster.some((c) => c.mode === "read") || nowMs < this.dropletBoostUntil.receive;
+    const hasReceive = cluster.some((c) => this.vesselStyleFor(c) === "read") || nowMs < this.dropletBoostUntil.receive;
 
-    // ---- Gaze: ballistic saccades + fixation micro-motion ----
+    // ---- Smooth saccades and fixation micro-motion ----
     let goalX = this.gazeNormX;
     let goalY = this.gazeNormY;
     let goalKey = this.gazeGoalKey;
-    if (cluster.length > 0) {
-      const ft = cluster.find((c) => c.nodeId === this.focusNodeId) ?? cluster[0];
+    if (fixation) {
+      const ft = fixation;
       const ln = this.lookNorm(ft.pt.x - drawX, ft.pt.y - drawY, s);
       goalX = ln.x;
       goalY = ln.y;
-      goalKey = "t:" + ft.nodeId + ":" + this.state;
-      if (this.state === "thinking") {
-        // contemplative oblique/upward micro-glance
-        goalX = goalX * 0.7 + 0.22 * Math.sin(this.simTime * 0.45);
-        goalY = goalY * 0.7 - 0.28;
-      }
+      goalKey = "t:" + ft.nodeId;
+    } else if (harvesting || onDuty) {
+      // Ease back to centre. Buoyancy and micro-motion continue during rest.
+      goalX = goalY = 0;
+      goalKey = "rest";
     } else if (curiousGaze && (this.curiosity.phase === "glance" || this.curiosity.phase === "approach" || this.curiosity.phase === "inspect" || this.curiosity.phase === "spot")) {
       const ln = this.lookNorm(curiousGaze.x - drawX, curiousGaze.y - drawY, s);
       goalX = ln.x;
@@ -3222,29 +2921,57 @@ export class CodexJellyfishRenderer {
         this.idleGazeToY = Math.sin(ang) * mag;
         this.idleGazeElapsed = 0;
         this.idleGazeDuration = 1.4 + this.nextIdleRand() * 2.2;
-        this.gazeGoalKey = "i:" + this.simTime.toFixed(3);
+        goalKey = "i:" + this.simTime.toFixed(3);
       }
       goalX = this.idleGazeToX;
       goalY = this.idleGazeToY;
-      goalKey = this.gazeGoalKey.startsWith("i:") ? this.gazeGoalKey : "i:init";
+      if (!goalKey.startsWith("i:")) goalKey = "i:init";
     }
 
-    const goalMoved = Math.hypot(goalX - this.saccadeToX, goalY - this.saccadeToY);
+    // Route every mood through the same smooth gaze controller. A change of
+    // mode must not teleport the pupil or overwrite the physical point.
+    const pending = this.pendingNodeId ? coords.get(this.pendingNodeId) : undefined;
+    let mood: EyeMood = "none";
+    if (startled || (onDuty && cluster.some(c => c.mode === "error"))) mood = "error";
+    else if (pending) mood = "pending";
+    else if (onDuty && this.state === "waiting") mood = "wait";
+    else if (summoned) mood = "summon";
+    else if (onDuty && this.state === "thinking") mood = "think";
+    else if (onDuty && this.state === "command") mood = "command";
+    else if (onDuty && this.state === "cancelled" && perfNow - this.completeAt < 950) mood = "cancelled";
+    else if (onDuty && this.state === "complete" && perfNow - this.completeAt < 800) mood = "complete";
+    this.eyeMood = mood;
+    const point = mood === "pending" ? pending : mood === "summon" ? summoned : null;
+    if (point) {
+      const dir = this.lookNorm(point.x - drawX, point.y - drawY, s);
+      goalX = dir.x;
+      goalY = dir.y;
+      goalKey = mood;
+    } else if (mood === "think") {
+      goalX = 0.34 + 0.08 * Math.sin(this.simTime * 0.7);
+      goalY = -0.5 + 0.05 * Math.sin(this.simTime * 0.5);
+      goalKey = mood;
+    } else if (mood === "wait") {
+      goalX = 0;
+      goalY = 0.28;
+      goalKey = mood;
+    }
+
+    const goalMoved = Math.hypot(goalX - this.gazeNormX, goalY - this.gazeNormY);
     if (goalKey !== this.gazeGoalKey) {
       this.gazeGoalKey = goalKey;
       this.beginSaccade(goalX, goalY);
-    } else if (!this.saccadeActive && goalMoved > 0.06) {
-      // target drifted: smooth pursuit
-      const k = 1 - Math.exp(-dt * 6);
+    } else if (this.saccadeActive) {
+      // Follow moving endpoints through the landing without restarting it.
+      const k = 1 - Math.exp(-gazeDt * 14);
+      this.saccadeToX += (goalX - this.saccadeToX) * k;
+      this.saccadeToY += (goalY - this.saccadeToY) * k;
+    } else if (harvesting || goalMoved > 0.001) {
+      const k = 1 - Math.exp(-gazeDt * (harvesting ? 14 : 6));
       this.gazeNormX += (goalX - this.gazeNormX) * k;
       this.gazeNormY += (goalY - this.gazeNormY) * k;
-      this.saccadeToX = goalX;
-      this.saccadeToY = goalY;
-    } else if (this.saccadeActive && goalMoved > 0.02) {
-      this.saccadeToX = goalX;
-      this.saccadeToY = goalY;
     }
-    this.advanceSaccade(dt);
+    this.advanceSaccade(gazeDt);
 
     // Micro-saccades during fixation
     let microX = 0;
@@ -3267,7 +2994,7 @@ export class CodexJellyfishRenderer {
     }
 
     // Sclera PCB circuit-vein electric current supply surge decay + live workload floor
-    const surgeFloor = startled ? 0.85 : isWorking ? 0.28 + 0.35 * Math.min(1, this.contextLoad) : 0;
+    const surgeFloor = startled ? 0.85 : isWorking ? 0.28 + 0.35 * Math.max(0, this.contextLoad) : 0;
     this.circuitSurge = Math.max(surgeFloor, this.circuitSurge * Math.exp(-dt * 2.4));
 
     // Build final gaze directly from normalized offset (no second compression)
@@ -3279,38 +3006,10 @@ export class CodexJellyfishRenderer {
       gyN /= gMag;
     }
     const maxOffLocal = EYEBALL_R * EYEBALL_MAX_GAZE_RATIO;
-    const normDist = Math.min(1, Math.hypot(gxN, gyN));
-    // ---- Section 18: eyeball-only state, priority error > pending > waiting > summon > thinking ----
-    {
-      const errNow = this.state === "error" || this.protectedSignal || cluster.some((c) => c.protectedHit || c.mode === "error");
-      const pend = this.pendingNodeId ? coords.get(this.pendingNodeId) : undefined;
-      let mood: EyeMood = "none";
-      if (errNow) mood = "error";
-      else if (pend) mood = "pending";
-      else if (this.state === "waiting") mood = "wait";
-      else if (this.summonPt) mood = "summon";
-      else if (this.state === "thinking") mood = "think";
-      else if (this.state === "complete" && perfNow - this.completeAt < 800) mood = "complete";
-      this.eyeMood = mood;
-      const look = (pt: ScreenPoint) => this.lookNorm(pt.x - drawX, pt.y - drawY, s);
-      if (mood === "pending" && pend) {
-        const ln = look(pend);
-        gxN = ln.x; gyN = ln.y;
-      } else if (mood === "summon" && this.summonPt) {
-        const ln = look(this.summonPt);
-        gxN = ln.x; gyN = ln.y;
-      } else if (mood === "error") {
-        const en = cluster.find((c) => c.protectedHit || c.mode === "error") ?? cluster[0];
-        if (en) { const ln = look(en.pt); gxN = ln.x; gyN = ln.y; }
-      } else if (mood === "think") {
-        gxN = 0.34 + 0.08 * Math.sin(this.simTime * 0.7);
-        gyN = -0.5 + 0.05 * Math.sin(this.simTime * 0.5);
-      } else if (mood === "wait") {
-        gxN = gxN * 0.3;
-        gyN = 0.28;
-      }
-    }
 
+    const normDist = Math.min(1, Math.hypot(gxN, gyN));
+    if (this.simTime > this.blinkAt + 0.238) this.blinkAt = this.simTime + 3.3 + 3.2 * this.nextIdleRand();
+    this.aperture = startled || this.eyeMood === "wait" ? 0 : kernel().eye_lid(this.simTime - this.blinkAt);
     const finalGaze: EyeballGazeState = {
       offsetX: gxN * maxOffLocal,
       offsetY: gyN * maxOffLocal,
@@ -3323,12 +3022,12 @@ export class CodexJellyfishRenderer {
 
     // Trailing vessels removed: eyeball flies cleanly with only active node-connection vessels.
 
-    this.heartbeatPhase += dt * (isWorking ? 3.8 : this.state === "thinking" ? 1.3 : 1.7);
+    this.heartbeatPhase += dt * (this.eyeMood === "think" ? 2.35 : this.eyeMood === "command" ? 4.35 : isWorking ? 3.8 : 1.7);
     const beat = evalHeartbeatDoublePeak(this.heartbeatPhase);
 
     const P = isDarkTheme ? PAL.dark : PAL.light;
     const gateMode: CodexGateMode =
-      this.hasAlert || this.state === "error"
+      this.hasAlert || (onDuty && this.state === "error")
         ? "alert"
         : nowMs < this.handoverUntil
           ? "handover"
@@ -3509,7 +3208,8 @@ export class CodexJellyfishRenderer {
       const dr = Math.hypot(dxr, dyr) || 1;
       const o0 = { x: drawX + (dxr / dr) * (EYEBALL_R * 0.78 * s), y: drawY + (dyr / dr) * (EYEBALL_R * 0.78 * s) };
       const fl = Math.hypot(rt.pt.x - o0.x, rt.pt.y - o0.y) || 1;
-      const tr = Math.min(11 * s, fl * 0.18);
+      const body = this.nodeRadii?.get(rt.nodeId);
+      const tr = body == null ? Math.min(11 * s, fl * 0.18) : Math.min(body + 1.5, fl);
       const e0 = { x: rt.pt.x - ((rt.pt.x - o0.x) / fl) * tr, y: rt.pt.y - ((rt.pt.y - o0.y) / fl) * tr };
       drawVessel(ctx, {
         pts: vesselCurve(o0, e0, rt.style, perfNow, rt.seed ?? 0, g.reach, 24),
@@ -3523,10 +3223,10 @@ export class CodexJellyfishRenderer {
       });
     }
     let vIdx = 0;
-    const drawnThisFrame = new Set<string>();
     for (let idx = 0; idx < cluster.length; idx++) {
       const target = cluster[idx];
       const style = this.vesselStyleFor(target);
+      const body = this.nodeRadii?.get(target.nodeId);
       const isErrorNode = target.protectedHit || target.mode === "error" || this.state === "error";
       if (isErrorNode) {
         // Error node outer ring flashes red twice.
@@ -3540,33 +3240,35 @@ export class CodexJellyfishRenderer {
           ctx.strokeStyle = P.red;
           ctx.lineWidth = Math.max(1.5, 2.2 * s);
           ctx.beginPath();
-          ctx.arc(target.pt.x, target.pt.y, 12 * s + pulse * 4 * s, 0, Math.PI * 2);
+          ctx.arc(target.pt.x, target.pt.y, Math.max(12 * s, (body ?? 0) + 4 * s) + pulse * 4 * s, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
       }
       if (!style) continue;
-      this.vesselStyleMem.set(target.nodeId, style);
       let rec = this.vesselDrawn.get(target.nodeId);
       if (!rec) {
-        rec = { style, seed: idx, widthK: target.nodeId === this.focusNodeId ? 1.1 : 0.95, born: perfNow, reach: 0, pt: { x: target.pt.x, y: target.pt.y } };
+        rec = { style, seed: idx, widthK: 0.95, born: perfNow, reach: 0, pt: { x: target.pt.x, y: target.pt.y } };
         this.vesselDrawn.set(target.nodeId, rec);
         // A vessel coming back while its old one retracts: drop the old retraction.
         this.retracting = this.retracting.filter((r) => r.nodeId !== target.nodeId);
       }
       rec.style = style;
-      rec.pt = { x: target.pt.x, y: target.pt.y };
-      drawnThisFrame.add(target.nodeId);
+      rec.pt.x = target.pt.x; rec.pt.y = target.pt.y;
       const born = rec.born;
       const order = vIdx++;
       const g = vesselGroupReach(order, drawnCount, perfNow - born, -1);
       const reach = g.reach;
       if (reach <= 0.01) continue;
       rec.reach = reach;
-      if (reach >= 0.999 && !this.vesselTouch.has(target.nodeId)) this.vesselTouch.set(target.nodeId, perfNow);
+      if (reach >= 0.999) rec.touchedAt ??= perfNow;
       const vNow = !this.takeBeam || this.takeBeam() ? perfNow : 0;
 
       const isFocused = target.nodeId === this.focusNodeId;
+      // Follow the pupil rather than permanently highlighting whichever
+      // target happened to be first when the batch was created.
+      const widthTarget = isFocused ? 1.06 + 0.12 * this.focusFlash : 0.95;
+      rec.widthK += (widthTarget - rec.widthK) * (1 - Math.exp(-Math.min(0.08, dt) * 22));
 
       // Vessel emerges cleanly from the eyeball's posterior/side vessel rim toward the node
       const dirToNodeX = target.pt.x - drawX;
@@ -3578,7 +3280,7 @@ export class CodexJellyfishRenderer {
       const fullDx = target.pt.x - ox;
       const fullDy = target.pt.y - oy;
       const fullLen = Math.hypot(fullDx, fullDy) || 1;
-      const trim = Math.min(11 * s, fullLen * 0.18);
+      const trim = body == null ? Math.min(11 * s, fullLen * 0.18) : Math.min(body + 1.5, fullLen);
       const endX = target.pt.x - (fullDx / fullLen) * trim;
       const endY = target.pt.y - (fullDy / fullLen) * trim;
 
@@ -3595,11 +3297,16 @@ export class CodexJellyfishRenderer {
         reach,
         concurrent: drawnCount,
       });
-      const touch = this.vesselTouch.get(target.nodeId);
-      if (touch !== undefined) drawTouchFlash(ctx, target.pt, 11 * s, perfNow - touch, style === "read" ? (isDarkTheme ? "#7dd3fc" : "#0284c7") : (isDarkTheme ? "#ff9aa8" : "#d01c45"), alpha);
-      this.drawEmeraldTargetHalo(ctx, target.pt, P, isDarkTheme, s, alpha * reach, perfNow, isFocused);
+      const touch = rec.touchedAt;
+      if (touch !== undefined && perfNow - touch < 320) {
+        const hue = style === "read" ? (isDarkTheme ? "#7dd3fc" : "#0284c7") : (isDarkTheme ? "#ff9aa8" : "#d01c45");
+        const radius = body ?? 11 * s;
+        drawTouchFlash(ctx, target.pt, radius, perfNow - touch, hue, alpha);
+        drawContactLight(ctx, target.pt, radius, perfNow - touch, hue, alpha, this.reduceContacts);
+      }
+      this.drawEmeraldTargetHalo(ctx, target.pt, P, isDarkTheme, s, alpha * reach, perfNow, isFocused, body);
     }
-    for (const id of Array.from(this.errorFlashAt.keys())) {
+    for (const id of this.errorFlashAt.keys()) {
       if (!cluster.some((c) => c.nodeId === id)) this.errorFlashAt.delete(id);
     }
 
@@ -3608,7 +3315,7 @@ export class CodexJellyfishRenderer {
     // Workload-driven pupil reflex (asymmetric damping: dilate tau 0.35s, constrict tau 0.9s)
     {
       const dropletFlow = nowMs < this.dropletBoostUntil.send || nowMs < this.dropletBoostUntil.receive;
-      const workload = computeEyeballWorkload(cluster.length, this.contextLoad, dropletFlow, isWorking);
+      const workload = computeEyeballWorkload(drawnCount, Math.max(0, this.contextLoad), dropletFlow, isWorking);
       this.pupilRatio = stepPupilRatio(this.pupilRatio, computePupilRatioForWorkload(workload), dt);
 
       // Smoothly transition pupil tint color to match active blood droplet (fast attack, smooth fade back to obsidian)
@@ -3688,34 +3395,6 @@ export class CodexJellyfishRenderer {
       ctx.restore();
     }
     ctx.restore();
-
-    // Brief 1-second localized follow-lock status pill beside eyeball
-    if (this.followToastText && nowMs < this.followToastUntil) {
-      const rem = (this.followToastUntil - nowMs) / 1100;
-      const toastAlpha = Math.min(1, rem * 3.5) * alpha;
-      ctx.save();
-      ctx.font = "600 11px var(--font-interface, sans-serif)";
-      const tw = ctx.measureText(this.followToastText).width;
-      const pw = tw + 16;
-      const ph = 22;
-      const tx = drawX - pw * 0.5;
-      const ty = drawY - (EYEBALL_R * s + 34);
-      ctx.globalAlpha = toastAlpha;
-      ctx.fillStyle = isDarkTheme ? "rgba(11, 18, 30, 0.92)" : "rgba(255, 255, 255, 0.94)";
-      ctx.strokeStyle = this.followLocked
-        ? isDarkTheme ? "rgba(52, 211, 153, 0.65)" : "rgba(5, 150, 105, 0.58)"
-        : isDarkTheme ? "rgba(162, 224, 232, 0.36)" : "rgba(100, 116, 139, 0.36)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(tx, ty, pw, ph, 11);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = isDarkTheme ? "#eaf4f8" : "#0f172a";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(this.followToastText, drawX, ty + ph * 0.5 + 0.5);
-      ctx.restore();
-    }
 
     ctx.restore();
     return true;

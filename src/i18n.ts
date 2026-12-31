@@ -1,4 +1,19 @@
+import {plan} from "./pulseKernel";
 export type LangCode = "zh" | "en" | "ja" | "ko" | "de" | "fr" | "es" | "pt";
+
+// Preserve the public dictionary shape. Construct the selected language once,
+// not thousands of unused callbacks and objects for the other seven locales.
+export function languageTable<T>(factories: Record<LangCode, () => T>): Record<LangCode, T> {
+  const table = {} as Record<LangCode, T>;
+  for (const code of Object.keys(factories) as LangCode[]) {
+    Object.defineProperty(table, code, { enumerable:true, configurable:true, get() {
+      const value = factories[code]();
+      Object.defineProperty(table, code, { value, enumerable:true });
+      return value;
+    }});
+  }
+  return table;
+}
 
 export interface I18nStrings {
   dockTitle: string;
@@ -71,6 +86,9 @@ export interface I18nStrings {
   cmdReplay: string;
   noticeCopied: (label: string) => string;
   noticePortApplied: (port: number) => string;
+  archivedSettings: string;
+  watchedLogs: (n: number) => string;
+  visualPreview: string;
   noticeSelfTestSent: string;
   noticeGraphSaved: string;
   noticeGraphRestored: string;
@@ -155,7 +173,6 @@ export interface I18nStrings {
   setProtectedDesc: string;
   secQuickConnect: string;
   quickConnectDesc: string;
-  btnSelfTest: string;
   btnCopyDiag: string;
   secPresets: string;
   secAgents: (n: number) => string;
@@ -180,7 +197,7 @@ export interface I18nStrings {
   cmdResetEyeballView: string;
 }
 
-const ZH: I18nStrings = {
+const ZH = (): I18nStrings => ({
   dockTitle: "PULSE",
   agentCount: (n) => `${n} 在线`,
   fit: "部落排版",
@@ -195,10 +212,10 @@ const ZH: I18nStrings = {
   replayTitle: "5 倍速电影级回放真实工作轨迹",
   replayToday: "▶ 5x 回放今天",
   replayTask: (id) => `▶ 回放 ${id}`,
-  testPulse: "测试",
-  testPulseTitle: "开启全维度连续测试演示（真实事件一来自动退出）",
+  testPulse: "演示",
+  testPulseTitle: "持续演示，每组节点只扫视一遍。点击停止返回实况。",
   stopTest: "停止",
-  stopTestTitle: "停止连续测试并彻底清场（不影响真实会话）",
+  stopTestTitle: "停止演示并恢复正常图谱",
   demoBadge: "演示中",
   emptyAgents: (p) => `等待接入 Agent（监听 127.0.0.1:${p}）`,
   emptyTrail: "暂无近期真实动态",
@@ -239,19 +256,22 @@ const ZH: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} 并发 · ${id} ${d}`,
   readDir: "读取 ←",
   writeDir: "写入 →",
-  statusBarIdle: (c) => `Pulse · ${c} 待机`,
-  statusBarActive: (a) => `Pulse · ${a} 工作中`,
-  statusBarError: "Pulse · 端口冲突",
+  statusBarIdle: (c) => `HTTP 监听 · 已登记 × ${c}`,
+  statusBarActive: (a) => `Pulse · 活动会话 × ${a}`,
+  statusBarError: "HTTP · 未监听",
   localEditName: "本地编辑",
   localEditDuty: "Vault 手动修改",
   cmdOpen: "打开关系图谱并展开 Agent Pulse",
   cmdToggle: "切换原生关系图谱 Agent 叠加层",
   cmdFit: "按部落横竖重排并适配图谱画面",
-  cmdSoftLinks: "切换轻量化淡细原生连线",
+  cmdSoftLinks: "切换全图连线闪现",
   cmdReplay: "5 倍速回放最近 Agent 读写轨迹",
   noticeCopied: (l) => `已复制 ${l} 到剪贴板`,
   noticePortApplied: (p) => `本地事件监听端口已切换至 127.0.0.1:${p}`,
-  noticeSelfTestSent: "已发送 1 次连通性自检脉冲",
+  archivedSettings: "历史配置，只读且不生效",
+  watchedLogs: (n) => `已跟踪日志 × ${n}`,
+  visualPreview: "视觉预览",
+  noticeSelfTestSent: "本库事件服务已确认自检回执",
   noticeGraphSaved: "已应用部落星群排版预设并同步刷新当前图谱（原参数已备份）",
   noticeGraphRestored: "已还原你原来的 graph.json 图谱参数（含节点大小）",
   noticeNoReplayHistory: "暂无可重播记录，请先触发实时事件或开启演示",
@@ -288,11 +308,11 @@ const ZH: I18nStrings = {
   nodeTraceEmpty: "暂无 Bot 触达记录",
   nodeTraceOpenNote: "打开笔记",
   nodeTraceClose: "关闭",
-  wizardHeading: "⚡ 30 秒快速接入向导",
+  wizardHeading: "本库 HTTP 事件服务",
   wizardHealthBtn: "一键连通性自检",
-  wizardPulseBtn: "一键发送真实测试脉冲",
+  wizardPulseBtn: "隔离回环自检",
   wizardCopyCurl: "复制 curl 示例",
-  wizardCopyHook: "复制 Codex / Claude Hook 示例",
+  wizardCopyHook: "Claude 模板",
   wizardCopyPy: "复制 Python 推送示例",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI（v${v}）`,
   setLang: "界面语言",
@@ -305,10 +325,10 @@ const ZH: I18nStrings = {
   setDockSideDesc: "可切换停靠在图谱右侧或左侧。",
   sideRight: "右侧",
   sideLeft: "左侧",
-  setLabels: "活跃节点置顶显示标题胶囊（带 Bot 色点）",
-  setLabelsDesc: "自动防重叠避让，点击胶囊可直接打开对应笔记。",
-  setSoftLinks: "轻量化淡细原生连线",
-  setSoftLinksDesc: "常态连线退成极淡细丝，并发工作时自动再降噪一档。",
+  setLabels: "在悬停卡片中显示笔记名",
+  setLabelsDesc: "采集连线上不显示名称。关闭后，悬停卡片只保留打开按钮。",
+  setSoftLinks: "全图连线闪现",
+  setSoftLinksDesc: "平时隐藏背景连线。手动适配图谱或 Codex 接单时，当前图谱的真实连线闪现一次。",
   setAutoFit: "打开图谱时自动舒展铺满可用画面",
   setAutoFitDesc: "自动扣除 Agent 面板宽度并按部落居中铺满可用画面。",
   setAfterglow: "节点余温光晕时长（分钟，0=关闭）",
@@ -334,8 +354,7 @@ const ZH: I18nStrings = {
   setProtected: "受保护目录前缀（每行一条，仅真实写入触发红圈预警）",
   setProtectedDesc: "精确路径前缀匹配（如 projects/locked-folder/），只读复核绝不误报。",
   secQuickConnect: "30 秒一键接入脚本与实时诊断",
-  quickConnectDesc: "自动填入当前端口与令牌，一键复制给 Grok Bot / Claude Code / Codex / Python / PowerShell / cURL。",
-  btnSelfTest: "发送连通自检",
+  quickConnectDesc: "手动上报模板。使用前请替换示例路径，含令牌的命令仅限本机使用。",
   btnCopyDiag: "复制诊断快照",
   secPresets: "部落星群排版预设（自动备份原 graph.json，实时生效并可一键还原）",
   secAgents: (n) => `已接入的 Agent 列表（共 ${n} 个）`,
@@ -352,15 +371,15 @@ const ZH: I18nStrings = {
   wizardStatusChecking: (p) => `正在检测 http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health 正常 · 活跃 Bot：${a} · 图谱节点：${nd}（${nt} 篇笔记）`,
   wizardHealthErr: (st, p) => `✕ 127.0.0.1:${p}/health 返回 HTTP ${st}`,
-  wizardHealthUnreachable: (p, err) => `✕ 无法连接 127.0.0.1:${p}/health（${err}）`,
+  wizardHealthUnreachable: (p, err) => `✕ 本库自检失败 · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "跟随中 · 再点解锁",
   eyeballFollowUnlockedToast: "已解锁跟随",
   cmdToggleDemo: "切换连续多 Bot 演示模式",
   cmdToggleZen: "切换纯净禅演示模式",
   cmdResetEyeballView: "重置眼球视角并适配图谱",
-};
+});
 
-const EN: I18nStrings = {
+const EN = (): I18nStrings => ({
   dockTitle: "PULSE",
   agentCount: (n) => `${n} online`,
   fit: "Tribes",
@@ -375,8 +394,8 @@ const EN: I18nStrings = {
   replayTitle: "Replay recent real activity at 5x speed",
   replayToday: "▶ 5x Replay Today",
   replayTask: (id) => `▶ Replay ${id}`,
-  testPulse: "Test",
-  testPulseTitle: "Start continuous multi-agent demo (auto-exits on real event)",
+  testPulse: "Demo",
+  testPulseTitle: "Run continuously. Look at each connected node once. Click Stop to return to live activity.",
   stopTest: "Stop",
   stopTestTitle: "Stop demo and clear test visuals (keeps real sessions intact)",
   demoBadge: "DEMO",
@@ -419,19 +438,22 @@ const EN: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} live · ${id} ${d}`,
   readDir: "Read ←",
   writeDir: "Write →",
-  statusBarIdle: (c) => `Pulse · ${c} idle`,
-  statusBarActive: (a) => `Pulse · ${a} active`,
-  statusBarError: "Pulse · Port Error",
+  statusBarIdle: (c) => `HTTP listening · registered × ${c}`,
+  statusBarActive: (a) => `Pulse · active sessions × ${a}`,
+  statusBarError: "HTTP · not listening",
   localEditName: "Local Edit",
   localEditDuty: "Manual vault edit",
   cmdOpen: "Open Graph View with Agent Pulse",
   cmdToggle: "Toggle Native Graph Agent Pulse Overlay",
   cmdFit: "Pack Tribes & Fit Graph Viewport",
-  cmdSoftLinks: "Toggle Subtle Native Graph Links",
+  cmdSoftLinks: "Toggle graph link flash",
   cmdReplay: "Replay Recent Agent Activity (5x)",
   noticeCopied: (l) => `Copied ${l} to clipboard`,
   noticePortApplied: (p) => `Event server switched to 127.0.0.1:${p}`,
-  noticeSelfTestSent: "Sent 1 self-test pulse",
+  archivedSettings: "Saved options, inactive and read-only",
+  watchedLogs: (n) => `Tracked logs × ${n}`,
+  visualPreview: "Visual preview",
+  noticeSelfTestSent: "This vault confirmed the test receipt",
   noticeGraphSaved: "Applied Tribal Galaxy preset & synced live graph (original backed up)",
   noticeGraphRestored: "Restored original graph.json settings (including node size)",
   noticeNoReplayHistory: "No replayable events yet. Trigger a live event or start Demo first.",
@@ -468,11 +490,11 @@ const EN: I18nStrings = {
   nodeTraceEmpty: "No Bot touch history yet",
   nodeTraceOpenNote: "Open Note",
   nodeTraceClose: "Close",
-  wizardHeading: "⚡ 30-Second Quick Onboarding Wizard",
+  wizardHeading: "Vault HTTP event server",
   wizardHealthBtn: "Connectivity Self-Check",
-  wizardPulseBtn: "Send Live Test Pulse",
+  wizardPulseBtn: "Isolated round trip",
   wizardCopyCurl: "Copy curl snippet",
-  wizardCopyHook: "Copy Codex / Claude Hook",
+  wizardCopyHook: "Claude template",
   wizardCopyPy: "Copy Python snippet",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Language",
@@ -485,10 +507,10 @@ const EN: I18nStrings = {
   setDockSideDesc: "Dock the agent panel on the right or left edge.",
   sideRight: "Right",
   sideLeft: "Left",
-  setLabels: "Floating title pills on active notes",
-  setLabelsDesc: "Anti-overlap labels with agent color dot; click to open.",
-  setSoftLinks: "Subtle hairline native links",
-  setSoftLinksDesc: "Keeps native graph links soft and dims further under load.",
+  setLabels: "Note names on hover",
+  setLabelsDesc: "Connected nodes have no automatic labels. Turn off to show only the Open action in the card header.",
+  setSoftLinks: "Graph link flash",
+  setSoftLinksDesc: "Hide background links. Fitting the graph manually or starting a Codex turn briefly shows its actual links.",
   setAutoFit: "Auto-fit graph on open",
   setAutoFitDesc: "Reserves dock width and centers the core tribal clusters.",
   setAfterglow: "Node afterglow duration (minutes, 0 = off)",
@@ -514,8 +536,7 @@ const EN: I18nStrings = {
   setProtected: "Protected path prefixes (one per line, write-only red alert)",
   setProtectedDesc: "Exact path-segment prefix matching; read-only reviews never false-alarm.",
   secQuickConnect: "30-Second Integration Snippets & Diagnostics",
-  quickConnectDesc: "Pre-filled with your current port & token. One-click copy for any AI agent.",
-  btnSelfTest: "Send Self-Test",
+  quickConnectDesc: "Manual event templates. Replace sample paths and keep tokens local.",
   btnCopyDiag: "Copy Diagnostic Snapshot",
   secPresets: "Tribal Galaxy Layout Presets (auto-backups graph.json, live-synced)",
   secAgents: (n) => `Connected Agents (${n})`,
@@ -532,15 +553,15 @@ const EN: I18nStrings = {
   wizardStatusChecking: (p) => `Checking http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health OK · Active Agents: ${a} · Graph Nodes: ${nd} (${nt} notes)`,
   wizardHealthErr: (st, p) => `✕ HTTP ${st} on 127.0.0.1:${p}/health`,
-  wizardHealthUnreachable: (p, err) => `✕ Cannot reach 127.0.0.1:${p}/health (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ Vault check failed · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "Following · Click to unlock",
   eyeballFollowUnlockedToast: "Follow unlocked",
   cmdToggleDemo: "Toggle Continuous Multi-Agent Demo",
   cmdToggleZen: "Toggle Pure Presentation (Zen) Mode",
   cmdResetEyeballView: "Reset Eyeball View & Fit Graph",
-};
+});
 
-const JA: I18nStrings = {
+const JA = (): I18nStrings => ({
   dockTitle: "パルス",
   agentCount: (n) => `${n} 稼働中`,
   fit: "部族",
@@ -556,7 +577,7 @@ const JA: I18nStrings = {
   replayToday: "▶ 今日の履歴を5倍速再生",
   replayTask: (id) => `▶ タスク ${id} を再生`,
   testPulse: "デモ",
-  testPulseTitle: "マルチ Bot 連続デモを開始（実イベント受信で自動終了）",
+  testPulseTitle: "連続デモ。各ノードを一度ずつ見ます。停止すると実際の活動に戻ります。",
   stopTest: "停止",
   stopTestTitle: "デモを停止しテスト表示を消去（実セッションは維持）",
   demoBadge: "デモ",
@@ -599,19 +620,22 @@ const JA: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} 稼働 · ${id} ${d}`,
   readDir: "読取 ←",
   writeDir: "書込 →",
-  statusBarIdle: (c) => `パルス · ${c} 待機`,
-  statusBarActive: (a) => `パルス · ${a} 稼働`,
-  statusBarError: "パルス · ポート異常",
+  statusBarIdle: (c) => `HTTP 待受中 · 登録済み × ${c}`,
+  statusBarActive: (a) => `Pulse · 進行中 × ${a}`,
+  statusBarError: "HTTP · 停止中",
   localEditName: "ローカル編集",
   localEditDuty: "手動の保管庫編集",
   cmdOpen: "エージェントパルス付きでグラフビューを開く",
   cmdToggle: "グラフ上のエージェントパルス表示を切替",
   cmdFit: "部族クラスタを整列して画面にフィット",
-  cmdSoftLinks: "ネイティブグラフ線の薄表示を切替",
+  cmdSoftLinks: "グラフのリンク点灯を切替",
   cmdReplay: "最近のアクティビティを5倍速再生",
   noticeCopied: (l) => `${l} をクリップボードにコピーしました`,
   noticePortApplied: (p) => `イベントポートを 127.0.0.1:${p} に切替ました`,
-  noticeSelfTestSent: "セルフテスト用パルスを1件送信しました",
+  archivedSettings: "保存設定は無効・読み取り専用",
+  watchedLogs: (n) => `追跡ログ × ${n}`,
+  visualPreview: "表示プレビュー",
+  noticeSelfTestSent: "この保管庫から診断応答を確認しました",
   noticeGraphSaved: "部族銀河プリセットを適用し同期しました（元設定は自動バックアップ済み）",
   noticeGraphRestored: "元の graph.json 設定を復元しました",
   noticeNoReplayHistory: "再生可能な履歴がありません。先にイベントまたはデモを実行してください。",
@@ -648,11 +672,11 @@ const JA: I18nStrings = {
   nodeTraceEmpty: "Bot による操作履歴はまだありません",
   nodeTraceOpenNote: "ノートを開く",
   nodeTraceClose: "閉じる",
-  wizardHeading: "⚡ 30秒クイック導入ウィザード",
+  wizardHeading: "保管庫の HTTP イベントサーバー",
   wizardHealthBtn: "接続セルフチェック",
-  wizardPulseBtn: "テストパルス送信",
+  wizardPulseBtn: "隔離ループテスト",
   wizardCopyCurl: "curl コマンドをコピー",
-  wizardCopyHook: "Codex / Claude Hook をコピー",
+  wizardCopyHook: "Claude テンプレート",
   wizardCopyPy: "Python コードをコピー",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "表示言語",
@@ -665,10 +689,10 @@ const JA: I18nStrings = {
   setDockSideDesc: "パネルをグラフの右端または左端に固定します。",
   sideRight: "右側",
   sideLeft: "左側",
-  setLabels: "稼働中ノートのタイトルバッジ表示",
-  setLabelsDesc: "重複回避つきのカラータイトルを表示し、クリックで開けます。",
-  setSoftLinks: "背景のネイティブ線を極細・低彩度化",
-  setSoftLinksDesc: "稼働中に背景リンクを抑え、ビームを見やすく保ちます。",
+  setLabels: "ホバー時にノート名を表示",
+  setLabelsDesc: "接続中のラベルは非表示です。オフにするとカードの見出しには開くボタンだけを表示します。",
+  setSoftLinks: "グラフのリンク点灯",
+  setSoftLinksDesc: "背景リンクを隠し、手動の全体表示や Codex の実行開始時に実際のリンクを一度点灯します。",
   setAutoFit: "グラフ起動時に自動フィット",
   setAutoFitDesc: "パネル幅を空けて主要クラスタを中央に収めます。",
   setAfterglow: "ノード余韻の持続時間（分、0で無効）",
@@ -694,8 +718,7 @@ const JA: I18nStrings = {
   setProtected: "保護パス接頭辞（1行1件・書込時のみ赤警告）",
   setProtectedDesc: "パス階層で厳密一致。読み取り専用レビューでは誤報しません。",
   secQuickConnect: "30秒連携スニペット＆診断",
-  quickConnectDesc: "現在のポートとトークンを自動反映。任意の AI エージェントへ即貼り付け可能。",
-  btnSelfTest: "セルフテスト送信",
+  quickConnectDesc: "手動通知用の例。パスを変更しトークンを共有しないでください。",
   btnCopyDiag: "診断スナップショットをコピー",
   secPresets: "部族銀河レイアウトプリセット（graph.json 自動バックアップ付き）",
   secAgents: (n) => `連携エージェント一覧 (${n})`,
@@ -712,15 +735,15 @@ const JA: I18nStrings = {
   wizardStatusChecking: (p) => `http://127.0.0.1:${p}/health を確認中 ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health 正常 · 稼働 Bot: ${a} · グラフノード: ${nd} (${nt} ノート)`,
   wizardHealthErr: (st, p) => `✕ 127.0.0.1:${p}/health で HTTP ${st}`,
-  wizardHealthUnreachable: (p, err) => `✕ 127.0.0.1:${p}/health に接続不可 (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ 保管庫の診断失敗 · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "追従中 · 再クリックで解除",
   eyeballFollowUnlockedToast: "追従を解除しました",
   cmdToggleDemo: "マルチ Bot 連続デモを切替",
   cmdToggleZen: "禅プレゼンモードを切替",
   cmdResetEyeballView: "眼球視点をリセットしてグラフにフィット",
-};
+});
 
-const KO: I18nStrings = {
+const KO = (): I18nStrings => ({
   dockTitle: "펄스",
   agentCount: (n) => `${n} 활성`,
   fit: "정렬",
@@ -736,7 +759,7 @@ const KO: I18nStrings = {
   replayToday: "▶ 오늘 기록 5배속 재생",
   replayTask: (id) => `▶ 작업 ${id} 재생`,
   testPulse: "데모",
-  testPulseTitle: "멀티 봇 연속 데모 시작 (실제 이벤트 수신 시 자동 종료)",
+  testPulseTitle: "연속 데모에서 연결된 노드를 한 번씩 봅니다. 중지하면 실시간 화면으로 돌아갑니다.",
   stopTest: "중지",
   stopTestTitle: "데모 중지 및 테스트 표시 제거 (실제 세션 유지)",
   demoBadge: "데모",
@@ -779,19 +802,22 @@ const KO: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} 활성 · ${id} ${d}`,
   readDir: "읽기 ←",
   writeDir: "쓰기 →",
-  statusBarIdle: (c) => `펄스 · ${c} 대기`,
-  statusBarActive: (a) => `펄스 · ${a} 활성`,
-  statusBarError: "펄스 · 포트 오류",
+  statusBarIdle: (c) => `HTTP 수신 중 · 등록 × ${c}`,
+  statusBarActive: (a) => `Pulse · 활동 세션 × ${a}`,
+  statusBarError: "HTTP · 수신 중지",
   localEditName: "로컬 편집",
   localEditDuty: "수동 보관함 편집",
   cmdOpen: "에이전트 펄스와 함께 그래프 뷰 열기",
   cmdToggle: "네이티브 그래프 에이전트 펄스 오버레이 전환",
   cmdFit: "부족 클러스터 정렬 및 화면 맞춤",
-  cmdSoftLinks: "네이티브 그래프 연결선 부드럽게 전환",
+  cmdSoftLinks: "그래프 연결선 점멸 전환",
   cmdReplay: "최근 에이전트 활동 5배속 재생",
   noticeCopied: (l) => `${l} 항목을 클립보드에 복사했습니다`,
   noticePortApplied: (p) => `이벤트 서버 포트를 127.0.0.1:${p}(으)로 변경했습니다`,
-  noticeSelfTestSent: "자가 테스트 펄스 1건을 전송했습니다",
+  archivedSettings: "이전 설정 · 비활성 · 읽기 전용",
+  watchedLogs: (n) => `관찰 로그 × ${n}`,
+  visualPreview: "화면 미리보기",
+  noticeSelfTestSent: "현재 보관함의 진단 응답 확인",
   noticeGraphSaved: "부족 은하 프리셋을 적용하고 동기화했습니다 (원본 자동 백업됨)",
   noticeGraphRestored: "원본 graph.json 설정을 복원했습니다",
   noticeNoReplayHistory: "재생할 기록이 없습니다. 먼저 이벤트나 데모를 실행하세요.",
@@ -828,11 +854,11 @@ const KO: I18nStrings = {
   nodeTraceEmpty: "아직 봇 접근 기록이 없습니다",
   nodeTraceOpenNote: "노트 열기",
   nodeTraceClose: "닫기",
-  wizardHeading: "⚡ 30초 빠른 시작 마법사",
+  wizardHeading: "보관함 HTTP 이벤트 서버",
   wizardHealthBtn: "연결 자가 진단",
-  wizardPulseBtn: "실시간 테스트 펄스 전송",
+  wizardPulseBtn: "격리된 왕복 검사",
   wizardCopyCurl: "curl 스니펫 복사",
-  wizardCopyHook: "Codex / Claude Hook 복사",
+  wizardCopyHook: "Claude 예시",
   wizardCopyPy: "Python 스니펫 복사",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "언어",
@@ -845,10 +871,10 @@ const KO: I18nStrings = {
   setDockSideDesc: "에이전트 패널을 오른쪽 또는 왼쪽 가장자리에 배치합니다.",
   sideRight: "오른쪽",
   sideLeft: "왼쪽",
-  setLabels: "활성 노트 상단 제목 배지 표시",
-  setLabelsDesc: "겹침 방지 및 봇 색상 점 표시, 클릭 시 바로 열립니다.",
-  setSoftLinks: "배경 네이티브 선을 얇고 부드럽게 유지",
-  setSoftLinksDesc: "작업 부하가 높을 때 배경 선을 낮춰 빔 가독성을 높입니다.",
+  setLabels: "마우스를 올리면 노트명 표시",
+  setLabelsDesc: "연결된 노드 이름은 숨깁니다. 끄면 카드 제목에 열기 버튼만 표시합니다.",
+  setSoftLinks: "그래프 연결선 점멸",
+  setSoftLinksDesc: "배경 연결선을 숨기고 그래프를 수동으로 맞추거나 Codex가 실행을 시작하면 실제 연결선을 한 번 표시합니다.",
   setAutoFit: "그래프 열 때 자동 맞춤",
   setAutoFitDesc: "패널 폭을 비워두고 핵심 클러스터를 중앙에 배치합니다.",
   setAfterglow: "노트 잔광 유지 시간 (분, 0=끔)",
@@ -874,8 +900,7 @@ const KO: I18nStrings = {
   setProtected: "보호 경로 접두사 (줄당 하나 · 쓰기 전용 적색 경고)",
   setProtectedDesc: "경로 세그먼트 단위 일치, 읽기 전용 검토에서는 오탐하지 않습니다.",
   secQuickConnect: "30초 연동 스니펫 및 진단",
-  quickConnectDesc: "현재 포트와 토큰이 자동 반영됩니다. 어떤 AI 에이전트에도 바로 복사하세요.",
-  btnSelfTest: "자가 테스트 전송",
+  quickConnectDesc: "수동 이벤트 예시입니다. 경로를 바꾸고 토큰을 공유하지 마세요.",
   btnCopyDiag: "진단 스냅샷 복사",
   secPresets: "부족 은하 레이아웃 프리셋 (graph.json 자동 백업 · 실시간 동기화)",
   secAgents: (n) => `연결된 에이전트 (${n})`,
@@ -892,15 +917,15 @@ const KO: I18nStrings = {
   wizardStatusChecking: (p) => `http://127.0.0.1:${p}/health 확인 중 ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health 정상 · 활성 봇: ${a} · 그래프 노드: ${nd} (${nt}개 노트)`,
   wizardHealthErr: (st, p) => `✕ 127.0.0.1:${p}/health HTTP ${st} 응답`,
-  wizardHealthUnreachable: (p, err) => `✕ 127.0.0.1:${p}/health 연결 불가 (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ 보관함 검사 실패 · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "추적 중 · 다시 클릭해 해제",
   eyeballFollowUnlockedToast: "추적 해제됨",
   cmdToggleDemo: "멀티 봇 연속 데모 전환",
   cmdToggleZen: "순수 프레젠테이션(젠) 모드 전환",
   cmdResetEyeballView: "안구 시점 초기화 및 그래프 맞춤",
-};
+});
 
-const DE: I18nStrings = {
+const DE = (): I18nStrings => ({
   dockTitle: "PULS",
   agentCount: (n) => `${n} aktiv`,
   fit: "Cluster",
@@ -916,7 +941,7 @@ const DE: I18nStrings = {
   replayToday: "▶ Heutigen Verlauf 5x abspielen",
   replayTask: (id) => `▶ Aufgabe ${id} abspielen`,
   testPulse: "Demo",
-  testPulseTitle: "Dauerhafte Multi-Agent-Demo starten (endet bei echtem Event)",
+  testPulseTitle: "Fortlaufende Demo mit einem Blick pro Knoten. Stopp zeigt wieder die Live-Aktivität.",
   stopTest: "Stopp",
   stopTestTitle: "Demo stoppen und Testgrafik leeren (echte Sitzungen bleiben)",
   demoBadge: "DEMO",
@@ -959,19 +984,22 @@ const DE: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} aktiv · ${id} ${d}`,
   readDir: "Lesen ←",
   writeDir: "Schreiben →",
-  statusBarIdle: (c) => `Puls · ${c} bereit`,
-  statusBarActive: (a) => `Puls · ${a} aktiv`,
-  statusBarError: "Puls · Port-Fehler",
+  statusBarIdle: (c) => `HTTP aktiv · registriert × ${c}`,
+  statusBarActive: (a) => `Pulse · aktive Sitzungen × ${a}`,
+  statusBarError: "HTTP · inaktiv",
   localEditName: "Lokale Bearbeitung",
   localEditDuty: "Manuelle Vault-Änderung",
   cmdOpen: "Graph-Ansicht mit Agent Pulse öffnen",
   cmdToggle: "Agent-Pulse-Overlay im nativen Graph umschalten",
   cmdFit: "Cluster packen & Graph-Ansicht einpassen",
-  cmdSoftLinks: "Dezente native Graph-Linien umschalten",
+  cmdSoftLinks: "Blitz der Graphkanten umschalten",
   cmdReplay: "Letzte Agent-Aktivität abspielen (5x)",
   noticeCopied: (l) => `${l} in die Zwischenablage kopiert`,
   noticePortApplied: (p) => `Event-Server auf 127.0.0.1:${p} umgestellt`,
-  noticeSelfTestSent: "1 Selbsttest-Puls gesendet",
+  archivedSettings: "Gespeicherte Optionen, inaktiv und schreibgeschützt",
+  watchedLogs: (n) => `Beobachtete Logs × ${n}`,
+  visualPreview: "Vorschau",
+  noticeSelfTestSent: "Testantwort dieses Vaults bestätigt",
   noticeGraphSaved: "Tribal-Galaxy-Preset angewendet & synchronisiert (Original gesichert)",
   noticeGraphRestored: "Ursprüngliche graph.json-Einstellungen wiederhergestellt",
   noticeNoReplayHistory: "Noch keine abspielbaren Ereignisse. Starte zuerst ein Event oder die Demo.",
@@ -1008,11 +1036,11 @@ const DE: I18nStrings = {
   nodeTraceEmpty: "Noch kein Bot-Zugriffsverlauf",
   nodeTraceOpenNote: "Notiz öffnen",
   nodeTraceClose: "Schließen",
-  wizardHeading: "⚡ 30-Sekunden-Schnellstart",
+  wizardHeading: "HTTP-Ereignisse im Vault",
   wizardHealthBtn: "Verbindungs-Selbsttest",
-  wizardPulseBtn: "Live-Testpuls senden",
+  wizardPulseBtn: "Isolierter Rücktest",
   wizardCopyCurl: "curl-Snippet kopieren",
-  wizardCopyHook: "Codex / Claude Hook kopieren",
+  wizardCopyHook: "Claude-Vorlage",
   wizardCopyPy: "Python-Snippet kopieren",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Sprache",
@@ -1025,10 +1053,10 @@ const DE: I18nStrings = {
   setDockSideDesc: "Panel am rechten oder linken Rand andocken.",
   sideRight: "Rechts",
   sideLeft: "Links",
-  setLabels: "Schwebende Titel-Pills auf aktiven Notizen",
-  setLabelsDesc: "Überlappungsfreie Labels mit Bot-Farbpunkt; Klick öffnet Notiz.",
-  setSoftLinks: "Dezente Haarlinien für native Links",
-  setSoftLinksDesc: "Hält Hintergrundlinien weich und dimmt sie bei Aktivität.",
+  setLabels: "Notiznamen beim Überfahren",
+  setLabelsDesc: "Verbundene Knoten bleiben unbeschriftet. Ausgeschaltet erscheint im Kartenkopf nur Öffnen.",
+  setSoftLinks: "Graphkanten aufblitzen lassen",
+  setSoftLinksDesc: "Blendet Hintergrundkanten aus. Manuelles Einpassen oder ein neuer Codex-Lauf zeigt die echten Kanten kurz an.",
   setAutoFit: "Graph beim Öffnen automatisch einpassen",
   setAutoFitDesc: "Reserviert Panelbreite und zentriert die Kern-Cluster.",
   setAfterglow: "Nachglühen der Knoten (Minuten, 0 = aus)",
@@ -1054,8 +1082,7 @@ const DE: I18nStrings = {
   setProtected: "Geschützte Pfadpräfixe (eine pro Zeile, Schreib-Alarm)",
   setProtectedDesc: "Exakter Pfadsegment-Abgleich; reine Lese-Reviews lösen keinen Alarm aus.",
   secQuickConnect: "30-Sekunden-Integrations-Snippets & Diagnose",
-  quickConnectDesc: "Mit aktuellem Port & Token vorausgefüllt. 1-Klick-Kopie für jeden Agenten.",
-  btnSelfTest: "Selbsttest senden",
+  quickConnectDesc: "Manuelle Vorlagen. Pfade ersetzen und Token lokal halten.",
   btnCopyDiag: "Diagnose-Snapshot kopieren",
   secPresets: "Tribal-Galaxy-Layout-Presets (sichert graph.json automatisch)",
   secAgents: (n) => `Verbundene Agenten (${n})`,
@@ -1072,15 +1099,15 @@ const DE: I18nStrings = {
   wizardStatusChecking: (p) => `Prüfe http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health OK · Aktive Agenten: ${a} · Graph-Knoten: ${nd} (${nt} Notizen)`,
   wizardHealthErr: (st, p) => `✕ HTTP ${st} auf 127.0.0.1:${p}/health`,
-  wizardHealthUnreachable: (p, err) => `✕ 127.0.0.1:${p}/health nicht erreichbar (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ Vault-Prüfung fehlgeschlagen · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "Verfolgt · Klicken zum Lösen",
   eyeballFollowUnlockedToast: "Verfolgung gelöst",
   cmdToggleDemo: "Dauerhafte Multi-Agent-Demo umschalten",
   cmdToggleZen: "Reinen Präsentationsmodus (Zen) umschalten",
   cmdResetEyeballView: "Augapfel-Ansicht zurücksetzen & Graph einpassen",
-};
+});
 
-const FR: I18nStrings = {
+const FR = (): I18nStrings => ({
   dockTitle: "PULSE",
   agentCount: (n) => `${n} en ligne`,
   fit: "Tribus",
@@ -1096,7 +1123,7 @@ const FR: I18nStrings = {
   replayToday: "▶ Rejouer aujourd'hui (5x)",
   replayTask: (id) => `▶ Rejouer ${id}`,
   testPulse: "Démo",
-  testPulseTitle: "Lancer la démo multi-agents continue (s'arrête sur vrai événement)",
+  testPulseTitle: "Démo en continu. Un regard par nœud. Arrêtez pour revenir à l’activité en direct.",
   stopTest: "Arrêter",
   stopTestTitle: "Arrêter la démo et effacer les tests (conserve les vraies sessions)",
   demoBadge: "DÉMO",
@@ -1139,19 +1166,22 @@ const FR: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} actifs · ${id} ${d}`,
   readDir: "Lecture ←",
   writeDir: "Écriture →",
-  statusBarIdle: (c) => `Pulse · ${c} en veille`,
-  statusBarActive: (a) => `Pulse · ${a} actifs`,
-  statusBarError: "Pulse · Erreur de port",
+  statusBarIdle: (c) => `HTTP en écoute · inscrits × ${c}`,
+  statusBarActive: (a) => `Pulse · sessions actives × ${a}`,
+  statusBarError: "HTTP · hors ligne",
   localEditName: "Édition locale",
   localEditDuty: "Modification manuelle du coffre",
   cmdOpen: "Ouvrir la vue Graphe avec Agent Pulse",
   cmdToggle: "Activer/désactiver la couche Agent Pulse du graphe",
   cmdFit: "Regrouper les tribus et ajuster la vue du graphe",
-  cmdSoftLinks: "Basculer les liens natifs discrets du graphe",
+  cmdSoftLinks: "Basculer l’éclair des liens",
   cmdReplay: "Rejouer l'activité récente des agents (5x)",
   noticeCopied: (l) => `${l} copié dans le presse-papiers`,
   noticePortApplied: (p) => `Serveur d'événements basculé sur 127.0.0.1:${p}`,
-  noticeSelfTestSent: "1 impulsion d'auto-test envoyée",
+  archivedSettings: "Options inactives en lecture seule",
+  watchedLogs: (n) => `Journaux suivis × ${n}`,
+  visualPreview: "Aperçu visuel",
+  noticeSelfTestSent: "Réponse du coffre confirmée",
   noticeGraphSaved: "Préréglage Tribal Galaxy appliqué et synchronisé (original sauvegardé)",
   noticeGraphRestored: "Paramètres graph.json d'origine restaurés",
   noticeNoReplayHistory: "Aucun événement à rejouer. Déclenchez un événement ou lancez la démo.",
@@ -1188,11 +1218,11 @@ const FR: I18nStrings = {
   nodeTraceEmpty: "Aucun historique d'accès Bot",
   nodeTraceOpenNote: "Ouvrir la note",
   nodeTraceClose: "Fermer",
-  wizardHeading: "⚡ Assistant de démarrage 30 secondes",
+  wizardHeading: "Événements HTTP du coffre",
   wizardHealthBtn: "Auto-vérification",
-  wizardPulseBtn: "Envoyer un test en direct",
+  wizardPulseBtn: "Test aller-retour isolé",
   wizardCopyCurl: "Copier commande curl",
-  wizardCopyHook: "Copier Hook Codex / Claude",
+  wizardCopyHook: "Modèle Claude",
   wizardCopyPy: "Copier extrait Python",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Langue",
@@ -1205,10 +1235,10 @@ const FR: I18nStrings = {
   setDockSideDesc: "Ancrer le panneau des agents à droite ou à gauche.",
   sideRight: "Droite",
   sideLeft: "Gauche",
-  setLabels: "Pastilles de titre flottantes sur les notes actives",
-  setLabelsDesc: "Étiquettes anti-chevauchement avec point couleur ; clic pour ouvrir.",
-  setSoftLinks: "Liens natifs discrets en filigrane",
-  setSoftLinksDesc: "Adoucit les liens natifs et les atténue sous forte activité.",
+  setLabels: "Nom de la note au survol",
+  setLabelsDesc: "Les nœuds reliés restent sans nom. Désactivez pour afficher uniquement Ouvrir dans le titre de la carte.",
+  setSoftLinks: "Éclair des liens du graphe",
+  setSoftLinksDesc: "Masque les liens en arrière-plan et les affiche brièvement lors du cadrage manuel ou du démarrage de Codex.",
   setAutoFit: "Ajuster le graphe automatiquement à l'ouverture",
   setAutoFitDesc: "Réserve la largeur du panneau et centre les tribus principales.",
   setAfterglow: "Durée de rémanence des nœuds (minutes, 0 = désactivé)",
@@ -1234,8 +1264,7 @@ const FR: I18nStrings = {
   setProtected: "Préfixes de chemins protégés (un par ligne, alerte écriture)",
   setProtectedDesc: "Correspondance par segment exact ; les lectures seules n'alertent jamais.",
   secQuickConnect: "Extraits d'intégration 30 secondes & Diagnostics",
-  quickConnectDesc: "Préremplis avec votre port et jeton. Copie en 1 clic pour tout agent IA.",
-  btnSelfTest: "Envoyer auto-test",
+  quickConnectDesc: "Modèles manuels. Remplacez les chemins et gardez le jeton en local.",
   btnCopyDiag: "Copier le diagnostic",
   secPresets: "Préréglages Tribal Galaxy (sauvegarde auto de graph.json)",
   secAgents: (n) => `Agents connectés (${n})`,
@@ -1252,15 +1281,15 @@ const FR: I18nStrings = {
   wizardStatusChecking: (p) => `Vérification de http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health OK · Agents actifs : ${a} · Nœuds : ${nd} (${nt} notes)`,
   wizardHealthErr: (st, p) => `✕ HTTP ${st} sur 127.0.0.1:${p}/health`,
-  wizardHealthUnreachable: (p, err) => `✕ Impossible de joindre 127.0.0.1:${p}/health (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ Échec du test du coffre · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "Suivi actif · Cliquer pour libérer",
   eyeballFollowUnlockedToast: "Suivi libéré",
   cmdToggleDemo: "Basculer la démo multi-agents continue",
   cmdToggleZen: "Basculer le mode Présentation (Zen)",
   cmdResetEyeballView: "Réinitialiser la vue de l'Œil et ajuster le graphe",
-};
+});
 
-const ES: I18nStrings = {
+const ES = (): I18nStrings => ({
   dockTitle: "PULSO",
   agentCount: (n) => `${n} activos`,
   fit: "Tribus",
@@ -1276,7 +1305,7 @@ const ES: I18nStrings = {
   replayToday: "▶ Repetir hoy (5x)",
   replayTask: (id) => `▶ Repetir ${id}`,
   testPulse: "Demo",
-  testPulseTitle: "Iniciar demo multi-agente continua (sale al llegar un evento real)",
+  testPulseTitle: "Demostración continua. Una mirada por nodo. Pulsa Detener para volver a la actividad real.",
   stopTest: "Detener",
   stopTestTitle: "Detener demo y limpiar visuales de prueba (mantiene sesiones reales)",
   demoBadge: "DEMO",
@@ -1319,19 +1348,22 @@ const ES: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} en vivo · ${id} ${d}`,
   readDir: "Lectura ←",
   writeDir: "Escritura →",
-  statusBarIdle: (c) => `Pulso · ${c} en espera`,
-  statusBarActive: (a) => `Pulso · ${a} activos`,
-  statusBarError: "Pulso · Error de puerto",
+  statusBarIdle: (c) => `HTTP en escucha · registrados × ${c}`,
+  statusBarActive: (a) => `Pulse · sesiones activas × ${a}`,
+  statusBarError: "HTTP · sin escucha",
   localEditName: "Edición local",
   localEditDuty: "Edición manual de bóveda",
   cmdOpen: "Abrir vista de grafo con Agent Pulse",
   cmdToggle: "Alternar capa Agent Pulse en grafo nativo",
   cmdFit: "Agrupar tribus y ajustar vista del grafo",
-  cmdSoftLinks: "Alternar enlaces nativos sutiles",
+  cmdSoftLinks: "Alternar el destello de enlaces",
   cmdReplay: "Reproducir actividad reciente de agentes (5x)",
   noticeCopied: (l) => `${l} copiado al portapapeles`,
   noticePortApplied: (p) => `Servidor de eventos cambiado a 127.0.0.1:${p}`,
-  noticeSelfTestSent: "Se envió 1 pulso de autoprueba",
+  archivedSettings: "Opciones inactivas de solo lectura",
+  watchedLogs: (n) => `Registros observados × ${n}`,
+  visualPreview: "Vista previa",
+  noticeSelfTestSent: "Respuesta de esta bóveda confirmada",
   noticeGraphSaved: "Preajuste Tribal Galaxy aplicado y sincronizado (original respaldado)",
   noticeGraphRestored: "Configuración original de graph.json restaurada",
   noticeNoReplayHistory: "Aún no hay eventos reproducibles. Dispara un evento o inicia la Demo.",
@@ -1368,11 +1400,11 @@ const ES: I18nStrings = {
   nodeTraceEmpty: "Sin historial de accesos de Bots",
   nodeTraceOpenNote: "Abrir nota",
   nodeTraceClose: "Cerrar",
-  wizardHeading: "⚡ Asistente rápido de 30 segundos",
+  wizardHeading: "Eventos HTTP de la bóveda",
   wizardHealthBtn: "Autocomprobación",
-  wizardPulseBtn: "Enviar pulso de prueba",
+  wizardPulseBtn: "Prueba aislada de ida y vuelta",
   wizardCopyCurl: "Copiar fragmento curl",
-  wizardCopyHook: "Copiar Hook Codex / Claude",
+  wizardCopyHook: "Plantilla Claude",
   wizardCopyPy: "Copiar fragmento Python",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Idioma",
@@ -1385,10 +1417,10 @@ const ES: I18nStrings = {
   setDockSideDesc: "Acopla el panel de agentes a la derecha o izquierda.",
   sideRight: "Derecha",
   sideLeft: "Izquierda",
-  setLabels: "Etiquetas flotantes en notas activas",
-  setLabelsDesc: "Títulos sin solapamiento con punto de color; clic para abrir.",
-  setSoftLinks: "Enlaces nativos finos y sutiles",
-  setSoftLinksDesc: "Suaviza los enlaces nativos y los atenúa bajo carga.",
+  setLabels: "Nombre de la nota al pasar el cursor",
+  setLabelsDesc: "Sin nombres en los nodos conectados. Desactiva para mostrar solo Abrir en el encabezado.",
+  setSoftLinks: "Destello de enlaces del grafo",
+  setSoftLinksDesc: "Oculta los enlaces de fondo y los muestra al ajustar el grafo o iniciar un turno de Codex.",
   setAutoFit: "Ajustar grafo automáticamente al abrir",
   setAutoFitDesc: "Reserva espacio para el panel y centra los grupos principales.",
   setAfterglow: "Duración del resplandor en nodos (minutos, 0 = desactivado)",
@@ -1414,8 +1446,7 @@ const ES: I18nStrings = {
   setProtected: "Prefijos de rutas protegidas (uno por línea, alerta roja)",
   setProtectedDesc: "Coincidencia exacta por segmento; las revisiones de solo lectura no alertan.",
   secQuickConnect: "Fragmentos de integración 30s y Diagnósticos",
-  quickConnectDesc: "Rellenados con tu puerto y token. Copia en 1 clic para cualquier agente IA.",
-  btnSelfTest: "Enviar autoprueba",
+  quickConnectDesc: "Plantillas manuales. Sustituye las rutas y mantén el token en local.",
   btnCopyDiag: "Copiar diagnóstico",
   secPresets: "Preajustes Tribal Galaxy (respalda graph.json automáticamente)",
   secAgents: (n) => `Agentes conectados (${n})`,
@@ -1432,15 +1463,15 @@ const ES: I18nStrings = {
   wizardStatusChecking: (p) => `Comprobando http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health OK · Agentes activos: ${a} · Nodos: ${nd} (${nt} notas)`,
   wizardHealthErr: (st, p) => `✕ HTTP ${st} en 127.0.0.1:${p}/health`,
-  wizardHealthUnreachable: (p, err) => `✕ Sin conexión con 127.0.0.1:${p}/health (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ Fallo al verificar la bóveda · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "Siguiendo · Clic para soltar",
   eyeballFollowUnlockedToast: "Seguimiento liberado",
   cmdToggleDemo: "Alternar demo multi-agente continua",
   cmdToggleZen: "Alternar modo Presentación (Zen)",
   cmdResetEyeballView: "Restablecer vista del Ojo y ajustar grafo",
-};
+});
 
-const PT: I18nStrings = {
+const PT = (): I18nStrings => ({
   dockTitle: "PULSO",
   agentCount: (n) => `${n} ativos`,
   fit: "Tribos",
@@ -1456,7 +1487,7 @@ const PT: I18nStrings = {
   replayToday: "▶ Reproduzir hoje (5x)",
   replayTask: (id) => `▶ Reproduzir ${id}`,
   testPulse: "Demo",
-  testPulseTitle: "Iniciar demo multiagente contínua (sai ao receber evento real)",
+  testPulseTitle: "Demonstração contínua. Um olhar por nó. Pare para voltar à atividade real.",
   stopTest: "Parar",
   stopTestTitle: "Parar demo e limpar visuais de teste (mantém sessões reais)",
   demoBadge: "DEMO",
@@ -1499,19 +1530,22 @@ const PT: I18nStrings = {
   concurrentLabel: (c, id, d) => `${c} ativos · ${id} ${d}`,
   readDir: "Leitura ←",
   writeDir: "Escrita →",
-  statusBarIdle: (c) => `Pulso · ${c} em espera`,
-  statusBarActive: (a) => `Pulso · ${a} ativos`,
-  statusBarError: "Pulso · Erro de porta",
+  statusBarIdle: (c) => `HTTP em escuta · registrados × ${c}`,
+  statusBarActive: (a) => `Pulse · sessões ativas × ${a}`,
+  statusBarError: "HTTP · sem escuta",
   localEditName: "Edição local",
   localEditDuty: "Edição manual no cofre",
   cmdOpen: "Abrir visão de grafo com Agent Pulse",
   cmdToggle: "Alternar camada Agent Pulse no grafo nativo",
   cmdFit: "Agrupar tribos e ajustar visão do grafo",
-  cmdSoftLinks: "Alternar linhas nativas sutis do grafo",
+  cmdSoftLinks: "Alternar clarão dos links",
   cmdReplay: "Reproduzir atividade recente dos agentes (5x)",
   noticeCopied: (l) => `${l} copiado para a área de transferência`,
   noticePortApplied: (p) => `Servidor de eventos alterado para 127.0.0.1:${p}`,
-  noticeSelfTestSent: "1 pulso de autoteste enviado",
+  archivedSettings: "Opções inativas somente para leitura",
+  watchedLogs: (n) => `Registros monitorados × ${n}`,
+  visualPreview: "Prévia visual",
+  noticeSelfTestSent: "Resposta deste cofre confirmada",
   noticeGraphSaved: "Predefinição Tribal Galaxy aplicada e sincronizada (original salvo)",
   noticeGraphRestored: "Configurações originais do graph.json restauradas",
   noticeNoReplayHistory: "Ainda não há eventos para reproduzir. Dispare um evento ou inicie a Demo.",
@@ -1548,11 +1582,11 @@ const PT: I18nStrings = {
   nodeTraceEmpty: "Nenhum histórico de acesso de Bots",
   nodeTraceOpenNote: "Abrir nota",
   nodeTraceClose: "Fechar",
-  wizardHeading: "⚡ Assistente rápido de 30 segundos",
+  wizardHeading: "Eventos HTTP do cofre",
   wizardHealthBtn: "Autoverificação",
-  wizardPulseBtn: "Enviar pulso de teste",
+  wizardPulseBtn: "Teste de ida e volta isolado",
   wizardCopyCurl: "Copiar comando curl",
-  wizardCopyHook: "Copiar Hook Codex / Claude",
+  wizardCopyHook: "Modelo Claude",
   wizardCopyPy: "Copiar trecho Python",
   settingsHeading: (v) => `BigBBoy Agent Pulse UI (v${v})`,
   setLang: "Idioma",
@@ -1565,10 +1599,10 @@ const PT: I18nStrings = {
   setDockSideDesc: "Ancora o painel de agentes à direita ou esquerda.",
   sideRight: "Direita",
   sideLeft: "Esquerda",
-  setLabels: "Pílulas de título flutuantes em notas ativas",
-  setLabelsDesc: "Rótulos sem sobreposição com ponto de cor; clique para abrir.",
-  setSoftLinks: "Linhas nativas finas e sutis",
-  setSoftLinksDesc: "Mantém os links nativos suaves e discretos sob carga.",
+  setLabels: "Nome da nota ao passar o cursor",
+  setLabelsDesc: "Os nós conectados ficam sem rótulos. Desative para mostrar apenas Abrir no cabeçalho.",
+  setSoftLinks: "Clarão dos links do grafo",
+  setSoftLinksDesc: "Oculta os links de fundo e os exibe brevemente ao ajustar o grafo ou iniciar um turno do Codex.",
   setAutoFit: "Ajustar grafo automaticamente ao abrir",
   setAutoFitDesc: "Reserva largura do painel e centraliza os grupos principais.",
   setAfterglow: "Duração do brilho nos nós (minutos, 0 = desligado)",
@@ -1594,8 +1628,7 @@ const PT: I18nStrings = {
   setProtected: "Prefixos de caminhos protegidos (um por linha, alerta vermelho)",
   setProtectedDesc: "Correspondência exata por segmento; leituras nunca geram falso alarme.",
   secQuickConnect: "Trechos de integração 30s e Diagnósticos",
-  quickConnectDesc: "Preenchidos com sua porta e token. Cópia em 1 clique para qualquer agente IA.",
-  btnSelfTest: "Enviar autoteste",
+  quickConnectDesc: "Modelos manuais. Troque os caminhos e mantenha o token local.",
   btnCopyDiag: "Copiar diagnóstico",
   secPresets: "Predefinições Tribal Galaxy (backup automático do graph.json)",
   secAgents: (n) => `Agentes conectados (${n})`,
@@ -1612,15 +1645,15 @@ const PT: I18nStrings = {
   wizardStatusChecking: (p) => `Verificando http://127.0.0.1:${p}/health ...`,
   wizardHealthOk: (p, a, nd, nt) => `✓ 127.0.0.1:${p}/health OK · Agentes ativos: ${a} · Nós: ${nd} (${nt} notas)`,
   wizardHealthErr: (st, p) => `✕ HTTP ${st} em 127.0.0.1:${p}/health`,
-  wizardHealthUnreachable: (p, err) => `✕ Sem conexão com 127.0.0.1:${p}/health (${err})`,
+  wizardHealthUnreachable: (p, err) => `✕ Falha ao verificar o cofre · 127.0.0.1:${p} · ${err}`,
   eyeballFollowLockedToast: "Seguindo · Clique para soltar",
   eyeballFollowUnlockedToast: "Seguimento liberado",
   cmdToggleDemo: "Alternar demo multiagente contínua",
   cmdToggleZen: "Alternar modo Apresentação (Zen)",
   cmdResetEyeballView: "Redefinir visão do Olho e ajustar grafo",
-};
+});
 
-const MAP: Record<LangCode, I18nStrings> = {
+const MAP = languageTable<I18nStrings>({
   zh: ZH,
   en: EN,
   ja: JA,
@@ -1629,25 +1662,26 @@ const MAP: Record<LangCode, I18nStrings> = {
   fr: FR,
   es: ES,
   pt: PT,
-};
+});
 
-export function resolveLang(pref?: string): LangCode {
-  if (pref && pref !== "auto" && pref in MAP) {
-    return pref as LangCode;
+// A graph can resolve the same language hundreds of times per frame. Cache
+// the policy decision, but sample Obsidian's actual locale again for auto.
+const recent:Array<{pref?:string;locale:string;code:LangCode}|undefined>=[];
+export function chooseLanguage(pref:string|undefined,locale:string,legacy=false):LangCode{
+  const current=recent[+legacy];
+  if(current&&current.pref===pref&&current.locale===locale)return current.code;
+  const code=plan<LangCode>("locale",[pref||"",locale,legacy]);
+  recent[+legacy]={pref,locale,code};
+  return code;
+}
+export function resolveLang(pref?:string):LangCode{
+  let locale="";
+  if(!pref||pref==="auto"||!Object.prototype.hasOwnProperty.call(MAP,pref)){
+    try{locale=typeof window!=="undefined"&&window.localStorage?.getItem("language")||"";}
+    catch{/* Restricted local storage: follow the user agent. */}
+    locale||=typeof navigator!=="undefined"&&navigator.language||"en";
   }
-  const raw =
-    (typeof window !== "undefined" && window.localStorage?.getItem("language")) ||
-    (typeof navigator !== "undefined" && navigator.language) ||
-    "en";
-  const lower = raw.toLowerCase();
-  if (lower.startsWith("zh")) return "zh";
-  if (lower.startsWith("ja")) return "ja";
-  if (lower.startsWith("ko")) return "ko";
-  if (lower.startsWith("de")) return "de";
-  if (lower.startsWith("fr")) return "fr";
-  if (lower.startsWith("es")) return "es";
-  if (lower.startsWith("pt")) return "pt";
-  return "en";
+  return chooseLanguage(pref,locale);
 }
 
 export function getStrings(pref?: string): I18nStrings {
@@ -1744,7 +1778,7 @@ export interface ExtI18nStrings {
   nodeHealthMarkersDesc: string;
 }
 
-const EXT_ZH: ExtI18nStrings = {
+const EXT_ZH = (): ExtI18nStrings => ({
   auditShort: "体检",
   auditTitle: "知识库全量体检（左键总开关，右键选子项）",
   legendText: "蓝读 · 绿写 · 黄检 · 红警",
@@ -1832,9 +1866,9 @@ const EXT_ZH: ExtI18nStrings = {
   patrolAnomalyOrphan: "巡查异常·孤岛",
   nodeHealthMarkersName: "常驻节点健康标记",
   nodeHealthMarkersDesc: "在图谱上为每个节点常驻显示红、黄、绿健康状态标记",
-};
+});
 
-const EXT_EN: ExtI18nStrings = {
+const EXT_EN = (): ExtI18nStrings => ({
   auditShort: "Audit",
   auditTitle: "Vault Health Audit (click toggle, right-click filters)",
   legendText: "Blue Read · Green Write · Amber Patrol · Red Alert",
@@ -1922,9 +1956,9 @@ const EXT_EN: ExtI18nStrings = {
   patrolAnomalyOrphan: "Patrol anomaly · isolated",
   nodeHealthMarkersName: "Always-on node health markers",
   nodeHealthMarkersDesc: "Show a persistent red, yellow or green health marker on every graph node",
-};
+});
 
-const EXT_JA: ExtI18nStrings = {
+const EXT_JA = (): ExtI18nStrings => ({
   auditShort: "監査",
   auditTitle: "保管庫ヘルス監査（クリック切替・右クリックでフィルタ）",
   legendText: "青 読取 · 緑 書込 · 琥珀 巡回 · 赤 警告",
@@ -2012,9 +2046,9 @@ const EXT_JA: ExtI18nStrings = {
   patrolAnomalyOrphan: "巡回異常・孤立",
   nodeHealthMarkersName: "ノード健康状態の常時表示",
   nodeHealthMarkersDesc: "グラフの各ノードに赤・黄・緑の健康状態マークを常に表示します",
-};
+});
 
-const EXT_KO: ExtI18nStrings = {
+const EXT_KO = (): ExtI18nStrings => ({
   auditShort: "감사",
   auditTitle: "보관함 상태 감사 (클릭 전환, 우클릭 필터)",
   legendText: "파랑 읽기 · 초록 쓰기 · 주황 순찰 · 빨강 경고",
@@ -2102,9 +2136,9 @@ const EXT_KO: ExtI18nStrings = {
   patrolAnomalyOrphan: "순찰 이상·고립",
   nodeHealthMarkersName: "노드 상태 항상 표시",
   nodeHealthMarkersDesc: "그래프의 모든 노드에 빨강·노랑·초록 상태 표시를 항상 보여 줍니다",
-};
+});
 
-const EXT_DE: ExtI18nStrings = {
+const EXT_DE = (): ExtI18nStrings => ({
   auditShort: "Prüfung",
   auditTitle: "Vault-Gesundheitsprüfung (Klick: Ein/Aus, Rechtsklick: Filter)",
   legendText: "Blau Lesen · Grün Schreiben · Bernstein Patrouille · Rot Alarm",
@@ -2192,9 +2226,9 @@ const EXT_DE: ExtI18nStrings = {
   patrolAnomalyOrphan: "Patrouille Fehler · isoliert",
   nodeHealthMarkersName: "Dauerhafte Knoten-Statusmarker",
   nodeHealthMarkersDesc: "Zeigt dauerhaft rote, gelbe oder grüne Statusmarker an jedem Graphknoten",
-};
+});
 
-const EXT_FR: ExtI18nStrings = {
+const EXT_FR = (): ExtI18nStrings => ({
   auditShort: "Audit",
   auditTitle: "Audit de santé du coffre (clic : basculer, clic droit : filtres)",
   legendText: "Bleu Lecture · Vert Écriture · Ambre Patrouille · Rouge Alerte",
@@ -2282,9 +2316,9 @@ const EXT_FR: ExtI18nStrings = {
   patrolAnomalyOrphan: "Patrouille anomalie · isolé",
   nodeHealthMarkersName: "Marqueurs de santé des nœuds permanents",
   nodeHealthMarkersDesc: "Affiche en permanence un marqueur rouge, jaune ou vert sur chaque nœud du graphe",
-};
+});
 
-const EXT_ES: ExtI18nStrings = {
+const EXT_ES = (): ExtI18nStrings => ({
   auditShort: "Auditoría",
   auditTitle: "Auditoría de salud de la bóveda (clic: alternar, clic derecho: filtros)",
   legendText: "Azul Lectura · Verde Escritura · Ámbar Patrulla · Rojo Alerta",
@@ -2372,9 +2406,9 @@ const EXT_ES: ExtI18nStrings = {
   patrolAnomalyOrphan: "Patrulla anomalía · aislado",
   nodeHealthMarkersName: "Marcadores de salud de nodos permanentes",
   nodeHealthMarkersDesc: "Muestra siempre un marcador rojo, amarillo o verde en cada nodo del grafo",
-};
+});
 
-const EXT_PT: ExtI18nStrings = {
+const EXT_PT = (): ExtI18nStrings => ({
   auditShort: "Auditoria",
   auditTitle: "Auditoria de saúde do cofre (clique: alternar, botão direito: filtros)",
   legendText: "Azul Leitura · Verde Escrita · Âmbar Patrulha · Vermelho Alerta",
@@ -2462,9 +2496,9 @@ const EXT_PT: ExtI18nStrings = {
   patrolAnomalyOrphan: "Patrulha anomalia · isolado",
   nodeHealthMarkersName: "Marcadores de saúde dos nós permanentes",
   nodeHealthMarkersDesc: "Mostra sempre um marcador vermelho, amarelo ou verde em cada nó do grafo",
-};
+});
 
-const EXT_MAP: Record<LangCode, ExtI18nStrings> = {
+const EXT_MAP = languageTable<ExtI18nStrings>({
   zh: EXT_ZH,
   en: EXT_EN,
   ja: EXT_JA,
@@ -2473,7 +2507,7 @@ const EXT_MAP: Record<LangCode, ExtI18nStrings> = {
   fr: EXT_FR,
   es: EXT_ES,
   pt: EXT_PT,
-};
+});
 
 export function getExtStrings(pref?: string): ExtI18nStrings {
   return EXT_MAP[resolveLang(pref)];
@@ -2596,8 +2630,8 @@ export interface RuntimeStrings {
   healthBtnRepair: string;
 }
 
-const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
-  zh: {
+const RUNTIME_STRINGS = languageTable<RuntimeStrings>({
+  zh: () => ({
     protectedHitReason: "触碰受保护目录",
     collisionReason: (b) => `撞车: ${b} × Codex`,
     botCollisionReason: (a, b) => `并发写冲突: ${a} × ${b}`,
@@ -2658,7 +2692,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "等待审批确认",
     watcherWaitingAlert: "Codex 等待人工审批确认",
     watcherCompleteLabel: "本轮任务完成",
-    demoHarvestLabel: "四节点重心环采 · 左脑读 A/B + 右脑写 C + 琥珀虚线跑 D",
+    demoHarvestLabel: "随机采集",
     demoWriteFocusLabel: "偏游贴近施工 · 专注写入目标节点",
     demoApprovalLabel: "等待审批确认 · 中轴门控雷达常驻预警",
     demoApprovalAlert: "演示：Codex 卡在审批门控，中轴红/琥珀常驻不淡出",
@@ -2696,8 +2730,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "缺链",
     healthRadioOrphans: "孤岛",
     healthBtnRepair: "一键补双链",
-  },
-  en: {
+  }),
+  en: () => ({
     protectedHitReason: "Protected path boundary hit",
     collisionReason: (b) => `Collision: ${b} × Codex`,
     botCollisionReason: (a, b) => `Concurrent write: ${a} × ${b}`,
@@ -2758,7 +2792,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "Awaiting approval",
     watcherWaitingAlert: "Codex is waiting for manual approval",
     watcherCompleteLabel: "Round complete",
-    demoHarvestLabel: "4-node centroid harvest · Read A/B + Write C + External D",
+    demoHarvestLabel: "Random selection",
     demoWriteFocusLabel: "Close-range build · Focused write on target node",
     demoApprovalLabel: "Awaiting approval · Center gate radar active",
     demoApprovalAlert: "Demo: Codex paused at approval gate, center alert stays lit",
@@ -2796,8 +2830,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "Missing",
     healthRadioOrphans: "Orphans",
     healthBtnRepair: "One-Click Repair",
-  },
-  ja: {
+  }),
+  ja: () => ({
     protectedHitReason: "保護ディレクトリに接触",
     collisionReason: (b) => `競合: ${b} × Codex`,
     botCollisionReason: (a, b) => `同時書込競合: ${a} × ${b}`,
@@ -2858,7 +2892,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "承認待ち",
     watcherWaitingAlert: "Codex が手動承認を待機中",
     watcherCompleteLabel: "ラウンド完了",
-    demoHarvestLabel: "4ノード重心収集・読取 A/B + 書込 C + 外部 D",
+    demoHarvestLabel: "ランダム収集",
     demoWriteFocusLabel: "近接施工・対象ノードへ集中書込",
     demoApprovalLabel: "承認待ち・中軸ゲートレーダー常時点灯",
     demoApprovalAlert: "デモ：Codex が承認ゲートで待機中",
@@ -2896,8 +2930,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "欠損リンク",
     healthRadioOrphans: "孤立",
     healthBtnRepair: "一括リンク修復",
-  },
-  ko: {
+  }),
+  ko: () => ({
     protectedHitReason: "보호 디렉터리 접근 차단",
     collisionReason: (b) => `충돌: ${b} × Codex`,
     botCollisionReason: (a, b) => `동시 쓰기 충돌: ${a} × ${b}`,
@@ -2958,7 +2992,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "승인 대기",
     watcherWaitingAlert: "Codex가 수동 승인을 기다리는 중",
     watcherCompleteLabel: "라운드 완료",
-    demoHarvestLabel: "4노드 무게중심 수집 · 읽기 A/B + 쓰기 C + 외부 D",
+    demoHarvestLabel: "무작위 수집",
     demoWriteFocusLabel: "근접 작업 · 대상 노드 집중 쓰기",
     demoApprovalLabel: "승인 대기 · 중앙 게이트 레이더 상시 점등",
     demoApprovalAlert: "데모: Codex 승인 게이트 대기 중",
@@ -2996,8 +3030,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "누락 링크",
     healthRadioOrphans: "고립",
     healthBtnRepair: "원클릭 링크 복구",
-  },
-  de: {
+  }),
+  de: () => ({
     protectedHitReason: "Geschützter Pfad berührt",
     collisionReason: (b) => `Konflikt: ${b} × Codex`,
     botCollisionReason: (a, b) => `Schreibkonflikt: ${a} × ${b}`,
@@ -3058,7 +3092,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "Wartet auf Freigabe",
     watcherWaitingAlert: "Codex wartet auf manuelle Bestätigung",
     watcherCompleteLabel: "Runde abgeschlossen",
-    demoHarvestLabel: "4-Knoten-Zentroid · Lesen A/B + Schreiben C + Extern D",
+    demoHarvestLabel: "Zufallsauswahl",
     demoWriteFocusLabel: "Nahbereichs-Schreiben auf Zielknoten",
     demoApprovalLabel: "Freigabe ausstehend · Zentralradar aktiv",
     demoApprovalAlert: "Demo: Codex pausiert an Freigabe-Gate",
@@ -3096,8 +3130,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "Fehlend",
     healthRadioOrphans: "Waisen",
     healthBtnRepair: "Ein-Klick-Reparatur",
-  },
-  fr: {
+  }),
+  fr: () => ({
     protectedHitReason: "Chemin protégé atteint",
     collisionReason: (b) => `Collision : ${b} × Codex`,
     botCollisionReason: (a, b) => `Écriture concurrente : ${a} × ${b}`,
@@ -3158,7 +3192,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "Approbation requise",
     watcherWaitingAlert: "Codex attend une confirmation manuelle",
     watcherCompleteLabel: "Tour terminé",
-    demoHarvestLabel: "Collecte 4 nœuds · Lecture A/B + Écriture C + Externe D",
+    demoHarvestLabel: "Sélection aléatoire",
     demoWriteFocusLabel: "Écriture rapprochée sur le nœud cible",
     demoApprovalLabel: "Approbation requise · Radar central actif",
     demoApprovalAlert: "Démo : Codex en pause sur porte d'approbation",
@@ -3196,8 +3230,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "Manquants",
     healthRadioOrphans: "Orphelins",
     healthBtnRepair: "Réparer en un clic",
-  },
-  es: {
+  }),
+  es: () => ({
     protectedHitReason: "Ruta protegida alcanzada",
     collisionReason: (b) => `Colisión: ${b} × Codex`,
     botCollisionReason: (a, b) => `Escritura concurrente: ${a} × ${b}`,
@@ -3258,7 +3292,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "Esperando aprobación",
     watcherWaitingAlert: "Codex espera confirmación manual",
     watcherCompleteLabel: "Ronda completada",
-    demoHarvestLabel: "Captura 4 nodos · Lee A/B + Escribe C + Externo D",
+    demoHarvestLabel: "Selección aleatoria",
     demoWriteFocusLabel: "Escritura cercana en nodo objetivo",
     demoApprovalLabel: "Esperando aprobación · Radar central activo",
     demoApprovalAlert: "Demo: Codex pausado en puerta de aprobación",
@@ -3296,8 +3330,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "Faltantes",
     healthRadioOrphans: "Huérfanos",
     healthBtnRepair: "Reparar en un clic",
-  },
-  pt: {
+  }),
+  pt: () => ({
     protectedHitReason: "Caminho protegido atingido",
     collisionReason: (b) => `Colisão: ${b} × Codex`,
     botCollisionReason: (a, b) => `Escrita simultânea: ${a} × ${b}`,
@@ -3358,7 +3392,7 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     watcherWaitingLabel: "Aguardando aprovação",
     watcherWaitingAlert: "Codex aguarda confirmação manual",
     watcherCompleteLabel: "Rodada concluída",
-    demoHarvestLabel: "Coleta 4 nós · Lê A/B + Escreve C + Externo D",
+    demoHarvestLabel: "Seleção aleatória",
     demoWriteFocusLabel: "Escrita próxima no nó alvo",
     demoApprovalLabel: "Aguardando aprovação · Radar central ativo",
     demoApprovalAlert: "Demo: Codex pausado no portão de aprovação",
@@ -3396,8 +3430,8 @@ const RUNTIME_STRINGS: Record<LangCode, RuntimeStrings> = {
     healthRadioMissing: "Ausentes",
     healthRadioOrphans: "Órfãos",
     healthBtnRepair: "Reparar em um clique",
-  },
-};
+  }),
+});
 
 export function getRuntimeStrings(pref?: string): RuntimeStrings {
   return RUNTIME_STRINGS[resolveLang(pref)];

@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import esbuild from "esbuild";
 
-const root = "/workspace/obsidian-agent-constellation";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 async function load(entry) {
   const res = await esbuild.build({
@@ -74,7 +75,7 @@ test("22: read/write -> thinking retracts the drawn vessel; thinking -> read/wri
   assert.ok(mid, "still retracting at 120ms");
   h.run(400);
   assert.equal(retracting(h.j).length, 0, "retraction finished");
-  assert.equal(h.j.vesselStyleMem.has("a.md"), false, "stored style cleared after retract");
+  assert.equal(h.j.vesselDrawn.has("a.md"), false, "stored style cleared after retract");
 
   h.j.ingestSignal({ state: "reading", targets: [{ query: "a.md", mode: "read" }], ttlMs: 60000 });
   h.frame();

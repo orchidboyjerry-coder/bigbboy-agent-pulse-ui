@@ -26,7 +26,7 @@ async function withPage(fn) {
     });
     fs.writeFileSync(path.join(dir, "bundle.js"), built.outputFiles[0].text);
     fs.writeFileSync(path.join(dir, "index.html"), "<!doctype html><html><body class='theme-dark'><script src='bundle.js'><\/script></body></html>");
-    proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore" });
+    proc = spawn(chrome, ["--headless=new", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const portFile = path.join(profile, "DevToolsActivePort");
     let port = "";
@@ -51,7 +51,7 @@ async function withPage(fn) {
     try { return await fn(evaluate); } finally { ws.close(); }
   } finally {
     if (proc) { const exited = new Promise((r) => proc.once("exit", r)); proc.kill(); await exited; }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
   }
 }
 
