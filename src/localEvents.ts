@@ -9,6 +9,7 @@ export class LocalEvents {
     private receive: (ev: ConstellationEvent) => void,
     private changed: () => void,
     private declared?: (value:unknown)=>void,
+    private checkIn?: (rows:unknown[])=>number,
   ) {}
 
   configure(enabled: boolean, port: number, audit?:import("./eventServer").LocalChannel): void {
@@ -16,7 +17,7 @@ export class LocalEvents {
     if (!enabled&&!audit) return;
     const server = new ConstellationEventServer({
       getAuthToken: ()=>enabled?this.token():"",
-      audit,declared:this.declared,
+      audit,declared:this.declared,checkIn:this.checkIn,
       onEvent: event => { if (this.endpoint === server) this.receive(event); },
       onStatusChange: () => { if (this.endpoint === server) this.changed(); },
     });

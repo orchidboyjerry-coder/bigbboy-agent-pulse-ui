@@ -30,7 +30,7 @@ export class VaultWitness {
   private configs=new Map<string,string>();
   configAvailable=false;
   private signatures=new Map<string,string>();
-  constructor(private app:App,private book:EvidenceLedger){}
+  constructor(private app:App,private book:EvidenceLedger,private pluginsChanged?:()=>void){}
   trustInput(e:Event){
     if(!e.isTrusted || !(e.target instanceof Element) || !e.target.closest(".markdown-source-view .cm-content, .markdown-source-view textarea"))return;
     const file=this.app.workspace.getActiveFile();
@@ -136,6 +136,7 @@ export class VaultWitness {
         if(this.timer===undefined)this.timer=window.setTimeout(()=>{
           this.timer=undefined;
           const files=Array.from(this.queue);this.queue.clear();
+          if(files.some(f=>f==="community-plugins.json"||/^plugins\/[^/]+\/(?:main\.js|manifest\.json)$/.test(f)))this.pluginsChanged?.();
           for(const file of files)void this.configFile(base,file,false).catch(()=>{});
         },240);
       });

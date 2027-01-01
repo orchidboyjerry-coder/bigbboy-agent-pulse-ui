@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.19.0
+# Local activity in BigBBoy Agent Pulse UI 0.19.1
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -7,7 +7,7 @@ Open Graph view, click the eye, then choose **Activity**. You can also open the 
 - Graph health and native vault notifications work without AI software. Inspections are read-only. Explicit link repair and saving a report are separate user actions. A report is a new file. A signature never changes a note.
 - On desktop the plugin reads OS package and process metadata, known app directories, metadata from coding tools and structured tool records. It observes changes to the vault's configuration and installed plugins, excluding its own files. It does not install or update plugins in response to these events.
 - Native Codex events may include session, turn, trigger, tool results, subagents, approval information and token usage. Where the runtime provides a compatible SQLite reader, the observer can query only status and update time for observed thread IDs in a stable local goals database. It does not checkpoint or write to host databases. The working directory is used locally for path resolution. Its final component can appear in the activity view.
-- ChatGPT, Claude Desktop and Grok Bot use non-conversation signals. Process metrics can suggest activity. They never identify a note. For Grok Bot the optional sources are the selected local roster, automation metadata and the execution daemon's structured spans. The parser skips message previews, prompts, credentials and all other record payloads. Claude connection information is limited to identifiable connection lines in its dedicated MCP log and voluntary local reports. Browser storage and account data are out of scope.
+- ChatGPT, Claude Desktop and Grok Bot use non-conversation signals. Process metrics can suggest activity. They never identify a note. For Grok Bot the optional sources are the selected local roster, automation metadata and the execution daemon's structured spans. The parser skips message previews, prompts, credentials and all other record payloads. MCP detection uses per-server log filenames, sizes and modification times and explicit local channel reports. The observer does not open MCP logs or inspect their contents. Browser storage and account data are out of scope.
 - Operating-system access and local integrations are disabled on mobile. The activity journal uses the current device's IndexedDB, isolated by vault. It stores metadata such as paths, timestamps, outcomes, identifiers, counts and evidence. Records expire after seven days. The oldest records may be removed earlier at the 50,000-record limit. The observer expires records at startup and during use. The application must be running for cleanup. If local storage fails the panel indicates a limitation and the current in-memory view remains available.
 - No analytics, hosted reporting endpoint, external account, API key, payment or background daemon is required. This plugin never uploads monitoring data. The local history, files you export and any explicit video capture can show file names. The replay button records only the playback canvas to a local WebM, without desktop, video-camera or audio capture. Exports remain until you remove them.
 
@@ -52,6 +52,28 @@ An explicit handoff needs an originating declaration and a matching executor ref
 ```json
 {"op":"handoff","executor":"codex","handoff":"example-transfer","status":"success"}
 ```
+
+## Subagents
+
+A chat host can have multiple Obsidian MCP channels. Each has its own small avatar alongside the parent. The Obsidian group holds AI plugins discovered from the current vault's plugin manifests, the presence of main.js, and community-plugins.json. Missing enablement data stays unknown. A listed plugin alone has no authority over any edit. This observer does not load plugin code or read third-party plugin settings.
+
+On desktop the monitor checks the host's local logs directory for mcp-server-<name>.log entries. Only names identifying Obsidian and channels explicitly associated by local reports are shown. The file can show recent activity but cannot confirm a connection or identify a note. A channel's own authenticated connection or disconnection notice supplies that status. Generic server names can be linked by reporting their exact name as the channel.
+
+Enable the existing local receiver or a dedicated chat-host channel. Use the copy buttons in settings for the current loopback URL and matching key. Submit UTF-8 JSON to POST /check-in with the Authorization header set to Bearer followed by the key. No new service or separate port is needed. Requests originating from a browser page are rejected. No response ever includes note content.
+
+```json
+{"brain":"claude","protocol":"mcp","channel":"obsidian-library","connection":"connected"}
+```
+
+```json
+{"brain":"grok","subagent_id":"research","operation_id":"example-1","op":"read","path":"Field/Notes.md","status":"success"}
+```
+
+```json
+{"plugin_id":"copilot","operation_id":"example-2","op":"write","path":"Field/Notes.md","status":"success"}
+```
+
+Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read pulses toward the child avatar in cyan. A reported write pulses toward the note in blue. Dashed lines indicate a pending or unconfirmed outcome. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to inspect its declared history and separate read and write totals. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
 
 ## Release and recovery
 

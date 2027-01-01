@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · Lokaler Kandidat**
+**0.19.1 · Lokaler Kandidat**
 
 ## Kernfunktionen
 
@@ -38,6 +38,14 @@ Lokale Zugangsdaten sind nach Tresor und Aufrufer getrennt und kennzeichnen nur 
 Grok Bot Desktop wird anhand des Prozesses, der Installation und der lokalen App-Daten erkannt. Die aktuellen Namen stehen unter Einstellungen → Hosts → Grok Bot und im Avatar-Hinweis. Die Liste wird mit der aktiven Desktop-Auswahl abgeglichen. Gruppen sowie entfernte oder ausgeblendete Einträge entfallen. Ist die Zuordnung unklar, erscheint ein Hinweis. Der Avatar-Cache wird nicht als Liste genutzt. Namen werden weder in Notizen noch Einstellungen gespeichert.
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## Unteragenten
+
+Jeder Obsidian-MCP-Kanal und lokale Melder erhält ein Symbol neben dem Chat-Host. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Ein Klick öffnet den Verlauf.
+
+Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Cyan zeigt gemeldetes Lesen, Blau gemeldetes Schreiben. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## Optionale lokale Ereignisse
 

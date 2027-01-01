@@ -145,7 +145,10 @@ export class LocalAudit implements LocalChannel{
       const items=Array.isArray(x)?x:[x];
       if(!items.length||items.length>128||items.some(x=>!x||typeof x!=="object"||x.is_test||x.is_local_edit))return -1;
       const via:Origin=route==="/audit/mcp"?"mcp":route==="/audit/rest"?"rest":"report";
-      for(const item of items){
+      if(route==="/check-in"){
+        accepted=this.ledger.checkIn(id,items);
+        if(accepted<0)return accepted;
+      }else for(const item of items){
         // Caller-supplied paths and results remain declarations. No tool is executed here.
         const at=eventTime(item.at??item.timestamp,now);
         const event=via==="report"?item:{...item,protocol:via};

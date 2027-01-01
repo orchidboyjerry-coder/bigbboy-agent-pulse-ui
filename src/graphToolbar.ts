@@ -187,6 +187,8 @@ export class GraphToolbar {
     const side = kernel().host_rail(+dock.classList.contains("is-right"));
     dock.style.setProperty("--t1p-rail-top", String(data[0]) + "px");
     dock.classList.toggle("is-rail-left", side === 1);
+    const edge=side===1&&expanded&&bar&&bar.left>host.left+58?bar.left-host.left:host.width;
+    dock.style.setProperty("--bbp-peer-room",Math.max(34,edge-96)+"px");
     dock.classList.toggle("is-obstructed", !side);
     dock.classList.toggle("bbp-rail-scroll",!!side&&data[0]+height+8>host.height);
     dock.style.setProperty("--bbp-rail-space",Math.max(40,host.height-data[0]-8)+"px");

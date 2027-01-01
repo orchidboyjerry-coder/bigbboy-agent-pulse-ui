@@ -2,7 +2,7 @@
 
 **简体中文** · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · 本地候选版**
+**0.19.1 · 本地候选版**
 
 ## 核心功能
 
@@ -40,6 +40,14 @@ Windows 下，OpenAI.Codex 包内的 ChatGPT.exe 归入 Codex。只有独立的 
 Grok Bot 桌面版可通过本机进程、程序安装目录和应用数据目录识别。在「设置 → 宿主 → Grok Bot」或头像提示中查看当前 Bot 名称。插件只读本机名单，核对当前桌面所选身份，排除群组和已移除、隐藏的条目。无法确认当前名单时会显示提示，不以头像缓存代替，不把名单写入笔记或设置。
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## 子头像
+
+脑头像旁的子头像分别表示与本库有关的 MCP 通道和主动报到者。只检查逐通道日志的文件名、大小和修改时间，不读取日志内容。需要明确的本机信号才能确认连接。库内 AI 插件按安装清单和启用列表归入 Obsidian 组。仅凭安装或启用不能认定谁改了笔记。点击子头像查看记录。
+
+在设置里启用本机上报或经授权的独立通道，复制报到地址和对应凭证。青色光线表示上报读取，蓝色表示上报写入。只接受操作元数据，不提供笔记读写服务。
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## 可选的本地事件入口
 

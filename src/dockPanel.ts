@@ -1,3 +1,5 @@
+import {groupHosts,type PeerView} from "./brainPeers";
+import {PeerRail} from "./peerRail";
 import {tr as opText} from "./operationI18n";
 import { byteBuffer, kernel } from "./pulseKernel";
 import { GraphToolbar } from "./graphToolbar";
@@ -48,6 +50,8 @@ export interface DockPanelCallbacks {
   getSettings: () => ConstellationSettings;
   getActiveAgents: () => AgentProfile[];
   getHosts?: () => readonly HostSnapshot[];
+  getPeers?:()=>PeerView|undefined;
+  openPeer?:(id:string)=>void;
   getActiveSessions: () => Map<string, BotSession>;
   getActivityTrail: () => ActivityRecord[];
   getFocusedBotId: () => string | null;
@@ -221,6 +225,8 @@ export class DockPanel {
   private cardsContainerEl: HTMLElement;
   private readonly hostAvatars = new Map<string, HTMLElement>();
   private hostRail?: HTMLElement;
+  private hostUnits=new Map<string,HTMLElement>();
+  readonly peers:PeerRail;
   private bottomTabsEl: HTMLElement;
   private readonly tabs = new Map<string, HTMLElement>();
   private stageBadgeEl: HTMLElement;
@@ -271,6 +277,7 @@ export class DockPanel {
   constructor(hostEl: HTMLElement, cb: DockPanelCallbacks) {
     this.hostEl = hostEl;
     this.cb = cb;
+    this.peers=new PeerRail(hostEl,id=>this.cb.openPeer?.(id));
     this.dockMode = cb.getSettings().dockMode === "collapsed" ? "mini" : cb.getSettings().dockMode || "mini";
 
     // Frameless floating column: zero outer box, zero backdrop-filter artifact
@@ -1214,9 +1221,11 @@ export class DockPanel {
     const s = this.str();
     const settings = this.cb.getSettings();
     const allAgents = this.cb.getActiveAgents();
-    const {brains, linked} = brainActors(this.cb.getHosts?.() ?? [], allAgents);
+    const view=this.cb.getPeers?.();
+    const hosts=groupHosts(this.cb.getHosts?.()??[],view?.peers??[]);
+    const {brains, linked} = brainActors(hosts, allAgents);
     const agents = Array.from(linked.values());
-    const visible = brains.length > 0;
+    const visible = brains.length > 0 || !!view?.peers.length;
     if (visible && !this.dockEl.parentElement) this.hostEl.appendChild(this.dockEl);
     if (!visible && this.dockEl.parentElement) this.dockEl.remove();
     const sessions = this.cb.getActiveSessions();
@@ -1372,6 +1381,11 @@ export class DockPanel {
 
     this.rebuildCardsIfNeeded(agents, s);
     this.syncHostAvatars(brains, linked, settings.language);
+    if(view?.peers.some(peer=>peer.parent==="obsidian")){
+      this.hostRail??=this.cardsContainerEl.createDiv({cls:"t1p-host-rail"});
+    }
+    this.peers.sync(view,settings.language,this.hostUnits,this.hostRail);
+    if(this.hostRail&&!this.hostRail.childElementCount){this.hostRail.remove();this.hostRail=undefined}
     this.updateCardsState(agents, sessions, s);
     if (this.trailOpen) this.rebuildTrailIfNeeded(s);
     this.updateBottomStrip(sessions, s);
@@ -1381,7 +1395,8 @@ export class DockPanel {
     if (!hosts.length && !this.hostAvatars.size) return;
     for (const [id, avatar] of this.hostAvatars) {
       if (hosts.some(h => h.id === id)) continue;
-      avatar.remove();
+      this.hostUnits.get(id)?.remove();
+      this.hostUnits.delete(id);
       this.hostAvatars.delete(id);
     }
     let arriving = 0;
@@ -1392,20 +1407,23 @@ export class DockPanel {
         this.hostRail ??= this.cardsContainerEl.createDiv({cls: "t1p-host-rail"});
         slot = this.hostRail;
       }
+      let unit=this.hostUnits.get(host.id);
+      if(!unit){
+        unit=slot.createSpan({cls:"bbp-host-unit",attr:{"data-parent":host.id}});
+        this.hostUnits.set(host.id,unit);
+      }else if(unit.parentElement!==slot)slot.appendChild(unit);
       let avatar = this.hostAvatars.get(host.id);
       if (!avatar) {
-        avatar = slot.createSpan({cls: "t1p-host-avatar", attr: {role: "img", "data-host-id": host.id}});
+        avatar = unit.createSpan({cls: "t1p-host-avatar", attr: {role: "img", "data-host-id": host.id}});
         avatar.style.setProperty("--t1p-host-delay", String(arriving++ * 80) + "ms");
         avatar.addClass("is-arriving");
         avatar.addEventListener("animationend", e => {
           if (e.animationName === "t1p-host-enter") (e.currentTarget as HTMLElement).removeClass("is-arriving");
         });
         this.hostAvatars.set(host.id, avatar);
-      } else if (avatar.parentElement !== slot) {
-        slot.appendChild(avatar);
       }
       const roster = host.bots;
-      const status = host.name + " · " + hostText(language, host.status) +
+      const status = host.name + " · " + (host.evidence.includes("channel")?opText(language,"channelOnly"):hostText(language, host.status)) +
         (roster ? "\n" + hostText(language,"roster") + " · " + roster.length +
           (roster.length ? "\n" + roster.join("\n") : "") : "");
       syncAttr(avatar, "title", status);
@@ -2035,6 +2053,7 @@ export class DockPanel {
     this.flipTimers.clear();
     for (const t of this.checkTimers.values()) window.clearTimeout(t);
     this.checkTimers.clear();
+    this.peers.clear();this.hostUnits.clear();
     this.hostAvatars.clear();
     this.toolbar.destroy();
     this.orbStageEl.remove();

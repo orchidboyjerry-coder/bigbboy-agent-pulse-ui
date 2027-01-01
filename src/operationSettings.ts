@@ -1,3 +1,4 @@
+import {peerName,describePeer} from "./peerRail";
 import {Setting,Notice} from "obsidian";
 import type BigBBoyAgentPulsePlugin from "./main";
 import type {OperationMonitor} from "./operationMonitor";
@@ -21,6 +22,15 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
       await plugin.saveSettings();
     });
   });
+  const childList=container.createEl("details",{cls:"t1p-settings-details bbp-peers-setting"});
+  childList.createEl("summary",{text:t("childrenTitle")});
+  childList.createDiv({cls:"bbp-hint",text:t("channelHelp")});
+  for(const p of m.peers.view.peers){
+    const parent=p.parent==="obsidian"?"Obsidian":productName(p.parent);
+    new Setting(childList).setName(parent+" · "+peerName(p)).setDesc(describePeer(p,m.language))
+      .addButton(b=>b.setButtonText(t("timeline")).onClick(()=>m.open(undefined,p.id)));
+  }
+  if(!m.peers.view.peers.length)childList.createDiv({cls:"bbp-hint",text:t("noPeers")});
   if(!audit)return;
   const apply=(action:()=>void)=>{
     try{
@@ -32,6 +42,12 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
   const clients=container.createEl("details",{cls:"t1p-settings-details bbp-authorizations"});
   clients.createEl("summary",{text:t("channel")+" · MCP / REST"});
   clients.createDiv({cls:"bbp-hint",text:t("brainHelp")});
+  new Setting(clients).setName(t("checkIn")).setDesc(t("checkinHelp")).addButton(b=>b.setButtonText(t("copyEndpoint")).onClick(async()=>{
+    const link=plugin.events.status();
+    if(!link.listening){new Notice(t("off"));return}
+    try{await navigator.clipboard.writeText("http://127.0.0.1:"+link.port+"/check-in");new Notice(t("copied"))}
+    catch{new Notice(t("unavailable"))}
+  }));
   for(const id of ["chatgpt","claude","grok"]){
     const on=audit.brainEnabled(id);
     const line=new Setting(clients).setName(productName(id)).setDesc(on?linkLabel(m,id):t("off"));
@@ -40,5 +56,6 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
     }));
     line.addToggle(c=>c.setValue(on).onChange(value=>apply(()=>audit.setBrain(id,value))));
   }
-  if(audit.bound)clients.createEl("code",{text:"http://127.0.0.1:"+audit.bound+" · /event · /audit/mcp · /audit/rest"});
+  const socket=plugin.events.status();
+  if(socket.listening)clients.createEl("code",{text:"http://127.0.0.1:"+socket.port+" · /check-in · /event · /audit/mcp · /audit/rest"});
 }

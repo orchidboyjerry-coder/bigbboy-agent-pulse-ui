@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · Local candidate**
+**0.19.1 · Local candidate**
 
 ## Core
 
@@ -38,6 +38,14 @@ Credentials identify local clients only. They are scoped by vault and caller. Th
 Grok Bot Desktop is detected from its local process, installation and app data. See current bot names under Settings → Hosts → Grok Bot or hover over the avatar. The read-only roster is matched to the active desktop selection. Groups and removed or hidden entries are excluded. If the roster cannot be verified, the plugin reports it as unavailable. It never reconstructs a list from avatar caches or saves names to notes or settings.
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## Subagent avatars
+
+Each Obsidian MCP channel or local reporter appears beside its chat host. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Select an avatar for its history.
+
+Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Cyan shows a reported read, blue a reported write. The endpoint receives operation metadata only. It cannot serve or modify notes.
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## Optional local events
 

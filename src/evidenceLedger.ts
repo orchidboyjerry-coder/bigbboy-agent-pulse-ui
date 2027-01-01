@@ -8,6 +8,8 @@ export type Origin = "vault" | "config" | "editor" | "codex" | "session" | "hook
 export type RowState = "intent" | "waiting" | "running" | "success" | "failed" | "refused" | "interrupted" | "unknown";
 export type TraceData = Record<string, unknown>;
 export interface Operation {
+  peer?:string; peerName?:string; peerKind?:"report"|"plugin"|"mcp"; brain?:string; connection?:string;
+  mcpPeer?:string;mcpName?:string;reported?:boolean;
   id: string; at: number; actor: string; via: Origin; state: RowState; evidence: Evidence; op: string;
   path?: string; previous?: string; joined?: string; applied?: boolean; ambiguous?: boolean; candidates?: number;
   session?: string; turn?: string; call?: string; request?: string; parent?: string; child?: string; trigger?: string; origin?: string;
@@ -30,7 +32,7 @@ export interface TraceSummary {
 export interface TraceScope {
   actor:string; via:Origin; at?:number; session?:string; turn?:string; call?:string; cwd?:string;
   parent?:string; child?:string; trigger?:string; agent?:string; project?:string; seq?:string;
-  past?:boolean; local?:boolean;
+  past?:boolean; local?:boolean; checkin?:boolean;
 }
 export type LogSink = (raw: TraceData, context: TraceScope) => void;
 export const pending = (e: Operation) => ["running","waiting","intent"].includes(e.state);
@@ -115,6 +117,10 @@ export class EvidenceLedger {
   private rows=new Map<string,Operation>();
   private journal=new LocalJournal();
   private recent=new Map<string,Operation>();
+  private peerRows=new Map<string,Operation>();
+  private peerRevision=0;
+  get peersVersion(){return this.peerRevision}
+  reports(){return Array.from(this.peerRows.values())}
   private active=new Map<string,Operation>();
   private subscribers=new Set<()=>void>();
   private clock=0;
@@ -132,7 +138,10 @@ export class EvidenceLedger {
   get memoryOnly(){return this.journal.failure}
   async load(scope:string){
     await this.journal.open(scope,row=>{
-      if(!this.closed&&!this.rows.has(row.id))this.rows.set(row.id,{...row,past:true});
+      if(!this.closed&&!this.rows.has(row.id)){
+        const past={...row,past:true};this.rows.set(row.id,past);
+        if(row.peer){this.peerRows.set(row.id,past);this.peerRevision++}
+      }
     }, Date.now()-7*DAY);
     if(!this.closed){this.dirty=true;this.emit()}
   }
@@ -158,6 +167,9 @@ export class EvidenceLedger {
   }
   changed(){return Array.from(this.changedIds,id=>this.rows.get(id)!).filter(r=>r&&!r.joined)}
   ingest(context:TraceScope, x:unknown):Operation[]{
+    return this.apply(this.project(context,x));
+  }
+  project(context:TraceScope, x:unknown):Operation[]{
     if(this.closed)return [];
     const now=Date.now(),at=context.at??now;
     if(at<now-7*DAY||at>now+5000)return [];
@@ -168,7 +180,24 @@ export class EvidenceLedger {
       const batch=out[0].call||out[0].id;
       for(const r of out)r.batch ||= batch;
     }
-    return this.apply(out);
+    return out;
+  }
+  // A check-in is a declaration. It never goes to the vault adapter or a
+  // command handler. Reject the entire batch before exposing a partial result.
+  checkIn(actor:string,items:unknown[]):number{
+    if(this.closed||!items.length||items.length>128)return -1;
+    const batch:Operation[]=[];
+    for(const raw of items){
+      if(!raw||typeof raw!=="object"||Array.isArray(raw))return -1;
+      const event=raw as TraceData;
+      if(event.is_test||event.is_local_edit)return -1;
+      const at=eventTime(event.at??event.timestamp);
+      const out=this.project({actor,via:"report",at,local:true,checkin:true},event);
+      if(!out.length||out.some(r=>!r.peer||r.evidence!=="declared"))return -1;
+      batch.push(...out);
+    }
+    this.apply(batch);
+    return items.length;
   }
   apply(out:Operation[]):Operation[]{
     if(this.closed)return [];
@@ -202,6 +231,7 @@ export class EvidenceLedger {
       for(const e of edits){
         if(!validRow(e))continue;
         this.rows.set(e.id,e);
+        if(e.peer){this.peerRows.set(e.id,e);this.peerRevision++}
         this.recent.delete(e.id);this.recent.set(e.id,e);
         if(this.recent.size>RECENT)this.recent.delete(this.recent.keys().next().value!);
         if(pending(e)&&!e.past)this.active.set(e.id,e);else this.active.delete(e.id);
@@ -246,11 +276,11 @@ export class EvidenceLedger {
     }
     this.emit();
   }
-  summary(hours=168,path="",actor="",now=Date.now()):TraceSummary {
+  summary(hours=168,path="",actor="",now=Date.now(),peer=""):TraceSummary {
     const day=new Date(now);day.setHours(0,0,0,0);
     const since=now-Math.max(1,Math.min(168,hours))*3600000;
     const rows=[...this.rows.values()].filter(e=>!e.joined&&e.at>=since);
-    return plan<TraceSummary>("trace-stats",{rows,now,since,path,actor,watch:this.watch(),
+    return plan<TraceSummary>("trace-stats",{rows,now,since,path,actor,peer,watch:this.watch(),
        day:day.valueOf(),offset:-new Date(now).getTimezoneOffset()*60000});
   }
   prune(now=Date.now(),overflow=false){
@@ -266,6 +296,7 @@ export class EvidenceLedger {
       for(const r of [...this.rows.values()].sort((a,b)=>a.at-b.at).slice(0,this.rows.size-MAX_ROWS+500))expired.add(r.id);
     }
     for(const k of expired){
+      if(this.peerRows.delete(k))this.peerRevision++;
       this.recent.delete(k);this.rows.delete(k);this.active.delete(k);this.journal.enqueue(k,null);
     }
     if(expired.size)this.emit();
@@ -273,6 +304,6 @@ export class EvidenceLedger {
   close(){
     if(this.notifyTimer!==undefined)window.clearTimeout(this.notifyTimer);
     this.closed=true;
-    this.subscribers.clear();this.journal.stop();this.rows.clear();this.recent.clear();this.active.clear();this.liveRows=[];
+    this.subscribers.clear();this.journal.stop();this.rows.clear();this.peerRows.clear();this.recent.clear();this.active.clear();this.liveRows=[];
   }
 }

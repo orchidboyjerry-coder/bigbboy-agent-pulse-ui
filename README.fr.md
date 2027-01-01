@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · Version candidate locale**
+**0.19.1 · Version candidate locale**
 
 ## Fonctions principales
 
@@ -38,6 +38,14 @@ Les identifiants distinguent seulement les canaux locaux par coffre et appelant.
 Grok Bot est détecté via le processus, le dossier d’installation et les données locales. Consultez les noms dans Paramètres → Hôtes → Grok Bot ou survolez l’avatar. La liste est vérifiée avec la sélection active, sans les groupes ni les entrées supprimées ou masquées. En cas de doute, un message le signale. Le cache des avatars ne remplace pas la liste. Aucun nom n’est enregistré dans les notes ou les paramètres.
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## Sous-agents
+
+Chaque canal MCP Obsidian et chaque émetteur local apparaît près de son hôte. Seuls le nom, la taille et la date de modification des journaux sont consultés. Le contenu reste privé. La connexion doit être confirmée explicitement. Les extensions IA sont regroupées sous Obsidian selon les manifestes et la liste d’activation. Leur présence ne permet pas d’attribuer une modification. Cliquez pour voir l’historique.
+
+Activez les rapports locaux ou un canal, puis copiez l’adresse et l’identifiant. Cyan indique une lecture déclarée, bleu une écriture déclarée. Le point d’entrée accepte des métadonnées sans fournir ni modifier les notes.
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## Événements locaux facultatifs
 

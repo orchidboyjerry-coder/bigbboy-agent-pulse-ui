@@ -36,3 +36,4 @@ mod trace_hosts;
 mod trace_history;
 mod trace_roster;
 mod trace_otel;
+mod peers;

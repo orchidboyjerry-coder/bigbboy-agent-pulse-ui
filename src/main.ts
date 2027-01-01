@@ -147,9 +147,9 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.monitor.start(rows=>{
       if(rows.some(r=>!r.past&&r.via!=="status"&&r.op!=="signature"&&r.op!=="activity"&&["hook","session","codex"].includes(r.via))&&this.testLoopActive)this.stopContinuousTestLoop(true);
       this.overlayManager.monitorChanged(rows);
-    },path=>{
+    },(path,peer)=>{
       this.traceView?.close();
-      this.traceView=new OperationPanel(this.app,this.monitor,path);
+      this.traceView=new OperationPanel(this.app,this.monitor,path,peer);
       this.traceView.open();
     });
 
@@ -159,6 +159,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       event => this.overlayManager.handleEvent(event),
       () => this.overlayManager.broadcastDomSync(),
       row=>this.monitor.declared(row),
+      rows=>this.monitor.book.checkIn("external",rows),
     );
     this.configureEvents();
     if (this.hosts) {

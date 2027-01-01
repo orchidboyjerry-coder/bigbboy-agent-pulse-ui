@@ -277,7 +277,12 @@ pub(crate) fn finish(mut r: V, c: &V) -> V {
     } else {
         "observed"
     };
-    r["id"] = json!(fingerprint((namespace, seed)));
+    // Two clients can legally reuse an operation id in different channels.
+    r["id"] = if let Some(peer) = r["peer"].as_str() {
+        json!(fingerprint((namespace, peer, seed)))
+    } else {
+        json!(fingerprint((namespace, seed)))
+    };
     if active(&r) {
         r["began"] = r["at"].clone()
     }
@@ -374,10 +379,32 @@ fn parse(c: &V, x: &V) -> V {
         "daemon" | "status" | "inventory" | "otel" => hosts::machine(c, x),
         _ => vec![],
     };
-    V::Array(rows.into_iter().take(512).map(|r| finish(r, c)).collect())
+    V::Array(
+        rows.into_iter()
+            .take(512)
+            .filter_map(|mut r| {
+                crate::peers::identify(c, x, &mut r);
+                if c["checkin"] == true {
+                    if !r["peer"].is_string() {
+                        return None;
+                    }
+                    if meaningful(s(&r, "op"))
+                        && s(&r, "op") != "search"
+                        && s(&r, "path").is_empty()
+                    {
+                        return None;
+                    }
+                }
+                Some(finish(r, c))
+            })
+            .collect(),
+    )
 }
 pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
     Some(match op {
+        "trace-plugins" => crate::peers::plugins(a),
+        "trace-channel-files" => crate::peers::logs(a),
+        "trace-peers" => crate::peers::projection(a),
         "trace-otel" => crate::trace_otel::json_logs(a),
         "trace-hook" => {
             let c = &a[0];

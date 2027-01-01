@@ -1,3 +1,5 @@
+import {describePeer,peerName} from "./peerRail";
+import type {Peer} from "./brainPeers";
 import { App,Modal,TFile,setIcon,ButtonComponent } from "obsidian";
 import type {OperationMonitor} from "./operationMonitor";
 import {pending,type Operation,type TraceSummary} from "./evidenceLedger";
@@ -31,8 +33,8 @@ export class OperationPanel extends Modal{
   private state?:TraceSummary;
   private windowSize=65;
   private closed=false;
-  constructor(app:App,private monitor:OperationMonitor,private focus=""){
-    super(app);this.page=focus?"timeline":"overview";this.t=k=>monitor.label(k);
+  constructor(app:App,private monitor:OperationMonitor,private focus="",private peer=""){
+    super(app);this.page=(focus||peer)?"timeline":"overview";this.t=k=>monitor.label(k);
   }
   onOpen(){
     this.modalEl.addClass("bbp-history");
@@ -79,6 +81,10 @@ export class OperationPanel extends Modal{
       option.selected=id===this.actor;
     }
     filter.onchange=()=>{this.actor=filter.value;this.show()};
+    if(this.peer){
+      const selected=m.peers.view.peers.find(p=>p.id===this.peer);
+      this.button(tools,(selected?peerName(selected):t("child"))+" ×",()=>{this.peer="";this.build()});
+    }
     if(this.focus)this.button(tools,this.focus+" ×",()=>{this.focus="";this.build()});
     else{
       const query=tools.createEl("input",{attr:{type:"search",placeholder:t("filter"),"aria-label":t("filter")}});
@@ -109,7 +115,9 @@ export class OperationPanel extends Modal{
     if(tab==="daily"){
       this.body.createEl("pre",{cls:"bbp-daily",text:activityReport(m)});return;
     }
-    const state=this.state=m.book.summary(this.hours,this.focus,this.actor);
+    const current=m.peers.view.peers.find(p=>p.id===this.peer);
+    if(current)this.peerDetail(this.body,current,false);
+    const state=this.state=m.book.summary(this.hours,this.focus,this.actor,Date.now(),this.peer);
     if(tab==="overview")this.chart(state);
     const q=this.filter.toLowerCase();
     const events=state.visible.map(id=>m.book.get(id)!).filter(x=>x&&(!q||[x.path,x.previous].some(p=>p?.toLowerCase().includes(q))));
@@ -197,7 +205,8 @@ export class OperationPanel extends Modal{
     const card=this.body.createEl("details",{cls:"bbp-event"});
     card.dataset.evidence=e.evidence;card.dataset.state=e.state;
     const summary=card.createEl("summary"),top=summary.createDiv({cls:"bbp-event-top"});
-    top.createEl("strong",{text:actorLabel(m,e.actor)});
+    const peer=e.peerName&&e.peerName!==e.actor?" · "+e.peerName:"";
+    top.createEl("strong",{text:actorLabel(m,e.actor)+peer});
     top.createSpan({text:operationLabel(m,e)});
     top.createEl("time",{text:dayTime(e.at)});
     const sub=summary.createDiv({cls:"bbp-event-meta"});
@@ -222,9 +231,26 @@ export class OperationPanel extends Modal{
       if(f instanceof TFile)this.button(actions,t("openNote"),()=>{this.close();void this.app.workspace.getLeaf(false).openFile(f)});
     }
   }
+  private peerDetail(owner:HTMLElement,p:Peer,open=true){
+    const row=owner.createDiv({cls:"bbp-peer-info",attr:{"data-peer":p.id}});
+    const label=peerName(p);
+    if(open){
+      const name=row.createEl("strong",{text:label,attr:{role:"button",tabindex:"0"}});
+      const inspect=()=>{this.actor="";this.focus="";this.filter="";this.peer=p.id;this.page="timeline";this.build()};
+      name.onclick=inspect;
+      name.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();inspect()}};
+    }else row.createEl("strong",{text:p.parent==="obsidian"?"Obsidian":actorLabel(this.monitor,p.parent)});
+    row.createSpan({text:describePeer(p,this.monitor.language)});
+  }
   private hosts(){
     const m=this.monitor,t=this.t;
-    if(!m.hostList.length){this.empty();return}
+    const local=m.peers.forHost("obsidian");
+    if(local.length){
+      const box=this.body.createDiv({cls:"bbp-host-data"});
+      box.createEl("strong",{text:"Obsidian · "+t("vaultAI")});
+      for(const p of local)this.peerDetail(box,p);
+    }
+    if(!m.hostList.length&&!local.length){this.empty();return}
     for(const host of m.hostList){
       const id=host.id,inv=m.sensors?.inventory.get(id),link=m.audit;
       const card=this.body.createDiv({cls:"bbp-host-data"});
@@ -233,6 +259,7 @@ export class OperationPanel extends Modal{
       head.createEl("strong",{text:host.name});
       head.createSpan({text:hostText(m.language,host.role)});
       head.createSpan({text:hostText(m.language,host.status),cls:"bbp-hint"});
+      for(const p of m.peers.forHost(id))this.peerDetail(card,p);
       if(!host.enabled||!host.detected)continue;
       const fact=(k:string,value:string)=>{const line=card.createDiv({cls:"bbp-row"});line.createSpan({text:t(k),cls:"bbp-hint"});line.createSpan({text:value})};
       const via=host.evidence;
@@ -258,7 +285,6 @@ export class OperationPanel extends Modal{
         if(p.automationCount!=null)fact("automation",String(p.automationCount));
       }
       if(inv?.last)fact("recent",dayTime(inv.last));
-      if(inv?.mcp!=null)fact("mcp",t(inv.mcp?"connected":"offline"));
       if(inv)for(const [key,list]of [["skill",inv.skills],["plugin",inv.plugins]]as const){
         if(!list.length)continue;
         const group=card.createEl("details");

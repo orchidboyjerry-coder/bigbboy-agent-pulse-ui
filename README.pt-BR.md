@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-**0.19.0 · Versão candidata local**
+**0.19.1 · Versão candidata local**
 
 ## Recursos principais
 
@@ -38,6 +38,14 @@ As credenciais locais são separadas por cofre e cliente e identificam somente o
 O Grok Bot é detectado pelo processo, pela instalação e pelos dados locais. Consulte os nomes em Configurações → Hosts → Grok Bot ou passe o cursor sobre o avatar. A lista é conferida com a seleção atual. Grupos e itens removidos ou ocultos são excluídos. Se não for possível confirmar, aparece um aviso. O cache de avatares não é usado como lista. Os nomes não são gravados em notas ou configurações.
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## Subagentes
+
+Cada canal MCP do Obsidian e cada cliente local aparece ao lado do seu aplicativo. Apenas nomes, tamanhos e datas dos arquivos de log são verificados. O conteúdo não é lido. A conexão requer confirmação explícita. Os plugins de IA aparecem no grupo Obsidian conforme os manifestos e a lista de ativação. A ativação não comprova autoria. Clique no avatar para ver o histórico.
+
+Ative o envio local ou um canal e copie o endereço e a credencial. Ciano indica leitura relatada e azul indica gravação relatada. O endereço recebe apenas metadados e não fornece nem altera notas.
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## Eventos locais opcionais
 

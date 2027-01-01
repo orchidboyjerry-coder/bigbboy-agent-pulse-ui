@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **한국어** · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · 로컬 후보 버전**
+**0.19.1 · 로컬 후보 버전**
 
 ## 핵심 기능
 
@@ -38,6 +38,14 @@
 Grok Bot 데스크톱은 로컬 프로세스, 설치 위치 및 앱 데이터로 감지합니다. 설정 → 호스트 → Grok Bot 또는 아바타 도움말에서 현재 봇 이름을 확인하세요. 현재 데스크톱 선택과 일치하는 목록만 읽고 그룹과 제거되거나 숨긴 항목은 제외합니다. 확인하지 못하면 안내를 표시하며 아바타 캐시로 추측하거나 이름을 노트와 설정에 저장하지 않습니다.
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## 하위 에이전트
+
+Obsidian과 관련된 MCP 채널과 로컬 보고자를 각 호스트 옆에 표시합니다. 로그는 파일 이름, 크기, 수정 시각만 확인하며 본문을 읽지 않습니다. 연결 상태는 명시적 근거가 필요합니다. AI 플러그인은 매니페스트와 활성화 목록을 바탕으로 Obsidian 그룹에 표시합니다. 플러그인 활성화만으로 수정 주체를 지정하지 않습니다. 아바타를 누르면 기록이 열립니다.
+
+로컬 보고 또는 개별 채널을 켜고 주소와 자격 증명을 복사하세요. 청록은 보고된 읽기, 파랑은 보고된 쓰기입니다. 이 주소는 메타데이터만 받으며 노트를 제공하거나 수정하지 않습니다.
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## 선택적 로컬 이벤트
 

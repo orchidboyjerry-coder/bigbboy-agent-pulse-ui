@@ -12,6 +12,7 @@ export interface LocalChannel {
 export interface EventServerCallbacks {
   audit?: LocalChannel;
   declared?: (value:unknown)=>void;
+  checkIn?:(rows:unknown[])=>number;
   getAuthToken: () => string;
   onEvent: (event: ConstellationEvent) => void;
   onStatusChange?: () => void;
@@ -85,13 +86,15 @@ export class ConstellationEventServer {
     const media = req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() || "";
     const audit=this.callbacks.audit;
     const route=req.url||"";
+    const checkIn=route==="/check-in"&&!!(audit||this.callbacks.checkIn);
     const reserved=!!audit&&["/audit/mcp","/audit/rest","/v1/logs","/v1/metrics","/v1/traces"].includes(route);
     const telemetry=reserved&&route.startsWith("/v1/");
     const [code, maxBytes, jsonl] = plan<[number, number, boolean]>("route", [
-      req.method, reserved||route==="/event"?"/event":"", req.headers.origin !== undefined,
+      req.method, reserved||checkIn||route==="/event"?"/event":"", req.headers.origin !== undefined,
       telemetry&&media==="application/x-protobuf"?"application/json":media
     ]);
     if (code !== 200) return reply(code);
+    if(checkIn&&media!=="application/json")return reply(415);
     const limit=telemetry?2*1024*1024:maxBytes;
     const identify=()=>{
       if(!audit || req.headers["x-pulse-token"]!==undefined)return;
@@ -130,6 +133,18 @@ export class ConstellationEventServer {
           }else reply(200,count);
         }catch{reply(400)}
         finally{input.fill(0);for(const c of chunks)c.fill(0)}
+        return;
+      }
+      if(checkIn){
+        if(!this.callbacks.checkIn)return reply(403);
+        const input=Buffer.concat(chunks,size);
+        try{
+          const packet=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(input));
+          const count=this.callbacks.checkIn(Array.isArray(packet)?packet:[packet]);
+          if(count<0)return reply(400);
+          this.lastPacketAt=Date.now();this.callbacks.onStatusChange?.();reply(200,count);
+        }catch{reply(400)}
+        finally{input.fill(0);for(const chunk of chunks)chunk.fill(0)}
         return;
       }
       let events: ConstellationEvent[] | null;

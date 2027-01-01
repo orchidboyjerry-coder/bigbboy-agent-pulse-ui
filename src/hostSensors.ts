@@ -1,6 +1,6 @@
 import { desktopModule } from "./desktop";
 import type { HostSnapshot } from "./hostModel";
-import { EvidenceLedger,eventTime,TraceData } from "./evidenceLedger";
+import { EvidenceLedger,TraceData } from "./evidenceLedger";
 
 const fs=()=>desktopModule<typeof import("node:fs")>("node:fs").promises;
 const path=()=>desktopModule<typeof import("node:path")>("node:path");
@@ -18,7 +18,7 @@ export function handBase(id:string,profile=home(),env:NodeJS.ProcessEnv=process.
     default:return "";
   }
 }
-export type Inventory={skills:string[];plugins:string[];mcp?:boolean;last?:number;errors?:number};
+export type Inventory={skills:string[];plugins:string[];last?:number;errors?:number};
 interface Offset {pos:number;identity:string;hash?:string}
 const safeName=(name:string)=>/^[a-z0-9_\-.@]{1,90}$/i.test(name)&&!/token|password|credential|secret|private-key|^sk-/i.test(name);
 async function readNames(dir:string,kind:"skills"|"plugins"){
@@ -86,12 +86,13 @@ export class HostSensors {
     }catch{/* Optional API, changed schema, or a busy store. Rely on native events. */}
     finally{try{db?.close()}catch{}}
   }
-  constructor(private ledger:EvidenceLedger,private changed:()=>void){}
+  constructor(private ledger:EvidenceLedger,private changed:()=>void,private channels?:()=>Promise<void>){}
   async refresh(hosts:readonly HostSnapshot[],force=false){
     const now=Date.now();
     if(this.stopped||this.reading||(!force&&now-this.last<8000))return;
     this.last=now;this.reading=true;
     try{
+      if(this.channels)await this.channels().catch(()=>{});
       for(const row of hosts){
         if(this.stopped)return;
         if(row.status==="searching")continue;
@@ -146,18 +147,6 @@ export class HostSensors {
             this.ledger.ingest({actor:id,via:"daemon",at:raw.startEpochMs},raw);
             inv.last=raw.startEpochMs;
           });
-        }
-        if(id==="claude"){
-          // Only the dedicated connection logger. Do not inspect main, renderer
-          // or individual MCP server logs, which can contain user material.
-          await this.tail(id,path().join(root,"logs","mcp.log"),line=>{
-            const m=/^(\d{4}-\d\d-\d\dT[\d:.+-]+Z?)\s+\[(?:info|warn|error)\]\s+\[([\w.-]{1,80})\]\s+(Server started and connected successfully|Server transport closed|Server disconnected|Server connected)\b/i.exec(line);
-            if(!m||!safeName(m[2]))return;
-            inv.mcp=!/closed|disconnected/i.test(m[3])&&running;
-            inv.last=eventTime(m[1],0);
-            if(inv.last)this.ledger.ingest({actor:id,via:"inventory",at:inv.last,seq:m[2]},{op:"mcp",plugin:m[2],phase:inv.mcp?"connected":"offline",status:"success"});
-          });
-          if(!running)inv.mcp=false;
         }
       }
     }finally{this.reading=false}

@@ -456,6 +456,8 @@ class GraphLeafOverlay {
       getVersion: () => this.manager.getVersion(),
       getSettings: () => this.manager.getSettings(),
       getHosts: () => this.manager.getHosts(),
+      getPeers:()=>this.manager.monitor?.peers.view,
+      openPeer:key=>this.manager.monitor?.open(undefined,key),
       getActiveAgents: () => this.manager.getActiveAgents(),
       getActiveSessions: () => this.manager.getActiveSessions(),
       getActivityTrail: () => this.manager.getActivityTrail(),
@@ -1621,6 +1623,8 @@ class GraphLeafOverlay {
       avoidBoxes: this.labelPillBoxes,
     });
 
+    const peerActivity=!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&
+      this.dock.peers.draw(this.ctx,coords,nowMs,reduced);
     const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
 
@@ -1742,7 +1746,7 @@ class GraphLeafOverlay {
       Boolean(settings.showMissingLinks) ||
       Boolean(settings.showHealthAudit) ||
       Boolean(this.manager.getHumanFocusPath());
-    return linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
+    return peerActivity || linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
   }
 
   public ingestCodexSignal(signal: CodexJellyfishSignal): void {
@@ -5395,12 +5399,17 @@ export class NativeGraphOverlayManager {
   }
 
   get monitor(){return this.cb?.monitor}
+  private peerRevision=-1;
   private armSignature="";
   private pulseHeat=new Map<string,number>();
   private pulseHeatAt=0;
   public monitorChanged(changes:Operation[],force=false){
     const monitor=this.monitor;
     if(!monitor||this.managerDestroyed)return;
+    if(this.peerRevision!==monitor.peers.revision){
+      this.peerRevision=monitor.peers.revision;
+      this.broadcastDomSync();
+    }
     const {ongoing,completed,until}=monitor.eye;
     const recent=completed&&Date.now()<until?completed:undefined;
     for(const r of changes){

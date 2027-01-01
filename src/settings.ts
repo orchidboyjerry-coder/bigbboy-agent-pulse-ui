@@ -503,7 +503,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
     let pending = String(prefs.port);
     const status = () => {
       const state = plugin.events.status();
-      return state.listening ? "POST http://127.0.0.1:" + state.port + "/event · JSON / JSONL" :
+      return state.listening ? "POST http://127.0.0.1:" + state.port + "/event · JSON / JSONL · /check-in" :
         tr("unavailable") + (state.error ? " · " + state.error : "");
     };
     const server = new Setting(containerEl).setName(str.setPort).setDesc(status())

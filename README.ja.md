@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · **日本語** · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.0 · ローカル候補版**
+**0.19.1 · ローカル候補版**
 
 ## 基本機能
 
@@ -38,6 +38,14 @@
 Grok Bot デスクトップ版はローカルのプロセス、インストール先、アプリデータから検出します。設定 → ホスト → Grok Bot またはアバターのヒントで現在のボット名を確認できます。選択中の対象と照合し、グループや削除済み、非表示の項目は除外します。確認できない場合はその旨を表示します。アバターのキャッシュは使わず、名前をノートや設定に保存しません。
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
+
+## サブエージェント
+
+Obsidian に関連する MCP 経路と報告元を各ホストの横に表示します。ログは名前、サイズ、変更日時だけを確認し、本文は読みません。接続状態には明示的な情報が必要です。保管庫の AI プラグインはマニフェストと有効化リストから Obsidian グループに表示します。有効化だけでは変更元は不明です。アイコンを選ぶと履歴が開きます。
+
+ローカル報告または個別経路を有効にし、登録先と認証情報をコピーします。水色は申告された読み取り、青は書き込みです。登録先はメタデータのみを受け取り、ノートの送信や変更はしません。
+
+`POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
 ## 任意のローカルイベント
 

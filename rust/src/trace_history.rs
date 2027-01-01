@@ -44,6 +44,9 @@ fn joinable(a: &V, b: &V) -> bool {
     if (a["evidence"] == "declared") != (b["evidence"] == "declared") {
         return false;
     }
+    if !compatible(a, b, "peer") || !compatible(a, b, "client") {
+        return false;
+    }
     if a["id"] == b["id"] {
         return true;
     }
@@ -518,6 +521,7 @@ pub(crate) fn stats(a: &V) -> V {
         if !s(a, "actor").is_empty() && s(a, "actor") != action {
             continue;
         }
+        if !s(a,"peer").is_empty() && a["peer"]!=r["peer"] && a["peer"]!=r["mcpPeer"] {continue}
         visible.push(id);
         let session = s(r, "session");
         let child = s(r, "child");
