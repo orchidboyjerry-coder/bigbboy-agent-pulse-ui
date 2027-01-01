@@ -1,77 +1,65 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI Official Logo" width="112" />
-</p>
+# BigBBoy Agent Pulse UI
 
-<h1 align="center">BigBBoy Agent Pulse UI</h1>
+[简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-<p align="center">
-  <strong>See which notes your AI agents are working on in Obsidian’s Graph view · <code>0.16.2</code> (R16)</strong>
-</p>
+**0.19.0 · Local candidate**
 
-<p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md"><strong>English</strong></a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
-</p>
+## Core
 
-Open Graph view and watch your linked notes form galaxies around a central black hole. Select a Bot to follow its work, or send notes to Codex and trace the answer back to its sources. The layout runs locally using Rust and WebAssembly bundled with the plugin. **No AI account, API key or developer tools are needed to explore the graph or run Demo.**
+The graph and inspections work without an external AI. Keep the three files together in the plugin folder. Back up your plugin and settings before an upgrade. Keep this candidate separate from your daily vault.
 
-[Install in Obsidian](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) · [Download plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) · [Try the sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)
+`.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-![Seven groups of notes with the Codex eye following three targets and two Bots working on other notes](./assets/r16-galaxies.png)
+Open Graph view. The eye icon opens the panel. The scan button starts an inspection and shows one results panel when finished. Cyan marks inspection, blue writing, green a repair and red an issue.
 
-*Controlled preview with 257 sample notes, 236 links and simulated activity. The groups, colors and protection markers you see depend on your vault and settings.*
+Inspections are read-only. Only repairs you choose change notes. You can undo each repair round. Protected paths start empty. Add the files or folders you need to protect in settings, one per line.
 
-## Get started
+Open playback and daily reports from the panel. Demo is available only in settings, runs once and resets at startup.
 
-1. In **Obsidian desktop 1.7.2 or later**, open **Settings → Community plugins → Browse**. Search for **BigBBoy Agent Pulse UI**, then install and enable it. Existing users can check for updates in Community plugins.
-2. If the controls appear in Chinese, choose **English** under **界面语言** in the plugin settings. Open Graph view, or use the orbit icon on the left ribbon. Expand the floating control and choose **Fit graph to view**.
-3. Select **Demo** to see a continuous stream of simulated activity. With enough visible notes, the eye follows three to five targets at a time. Select **Stop** to return to live activity. Demo itself sends no AI requests and uses no model quota.
+## Hosts and privacy
 
-**Want to try the different galaxies without touching your notes?** Unzip the [sample vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip). In Obsidian, choose **Open folder as vault** and select the extracted `Vault` folder. Install and enable the plugin in that vault too. Open the global graph, clear any search filter and include orphans. The sample contains Chinese event-planning notes in seven groups, plus 14 isolated notes. Try **Demo** and zoom in on a large group.
+The desktop plugin detects local apps on first open. Chat apps appear on the rail. Coding tools share the single graph eye. A solid ring indicates a connection, rotating dashes indicate discovery and a gray ring means the app was found but is offline. Detection does not mean access to chat.
 
-**Manual installation.** Unzip the [plugin ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) or download the three files separately from [Release 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2). Quit Obsidian. Place `main.js`, `manifest.json` and `styles.css` directly inside `.obsidian/plugins/bigbboy-agent-pulse-ui/` in the target vault. Keep your existing `data.json` when updating. Reopen Obsidian and enable the plugin.
+- ChatGPT · Claude · Grok / Grok Bot
+- Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-## Read the graph
+One graph eye shows a labelled vessel for each ongoing coding operation. Only known paths connect to notes. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
 
-Each star is a note. The plugin uses visible links to select up to seven hubs. The number of members **excluding the hub** determines the shape.
+Desktop discovery reads installation and process metadata, structured coding events, skill and plugin folders outside the vault. Codex goal status is read-only. Chat hosts supply non-conversation signals only. No chat history, browser cache or sign-in data is read. Mobile disables host discovery, hooks and listeners. Local IndexedDB retains up to 50,000 operation records for seven days, pruned at startup and while running. No usage data is sent to external analytics.
 
-| Members | Shape |
-| --- | --- |
-| 1–12 | A single orbit |
-| 13–27 | A layered cluster |
-| 28 or more | Six to nine spiral arms, with outer orbits in dense systems |
+Toggle hosts or override folders in Settings. Only explicit approval adds the user-level hooks below. Hooks filter input using existing Node.js and the local Rust module. Optional Claude Code and Gemini CLI telemetry stays on loopback with prompts and unnecessary payloads disabled. Conflicting settings are preserved. Confirm any host-native trust prompt in that app. Revocation or normal unload removes only the entries added here.
 
-- **Comets** are unlinked notes. Their tails follow their motion. Sparse graphs may have fewer galaxies. Obsidian’s group colors and hover highlights take precedence.
-- **Graph link flash** briefly reveals existing links when you fit the graph and at intervals. The faint polygon connecting the eye’s current targets shows the scope of that task. Neither effect creates links or adds notes.
-- **Node activity** shows reads in blue moving inward, writes in red moving outward, reviews in teal, waits in amber and warnings as segmented red rings. Dashed protection rings follow actual protection rules.
-- **Work monitor** opens from the pulse icon. Check the source of each event, select a Bot to focus its connections or use the crosshair on an expanded card to follow its target. Replay recent activity at 5× to see handoffs and conflicts.
-- **Review notes** finds isolated notes and matching titles. Check suggested links before applying them. Use the health view for scan results and the central black hole for the vault dashboard.
+`~/.codex/hooks.json` · `~/.claude/settings.json` · `~/.cursor/hooks.json` · `~/.gemini/settings.json`
 
-## Connect real work
+Credentials identify local clients only. They are scoped by vault and caller. The local profile below holds the credentials and filter. Automatic integration and external reporting default to off and share a loopback listener. To roll back, revoke access first, then restore the three plugin files and settings from your backup.
 
-### Codex
+`~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-The eye can patrol locally while Codex is idle. Watching an existing desktop session depends on readable local session logs. To run a task, install a compatible Codex runtime on this computer and sign in with ChatGPT.
+Grok Bot Desktop is detected from its local process, installation and app data. See current bot names under Settings → Hosts → Grok Bot or hover over the avatar. The read-only roster is matched to the active desktop selection. Groups and removed or hidden entries are excluded. If the roster cannot be verified, the plugin reports it as unavailable. It never reconstructs a list from avatar caches or saves names to notes or settings.
 
-1. Hold **Shift** and drag one or more graph notes to the eye. For a smaller scope, select text in the editor and choose **Send selection to Codex**.
-2. Review the preview and choose **Send to Codex**. A note task shares the selected notes’ full text and instructions with OpenAI. A selection task shares the selected passage, note title and instructions. Monitor progress in **Work monitor**.
-3. Open **Codex tasks & results** to revisit answers, check source citations, save a Markdown result or continue an available thread. If a source changes, you can request a fresh analysis and keep the earlier answer.
+[Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-### Grok Bot
+## Optional local events
 
-Direct delivery requires **Obsidian 1.11.4 or later** with SecretStorage, an available Grok account and a connected computer that permits local callbacks.
+The local listener is off by default. Enable it and copy the token in settings. One loopback address accepts a JSON object, an array or JSONL. Reported roles leave on completion. Detected chat apps have their own connection state. The plugin does not dispatch work or execute posted commands.
 
-1. In **Work monitor → Connect Grok Bot**, copy the routine instructions. In the official Grok Bot client, create a dedicated Webhook routine for the target Bot and paste the instructions.
-2. Bind the official HTTPS endpoint and Bearer key to the matching avatar. These credentials go into Obsidian’s secret storage. Confirm that the local event listener is running.
-3. Drag notes to the bound avatar and check the preview before sending. HTTP 200 confirms delivery only. The plugin displays acceptance, progress and completion when the Bot reports them. Check the official client, approval policy, connection and available quota if no callback arrives.
+```http
+POST /event HTTP/1.1
+Host: 127.0.0.1:18923
+Authorization: Bearer <TOKEN>
+Content-Type: application/x-ndjson
 
-## Privacy and integrations
+{"actor":"Editor","action":"reading","note":"Notes/Outline.md","task_id":"example-1","phase":"start"}
+{"actor":"Editor","action":"idle","task_id":"example-1","phase":"done"}
+```
 
-- Sending a real task shares the previewed content with the selected service. Account usage limits, charges and approval policies may apply. Only send material you can share. Results can be cached locally per vault.
-- The local event listener uses `http://127.0.0.1:18923/event` by default. Its optional authentication token starts blank. Review this setting on shared computers. Other tools can post events here or append events to a configured JSONL file. A listening port alone does not indicate that any Bot is connected.
-- Review changes before saving results or repairing notes. Keep backups of important vaults. The appearance of the graph can change with filters, zoom, the active theme and reduced-motion preferences.
+## Build and test
 
-## License
+```sh
+npm ci
+npm run build
+npm test
+npm run test:rust
+```
 
-Copyright © 2026 orchidboy92jerry (BigBBoy). All rights reserved.
-
-Free for personal, non-commercial use inside Obsidian. Commercial use, redistribution, repackaging, sublicensing and creating or publishing derivative works require prior written permission. Source is visible for transparency and review. No open-source license is granted. See [LICENSE](./LICENSE).
+[LICENSE](./LICENSE) · [Rust dependencies](./rust/THIRD_PARTY_NOTICES.txt)

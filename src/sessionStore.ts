@@ -1,4 +1,5 @@
 import { kernel, ranked, floats, putText, eraseText, textPrefix } from "./pulseKernel";
+import { ink, channels } from "./theme";
 import { isOfflineEvent } from "./v25Model";
 import { scanState } from "./scanReads";
 import { App, Notice, TFile } from "obsidian";
@@ -14,10 +15,9 @@ import {
   NodeTouchEntry,
   NormalizedEvent,
   basenameOf,
-  hexToRgbString,
+  NodeHeatEntry,
   normalizeEvent,
   normalizePathSlash,
-  pickPaletteColor,
 } from "./types";
 
 const MAX_TRAIL_ITEMS = 80;
@@ -79,7 +79,7 @@ class RetirementWindow {
 
 export interface SessionStoreCallbacks {
   getSettings: () => ConstellationSettings;
-  saveSettings: () => Promise<void>;
+  saveSettings?: () => Promise<void>;
   isTestLoopRunning: () => boolean;
   isFrozen: () => boolean;
   onSessionEvent: (
@@ -131,7 +131,7 @@ export class SessionStore {
     times: number[]; cursor: number; start: number; pausedAt?: number; timer?: number;
     frame: (i: number, silent: boolean, seekEnd?: number) => void; reset?: () => void;
   };
-  private heatSaveTimer: number | null = null;
+  private heat: Record<string, NodeHeatEntry> = Object.create(null);
   private nextHeatSweep = 0;
   // Hover and solo may request different actors on every animation frame.
   // Keep only their short display lists, never the per-node event arrays.
@@ -163,7 +163,7 @@ export class SessionStore {
     const clean = normalizePathSlash(this.resolveVaultPath(nodePath));
     const hist = this.getNodeTouchHistory(clean);
     if (this.cb.isTestLoopRunning()) return hist.length;
-    const heat = this.cb.getSettings().nodeHeat7d?.[clean];
+    const heat = this.heat[clean];
     const heatCount = heat ? (heat.r || 0) + (heat.w || 0) : 0;
     return Math.max(hist.length, heatCount);
   }
@@ -242,10 +242,8 @@ export class SessionStore {
       for (const key of history.keys()) if (key.toLowerCase() === lower) history.delete(key);
     }
     this.recentEventPaths.delete(lower);
-    const heatMap = this.cb.getSettings().nodeHeat7d;
-    if (heatMap && heatMap[clean]) {
-      delete heatMap[clean];
-    }
+    const heatMap = this.heat;
+    delete heatMap[clean];
     for (const [botId, arr] of this.recentReadsByBot) {
       const next = arr.filter((item) => normalizePathSlash(item.path).toLowerCase() !== lower);
       if (next.length !== arr.length) this.recentReadsByBot.set(botId, next);
@@ -275,8 +273,8 @@ export class SessionStore {
     }
 
     // Migrate 7-day heat
-    const heatMap = this.cb.getSettings().nodeHeat7d;
-    if (heatMap && heatMap[oldClean]) {
+    const heatMap = this.heat;
+    if (heatMap[oldClean]) {
       const oldH = heatMap[oldClean];
       const curH = heatMap[newClean];
       heatMap[newClean] = curH
@@ -419,36 +417,6 @@ export class SessionStore {
     this.cb.onStateChanged();
   }
 
-  public async appendMissingLink(fromPath: string, toPath: string): Promise<boolean> {
-    const key = `${fromPath}->${toPath}`;
-    if (this.cb.isTestLoopRunning() || this.testMissingLinks.has(key)) {
-      this.dismissMissingLink(key);
-      return false;
-    }
-    if (this.isProtectedPath([fromPath, toPath])) {
-      new Notice(getStrings(this.cb.getSettings().language).procProtected);
-      return false;
-    }
-    const file = this.app.vault.getAbstractFileByPath(fromPath);
-    if (!(file instanceof TFile)) return false;
-    const targetName = basenameOf(toPath);
-    const linkText = `[[${targetName}]]`;
-    try {
-      await this.app.vault.process(file, (data) => {
-        if (data.includes(linkText)) return data;
-        const sep = data.endsWith("\n") ? "" : "\n";
-        return `${data}${sep}\n- Related: ${linkText}\n`;
-      });
-      const key = `${fromPath}->${toPath}`;
-      this.dismissMissingLink(key);
-      const s = getStrings(this.cb.getSettings().language);
-      new Notice(s.noticeLinkAdded(basenameOf(fromPath), targetName));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   public wasRecentlyReportedViaEvent(path: string, withinMs = 3000): boolean {
     const clean = normalizePathSlash(path).toLowerCase();
     const ts = this.recentEventPaths.get(clean);
@@ -541,91 +509,28 @@ export class SessionStore {
       .slice(0, 6);
   }
 
-  public async syncAgents(incoming: AgentProfile[], replace: boolean): Promise<void> {
-    const settings = this.cb.getSettings();
-    if (replace) {
-      settings.agents = incoming;
-    } else {
-      const existingMap = new Map(settings.agents.map((a) => [a.id.toLowerCase(), a]));
-      for (const item of incoming) {
-        const key = item.id.toLowerCase();
-        const prev = existingMap.get(key);
-        if (prev) {
-          prev.name = item.name || prev.name;
-          prev.duty = item.duty || prev.duty;
-          if (item.avatarUrl) prev.avatarUrl = item.avatarUrl;
-          if (item.color) {
-            prev.color = item.color;
-            prev.accentRgb = item.accentRgb || hexToRgbString(item.color);
-          }
-          if (item.aliases) prev.aliases = item.aliases;
-        } else {
-          settings.agents.push(item);
-          existingMap.set(key, item);
-        }
-      }
+  /** Only live or replayed external activity owns a card. There is no saved roster. */
+  public getActiveAgents(): AgentProfile[] {
+    const agents: AgentProfile[] = [];
+    for (const { bot, isTest } of this.getActiveSessions().values()) {
+      if (!isTest && bot.id !== "local-edit") agents.push(bot);
     }
-    await this.cb.saveSettings();
-    this.cb.onStateChanged();
+    return agents;
   }
 
-  public resolveOrRegisterAgent(norm: NormalizedEvent, persist = true): AgentProfile {
-    if (norm.isLocalEdit || norm.botId === "local-edit") {
-      const color = norm.color || "#64748b";
-      return {
-        id: "local-edit",
-        name: norm.botName || getStrings(this.cb.getSettings().language).localEditName,
-        duty: norm.duty || getStrings(this.cb.getSettings().language).localEditDuty,
-        avatarUrl: "",
-        color,
-        accentRgb: hexToRgbString(color),
-      };
-    }
-
-    const settings = this.cb.getSettings();
-    const rawId = norm.botId;
-    const rawLower = rawId.toLowerCase();
-    const found = settings.agents.find(
-      (a) =>
-        a.id.toLowerCase() === rawLower ||
-        a.name.toLowerCase() === rawLower ||
-        (Array.isArray(a.aliases) && a.aliases.some((al) => al.toLowerCase() === rawLower))
-    );
-
-    if (found) {
-      let dirty = false;
-      if (!persist || norm.isTest) return found;
-      if (norm.avatarUrl && norm.avatarUrl !== found.avatarUrl) {
-        found.avatarUrl = norm.avatarUrl;
-        dirty = true;
-      }
-      if (norm.botName && found.name === found.id) {
-        found.name = norm.botName;
-        dirty = true;
-      }
-      if (dirty) {
-        void this.cb.saveSettings();
-      }
-      return found;
-    }
-
-    const pal = pickPaletteColor(settings.agents.length);
-    const color =
-      typeof norm.color === "string" && norm.color.trim().startsWith("#")
-        ? norm.color.trim()
-        : pal.color;
-    const created: AgentProfile = {
-      id: rawId,
-      name: (norm.botName || rawId).trim(),
-      duty: (norm.duty || "").trim(),
-      avatarUrl: norm.avatarUrl || "",
-      color,
-      accentRgb: hexToRgbString(color),
+  private actor(norm: NormalizedEvent, previous?: AgentProfile): AgentProfile {
+    const local = norm.isLocalEdit || norm.botId === "local-edit";
+    const id = local ? "local-edit" : norm.botId;
+    const labels = local ? getStrings(this.cb.getSettings().language) : undefined;
+    const tone = norm.isError ? "red" : local ? "muted" : norm.isWriteAction ? "blue" : "cyan";
+    return {
+      id,
+      name: norm.botName?.trim() || previous?.name || labels?.localEditName || id,
+      duty: norm.duty?.trim() || previous?.duty || labels?.localEditDuty || "",
+      avatarUrl: norm.avatarUrl || previous?.avatarUrl || "",
+      get color() { return ink(tone); },
+      get accentRgb() { return channels(tone); },
     };
-    if (!persist || norm.isTest || rawLower === "codex" || norm.state === "idle") return created;
-    settings.agents.push(created);
-    void this.cb.saveSettings();
-    return created;
   }
 
   public isProtectedPath(paths: string[]): boolean {
@@ -650,16 +555,13 @@ export class SessionStore {
   public handleEvent(raw: ConstellationEvent, fromReplay = false, silent = false, norm = normalizeEvent(raw)): boolean {
     if (!norm.botId) return false;
 
-    // Never auto-stop continuous demo loop on local telemetry or background real events;
-    // dual-bucket isolation keeps realSessions updated quietly until the user clicks Stop Demo.
-
-    // Resolve aliases before filtering. A discarded packet must not update the roster.
-    let bot = this.resolveOrRegisterAgent(norm, false);
+    // The display can switch to a demo or replay while live events continue.
     const now = Date.now();
     const replay = fromReplay && this.replaySlots;
     const bucket = replay ? (norm.isTest ? replay.test : replay.real) : (norm.isTest ? this.testSessions : this.realSessions);
     const trail = norm.isTest ? this.testTrail : this.realTrail;
-    const current = bucket.get(bot.id);
+    const current = bucket.get(norm.isLocalEdit ? "local-edit" : norm.botId);
+    const bot = this.actor(norm, current?.bot);
     const explicitlySameTask = typeof norm.taskId === "string" && !!norm.taskId.trim() && norm.taskId === current?.taskId;
     const previous = !fromReplay && norm.taskId ? trail.find(r => r.botId === bot.id &&
       r.taskId === norm.taskId && now - r.ts < REPLAY_WINDOW_MS) : undefined;
@@ -682,15 +584,20 @@ export class SessionStore {
       norm.taskId = current?.taskId;
     }
     if (action === 4 || action === 5) {
-      if (norm.taskId && !fromReplay) {
-        retire(norm.taskId, true);
-        const notePath = norm.outputPath || norm.inputPath || previous?.notePath || "";
+      if (!fromReplay && (norm.taskId || current)) {
+        if (norm.taskId) retire(norm.taskId, true);
+        const source = action === 4 ? current : undefined;
+        const notePath = norm.outputPath || norm.inputPath || previous?.notePath ||
+          source?.outputPath || source?.inputPath || "";
         const record: ActivityRecord = {
-          id: now + "-" + norm.taskId, ts: now, botId: bot.id, botName: bot.name,
-          botColor: bot.color, botRgb: bot.accentRgb, state: "idle",
-          direction: previous ? previous.direction : "read", isError: norm.isError, isProtectedAlert: false,
-          isTest: norm.isTest, notePath, noteLabel: textPrefix(norm.workSummary, 160) || norm.statusText ||
-            (notePath ? basenameOf(notePath) : norm.taskId), taskId: norm.taskId, event: raw,
+          id: now + "-" + (norm.taskId || bot.id), ts: now, botId: bot.id,
+          botName: norm.botName || previous?.botName || bot.name,
+          botColor: previous?.botColor || bot.color, botRgb: previous?.botRgb || bot.accentRgb,
+          state: "idle", direction: previous?.direction ?? source?.direction ?? "read",
+          isError: norm.isError, isProtectedAlert: false, isTest: norm.isTest, notePath,
+          noteLabel: textPrefix(norm.workSummary, 160) || norm.statusText ||
+            (notePath ? basenameOf(notePath) : norm.taskId || bot.name),
+          taskId: norm.taskId, event: raw,
         };
         this.recordActivity(record, trail);
       }
@@ -699,7 +606,6 @@ export class SessionStore {
       return action === 4;
     }
     if (action === 2 && current?.taskId) retire(current.taskId, false);
-    if (!fromReplay) bot = this.resolveOrRegisterAgent(norm);
 
     if (!norm.isTest && !fromReplay) {
       if (offline) {
@@ -944,9 +850,7 @@ export class SessionStore {
 
   private recordNodeHeat(path: string, dir: BeamDirection, now: number): void {
     if (!path) return;
-    const settings = this.cb.getSettings();
-    if (!settings.nodeHeat7d) settings.nodeHeat7d = {};
-    const map = settings.nodeHeat7d;
+    const map = this.heat;
     const prev = map[path];
     if (prev && now - prev.ts <= SEVEN_DAYS_MS) {
       if (dir === "write") prev.w += 1;
@@ -969,20 +873,12 @@ export class SessionStore {
         else delete map[paths[i]];
       }
     }
-
-    if (this.heatSaveTimer === null) {
-      this.heatSaveTimer = window.setTimeout(() => {
-        this.heatSaveTimer = null;
-        void this.cb.saveSettings();
-      }, 10000);
-    }
   }
 
   public getNodeHeatMap(): Map<string, number> {
     const out = new Map<string, number>();
     const now = Date.now();
-    const raw = this.cb.getSettings().nodeHeat7d || {};
-    const rows = Object.entries(raw);
+    const rows = Object.entries(this.heat);
     const v = floats(rows.length * 3);
     for (let i = 0; i < rows.length; i++) {
       const t = rows[i][1]; v[3 * i] = t?.ts ?? -Infinity;
@@ -1167,10 +1063,7 @@ export class SessionStore {
     this.realTrail.length = this.testTrail.length = 0;
     this.replayBuffer.length = this.demoReplay.length = 0;
     this.offlineIds.clear();
-    if (this.heatSaveTimer !== null) {
-      window.clearTimeout(this.heatSaveTimer);
-      this.heatSaveTimer = null;
-    }
+    this.heat = Object.create(null);
     this.realSessions.clear();
     this.testSessions.clear();
     this.nodeTouchHistory.clear();

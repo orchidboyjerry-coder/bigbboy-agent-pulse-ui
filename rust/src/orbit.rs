@@ -329,6 +329,13 @@ fn group(g: &Graph, hubs: &[Hub]) -> Groups {
     Groups { assigned, other }
 }
 
+// The degree-ranked systems have distinct, stable viewing planes, even
+// when all folders contain exactly the same number of notes.
+const PLANES: [(f64, f64); 7] = [
+    (1., 0.), (0.53, 0.57), (0.82, -0.80), (0.70, 1.15),
+    (0.59, -0.29), (0.90, 0.32), (0.76, -1.05),
+];
+
 fn rings(i: usize, h: &Hub, members: &[usize], scale: f64, pts: &mut [f64]) -> f64 {
     let total = members.len();
     let hub = scale * h.factor() * BOOST;
@@ -336,27 +343,33 @@ fn rings(i: usize, h: &Hub, members: &[usize], scale: f64, pts: &mut [f64]) -> f
         return hub + 4.;
     }
     let planet = scale * 1.15;
-    let step = (2. * planet + 6.).max(scale * 8.);
-    let r0 = hub + planet + scale * 6.6;
+    let plane = PLANES[i % PLANES.len()].0;
+    // A tilted disc must leave clearance on its projected minor axis,
+    // including when two adjacent arms line up in the same direction.
+    let pitch_scale = plane.powf(if plane < 0.7 { -0.80 } else { -0.50 });
+    let step = (2. * planet + 6.).max(scale * 8.) * pitch_scale;
+    let r0 = (hub + planet + scale * 6.6) * pitch_scale;
     let omega = TAU / (60. - 9. * h.weight);
     let phase = i as f64 * GOLDEN;
     // Wind real notes into arms. The innermost ellipse sweeps faster, with
     // enough room to pass even at periapsis. Outer rows share a pattern
     // speed, preserving the silhouette during long sessions. Very large
     // groups add a free outer disc instead of compressing the same arms.
-    if total >= 28 {
-        let arms = ((total as f64).sqrt().round() as usize).clamp(6, 9);
+    let open = i % 3 == 2 && (6..28).contains(&total);
+    if total >= 28 || open {
+        let arms = if open { if total < 15 { 2 } else { 3 } }
+            else { ((total as f64).sqrt().round() as usize).clamp(6, 9) };
         let rows = total.div_ceil(arms).min(11);
-        let core = hub + planet + scale * 4.55;
-        let first = core + step * 0.52;
-        let pitch = step * 0.27;
+        let core = (hub + planet + scale * 4.55) * pitch_scale;
+        let first = core + step * if open { 0.84 } else { 0.52 };
+        let pitch = step * if open { 0.52 } else { 0.27 };
         let edge = first + (rows - 2) as f64 * pitch;
         let twist = if i % 2 == 0 { 1. } else { -1. };
         let rate = omega * (core / (core + (edge - core) * 0.7)).powf(1.5);
         let mut offset = 0;
         for row in 0..rows {
             let r = if row == 0 { core } else { first + (row - 1) as f64 * pitch };
-            let bend = twist * (r / core).ln() * 1.33;
+            let bend = twist * (r / core).ln() * [1.33, 0.92, 1.78][i % 3];
             let count = (total - offset).min(arms);
             for j in 0..count {
                 let at = members[offset] * N;
@@ -384,7 +397,9 @@ fn rings(i: usize, h: &Hub, members: &[usize], scale: f64, pts: &mut [f64]) -> f
         return outer + planet + 4.;
     }
     let mut radii = Vec::new();
-    if total <= 12 {
+    if i % 3 == 1 && (6..=12).contains(&total) {
+        radii.extend([r0, r0 + step]);
+    } else if total <= 12 {
         radii.push(r0.max(total as f64 * step / TAU));
     } else {
         let mut cap = 0;
@@ -553,13 +568,8 @@ pub extern "C" fn galaxy_accent(rgb: u32, rank: usize, dark: bool) -> u32 {
     if above - r.min(g).min(b) > (above * 3 / 8).max(15) {
         return 0;
     }
-    const NIGHT: [u32; 8] = [
-        0x71e2d4, 0xf7be76, 0x65b8fe, 0xa6a7fb, 0xf48ca3, 0xb4e085, 0x4bdff7, 0x8eafc0,
-    ];
-    const DAY: [u32; 8] = [
-        0x098575, 0xbf640c, 0x146bc3, 0x7455b7, 0xc64458, 0x617e23, 0x007691, 0x546f89,
-    ];
-    (if dark { &NIGHT } else { &DAY })[rank.min(7)]
+    // The host maps these stable slots to its own theme at paint time.
+    rank.min(7) as u32 + 1 + if dark { 8 } else { 0 }
 }
 
 fn keep(p: &mut [f64; 2], min: f64) {
@@ -708,6 +718,41 @@ pub extern "C" fn galaxy_wake(
 
 // Accept only a measured native drag. Velocity is in world units/second;
 // cap the impulse before integration, without relocating a graph node.
+// Applied after the solver. Satellite drags only pin the selected note.
+// A grabbed sun transports its own system in one translation, preserving
+// relative phase. Commit its new orbital elements for a continuous release.
+#[no_mangle]
+pub extern "C" fn galaxy_drag(offset: usize, x: f64, y: f64, clearance: f64) {
+    if !x.is_finite() || !y.is_finite() { return; }
+    floats(|v| {
+        let nz = v[2] as usize;
+        let start = H + Z * nz;
+        let end = start + N * v[0] as usize;
+        if !(start..end).contains(&offset) || (offset - start) % N != 0 { return; }
+        let zone = v[offset] as usize;
+        let hub = zone < v[1] as usize && v[offset + 1] == 0.;
+        if !hub && v[offset + 3] != -2. { return; }
+        let (dx, dy) = (x - v[offset + 4], y - v[offset + 5]);
+        if !dx.is_finite() || !dy.is_finite() { return; }
+        let (t, scale) = (v[5], v[4]);
+        let z = &mut v[H + zone * Z..][..Z];
+        z[7] += dx;
+        z[8] += dy;
+        if hub {
+            let e = if z[4] == 0. { 0. } else { 0.033 };
+            let b = 1. - e * e;
+            let a = (x.hypot(y) + e * x) / b;
+            let angle = (y / b.sqrt()).atan2(x + a * e);
+            z[2] = a.max((clearance + z[1] + scale * 4.) / (1. - e));
+            z[3] = angle - e * angle.sin() - z[4] * t;
+            z[5..7].fill(0.);
+        }
+        for p in v[start..end].chunks_exact_mut(N) {
+            if p[0] as usize == zone { p[4] += dx; p[5] += dy; }
+        }
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn galaxy_nudge(zone: usize, vx: f64, vy: f64) {
     floats(|v| {
@@ -955,6 +1000,7 @@ pub extern "C" fn galaxy_step(dt: f64, age: f64, held: bool, clearance: f64, fro
                 }
             }
         }
+        let planes = PLANES.map(|(ratio, angle)| (ratio, angle.sin_cos()));
         for p in pts.chunks_exact_mut(N) {
             let z = p[0] as usize * Z;
             let (dx, dy) = if p[3] < 0. {
@@ -962,7 +1008,9 @@ pub extern "C" fn galaxy_step(dt: f64, age: f64, held: bool, clearance: f64, fro
             } else if p[1] == 0. {
                 (0., 0.)
             } else {
-                kepler(p[1], p[2] + p[3] * t, 0.085)
+                let (u, v) = kepler(p[1], p[2] + p[3] * t, 0.085);
+                let (ratio, (s, c)) = planes[p[0] as usize % planes.len()];
+                (c * u - s * ratio * v, s * u + c * ratio * v)
             };
             let (x, y) = (zones[z + 7] + dx, zones[z + 8] + dy);
             let (ex, ey) = (x - p[4], y - p[5]);

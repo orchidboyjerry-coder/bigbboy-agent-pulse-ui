@@ -22,6 +22,11 @@ pub extern "C" fn focus_window(nodes: usize, demo: bool, random: f64) -> f64 {
     dwell.max(1450.) + settle + 680. * random.clamp(0., 1.)
 }
 
+#[no_mangle]
+pub extern "C" fn demo_ring_phase(ms: f64) -> f64 {
+    (ms % 24_000.) * (2. * PI / 24_000.)
+}
+
 /// A task can be writing its output while reading a different file.
 /// Apply safety and uncertainty before interpreting the endpoint's action.
 #[no_mangle]

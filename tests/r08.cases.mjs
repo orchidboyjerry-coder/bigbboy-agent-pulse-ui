@@ -44,63 +44,7 @@ function scanFixture(b) {
   };
 }
 
-export function r08Cases({mod,panelVault,repairs,answer,botFixture}) {
-  for (const mode of ["ok","loading","visible","draft","wire","editor","changed","renamed"]) {
-    test("R08 compare owns version through submission / "+mode,async t=>{
-      const a=panelVault(t),d=physical(t,a);
-      const x=d.add("X.md","one"),y=d.add("Y.md","shown-version");
-      if (mode==="editor") a.app.workspace.getLeavesOfType=()=>[{view:{file:y,getMode:()=>"source",editor:{getValue:()=>"unsaved-note"}}}];
-      a.ui.pair("compare",[x,y]);
-      if (mode==="loading") d.replace(y,"other-version");
-      await a.settle();
-      if (mode!=="loading") assert.ok(a.elements.some(e=>e.text===(mode==="editor"?"unsaved-note":"shown-version")));
-      if (mode==="visible") d.replace(y,"other-version");
-      if (mode==="changed") fs.writeFileSync(d.file(y.path),"other-version");
-      if (mode==="renamed") {
-        fs.renameSync(d.file(y.path),d.file("Z.md"));a.rename(y,"Z.md");
-        d.add("Y.md","other-version");
-      }
-      if(a.elements.some(e=>e.cls.includes("mod-cta"))) {a.click("mod-cta");await a.settle()}
-      if(mode==="draft")d.replace(y,"other-version");
-      if(mode==="wire"){
-        const orig=a.v.wire.request;
-        a.v.wire.request=async(method,args)=>{
-          const r=await orig(method,args);
-          if(method==="thread/start")d.replace(y,"other-version");
-          return r;
-        };
-      }
-      if(a.elements.some(e=>e.cls.includes("t1p-cx-send"))){
-        if(["ok","editor","renamed"].includes(mode)){await a.click("t1p-preview-toggle");await a.settle()}
-        await a.click("t1p-cx-send");await a.settle();
-      }
-      assert.equal(a.sent().length,["ok","editor","renamed"].includes(mode)?1:0);
-      assert.doesNotMatch(a.sent().join(""),/other-version/);
-      if(a.sent().length)assert.ok(a.sent()[0].includes(mode==="editor"?"unsaved-note":"shown-version"));
-    });
-  }
-
-  for (const mode of ["ok","start","middle","end","visible","index"]) {
-    test("R08 async route retains path identity with stale host stat / "+mode,async t=>{
-      const a=panelVault(t),d=physical(t,a);
-      const x=d.add("A.md","first"),y=d.add("R.md","final"),m=d.add("M.md","old-1");
-      const links={"A.md":{"M.md":1},"M.md":{"R.md":1}};
-      for(let i=0;i<2050;i++)links["A.md"][a.make("u"+i+".md","filler").path]=1;
-      a.app.metadataCache={resolvedLinks:links};
-      a.ui.pair("route",[x,y]);
-      if(["start","middle","end"].includes(mode))d.replace(({start:x,middle:m,end:y})[mode],"new-2");
-      if (mode==="index")delete links["M.md"]["R.md"];
-      await new Promise(r=>setTimeout(r,25));await a.settle();
-      if(mode==="visible")d.replace(m,"new-2");
-      const box=a.elements.filter(e=>e.tag==="input")[1];
-      if(box){box.checked=true;box.onchange();a.click("mod-cta");await a.settle()}
-      if(a.elements.some(e=>e.cls.includes("t1p-cx-send"))){await a.click("t1p-cx-send");await a.settle()}
-      assert.doesNotMatch(a.sent().join(""),/new-2/);
-      assert.equal(a.sent().length,mode==="ok"?1:0);
-      if(mode==="ok")assert.match(a.sent()[0],/old-1/);
-    });
-  }
-
+export function r08Cases({mod,repairs,botFixture}) {
   test("R08 repair intersects native tokens and lexical regions and keeps exact undo", async t=>{
     const b=repairs(t),body="🧊 文 [[old/B|A]]\n原样 [[old/B]]\n$$\n[[old/B]]\n$$\n\n>     [[old/B]]";
     const f=b.add("A.md",body);b.add("B.md","one");scanFixture(b);
@@ -205,36 +149,6 @@ export function r08Cases({mod,panelVault,repairs,answer,botFixture}) {
     assert.equal(await b.app.vault.read(fresh),original);
     t.diagnostic(JSON.stringify({committed:true,rounds:(await b.history()).length,fileCount:fs.readdirSync(path.dirname(d.file(historyName))).length}));
   });
-
-  for(const [n,end,tail="[#1]"] of [[95,"📦","[1]"],[94,"📦"],[95,"📦"],[96,"📦"],[95,"e\u0301"],[92,"👩🏽‍💻"],[95,"🇨🇳"]]){
-    test("R08 complete source title and artifact creation / "+n+" "+end+tail,async t=>{
-      const a=panelVault(t),source=a.make("标"+"x".repeat(n-1)+end+tail+".MD","proof-7");
-      a.app.fileManager={getNewFileParent:()=>({path:"/"})};let births=0;
-      a.ui.graph={created:()=>births++,highlight(){},protectedPaths:()=>[]};
-      a.app.vault.getAllFolders=()=>[];
-      a.app.vault.create=async(p,body)=>{assert.ok(!a.files.has(p));return a.make(p,body)};
-      a.ui.compose([source],true);await a.settle();a.click("t1p-cx-send");await a.settle();
-      const task=a.ui.tasks.rows[0],text="复核 【S1:L1|proof-7】";
-      a.v.final(task,"completed",answer(text));a.click("t1p-artifact-action");await a.settle();
-      const field=a.elements.find(e=>e.cls==="t1p-result-name"),button=a.elements.find(e=>e.cls.includes("t1p-result-create"));
-      assert.ok(field.value.isWellFormed());assert.equal(button.disabled,false);
-      const stem=field.value.split(" · ")[0];
-      assert.equal(stem,"标"+"x".repeat(n-1)+(n+end.length<=96?end:""));
-      const full=field.value;
-      field.value="invalid\ud83d";field.oninput();assert.equal(button.disabled,true);
-      field.value=full;field.oninput();const shown=a.elements.find(e=>e.cls.includes("result-preview")).text;
-      button.click();await a.settle();
-      const file=a.files.get(full+".md");
-      assert.equal(file.body,shown);assert.ok(file.body.includes(text));
-      if(tail.includes("#")) {
-        assert.ok(file.body.includes("` "+source.path+" `"));
-        assert.ok(!file.body.includes("%23")&&!file.body.includes("](" + encodeURIComponent(source.path)));
-      } else assert.ok(file.body.includes("](" + encodeURIComponent(source.path)+")"));
-      assert.equal(task.artifact.path,file.path);
-      assert.equal(births,1);assert.equal(a.sent().length,1);
-    });
-  }
-
   test("R08 ordered desktop events across file rotation, threads, aliases and delayed tool outputs",()=>{
     const hits=[], eye=new mod.CodexJellyfishRenderer();
     const w=new mod.CodexSessionWatcher({vault:{getMarkdownFiles:()=>[],adapter:{getBasePath:()=>"/vault"}}},

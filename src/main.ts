@@ -1,11 +1,16 @@
-import { Notice, Plugin, TAbstractFile, TFile } from "obsidian";
+import {OperationMonitor} from "./operationMonitor";
+import {OperationPanel} from "./operationPanel";
+import {tr as pulseText} from "./operationI18n";
+import { Notice, Platform, Plugin, TAbstractFile, TFile } from "obsidian";
+import { HostRuntime } from "./hostRuntime";
+import type { HostPreference, HostSnapshot } from "./hostModel";
 import { CodexSessionWatcher } from "./codexWatcher";
-import { GrokBridge } from "./grokBridge";
-import { WorkMonitor, confirmGrok, monitorTitle } from "./workMonitor";
-import { CodexUI } from "./codexView";
+import { refreshTheme } from "./theme";
+import { coreText } from "./coreI18n";
 import { loadKernel, releaseKernel, kernel, plan } from "./pulseKernel";
+import { loadTemplateFolder } from "./healthScope";
 import { cx } from "./codexI18n";
-import { ConstellationEventServer } from "./eventServer";
+import { LocalEvents } from "./localEvents";
 import { computeAutoScaledTribalPhysics } from "./graphLayout";
 import { getExtStrings, getRuntimeStrings, getStrings, resolveLang } from "./i18n";
 import { getFeatureStrings, getPhase1Strings, getPhase2Strings, getPhase4Strings } from "./featureI18n";
@@ -14,6 +19,7 @@ import { NativeGraphOverlayManager } from "./nativeGraphOverlay";
 import { ConstellationSettingTab } from "./settings";
 import {
   ConstellationSettings,
+  DemoOrigin,
   DEFAULT_SETTINGS,
   GraphBackupSnapshot,
   GraphLayoutPreset,
@@ -38,24 +44,26 @@ function physicsSnapshot(cfg: GraphBackupSnapshot): GraphBackupSnapshot {
 }
 
 export default class BigBBoyAgentPulsePlugin extends Plugin {
+  public monitor!:OperationMonitor;
+  private traceView?:OperationPanel;
   public settings: ConstellationSettings = { ...DEFAULT_SETTINGS };
-  public eventServer!: ConstellationEventServer;
+  public events!: LocalEvents;
   public codexWatcher!: CodexSessionWatcher;
-  public codexUI!: CodexUI;
-  public grok!: GrokBridge;
-  private monitor?: WorkMonitor;
-  public openMonitor(id?:string) {
-    this.monitor?.close();
-    this.monitor=new WorkMonitor(this,id);
-    this.monitor.open();
-  }
+  public readonly hostsSupported = !!Platform?.isDesktopApp && !Platform.isMobile;
+  private hosts?: HostRuntime;
+  private settingsSubscriber?: () => void;
   public overlayManager!: NativeGraphOverlayManager;
   private statusBarEl: HTMLElement | null = null;
-  private testLoopActive = false;
-  private demoTaskSeq = 0;
-  private botTestTimer: number | null = null;
+  private demoRun?: {
+    origin: DemoOrigin;
+    startedAt: number;
+    end?: { at: number; reason: "stopped" | "complete" | "unload" };
+  };
+  private get testLoopActive(): boolean {
+    return !!this.demoRun && !this.demoRun.end;
+  }
   private codexTestTimer: number | null = null;
-  private testBurstTimers = new Set<number>();
+  private demoSettingsChanged?: (enabled: boolean) => void;
   private pendingTimers = new Set<number>();
 
   private scheduleTimeout(fn: () => void, ms: number): void {
@@ -69,6 +77,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
   private lifecycle = 0;
   async onload(): Promise<void> {
     const generation = ++this.lifecycle;
+    this.demoRun = undefined;
     // Configuration I/O and Wasm compilation are independent. No callback,
     // viewport or public service is installed until both have completed.
     const ready = loadKernel().catch(error => {
@@ -77,7 +86,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       throw error;
     });
     try {
-      const [loaded, data] = await Promise.all([ready, this.loadData()]);
+      const [loaded, data] = await Promise.all([ready, this.loadData(), loadTemplateFolder(this.app)]);
       if (!loaded || generation !== this.lifecycle) return;
       await this.loadSettings(data);
     } catch (error) {
@@ -95,99 +104,73 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     getPhase2Strings(activeLang);
     getPhase4Strings(activeLang);
 
+    refreshTheme(document.body);
+    this.registerEvent(this.app.workspace.on("css-change", () => {
+      refreshTheme(document.body);
+      this.overlayManager?.broadcastDomSync();
+      this.overlayManager?.triggerNativeRedraw();
+    }));
+    this.monitor=new OperationMonitor(this.app,()=>this.settings,this.hostsSupported,
+      ()=>this.getHosts(),()=>this.settingsSubscriber?.());
+    const observe = (signal: import("./codexJellyfish").CodexJellyfishSignal) => {
+      if (this.lifecycle !== generation) return;
+      if (this.testLoopActive) this.stopContinuousTestLoop(true);
+      if(!signal.observerName)this.overlayManager.handleCodexSignal(signal);
+    };
+    this.codexWatcher = new CodexSessionWatcher(this.app, observe,
+      () => this.settings.protectedPaths, () => this.settings.language || "auto",undefined,undefined,this.monitor.native);
+    if (this.hostsSupported) {
+      this.hosts = new HostRuntime(this.app, () => this.settings, this.codexWatcher, observe, () => {
+        this.overlayManager?.hostsChanged();
+        this.monitor.hostChange();
+        this.settingsSubscriber?.();
+      },this.monitor.native);
+    }
+
     this.overlayManager = new NativeGraphOverlayManager(this.app, {
-      onMonitor: id=>this.openMonitor(id),
-      onGrokDrop: (bot,paths)=>{
-        if(!this.grok?.profile(bot.id))return false;
-        void confirmGrok(this,bot,paths);
-        return true;
-      },
-      onCodexDrop: (paths, graph, files) => this.codexUI.compose(files || paths, graph),
-      onPair: (mode, files) => this.codexUI.pair(mode, files),
-      onCodexTasks: (path, file) => this.codexUI.history(file || path),
+      isCodexAvailable: () => this.hosts?.watching() ?? false,
+      getHosts: () => this.getHosts(),
+      onHostTick: () => {this.hosts?.tick();this.monitor.tick()},
+      monitor:this.monitor,
       getVersion: () => this.manifest.version,
       getSettings: () => this.settings,
       saveSettings: () => this.saveSettings(),
-      getServerStatus: () => {
-        const jsonl = this.eventServer
-          ? this.eventServer.getJsonlStatus()
-          : { enabled: false, path: "", offset: 0 };
-        return {
-          listening: this.eventServer ? this.eventServer.isListening() : false,
-          port: this.eventServer ? this.eventServer.getBoundPort() : 0,
-          error: this.eventServer ? this.eventServer.getLastError() : "",
-          lastPacketAt: this.eventServer ? this.eventServer.getLastPacketAt() : 0,
-          jsonlEnabled: jsonl.enabled,
-          jsonlPath: jsonl.path,
-        };
-      },
       onActivityChange: () => this.updateStatusBar(),
-      onTriggerTest: () => this.toggleContinuousTestLoop(),
       isTestLoopRunning: () => this.testLoopActive,
-      onReconnectServer: () => this.restartEventServer(),
+      onStopDemo: () => this.stopContinuousTestLoop(true),
       onApplyPreset: (preset) => {
         if (preset === "restore") void this.restoreGraphBackup();
         else void this.applyGraphPreset(preset);
       },
     });
 
-    this.grok=new GrokBridge({
-      app:this.app, settings:()=>this.settings,
-      port:()=>this.eventServer?.isListening()?this.eventServer.getBoundPort():0,
-      emit:ev=>this.overlayManager.handleEvent(ev), changed:()=>this.updateStatusBar()
-    });
-    this.addCommand({id:"open-work-monitor",name:monitorTitle(activeLang),callback:()=>this.openMonitor()});
-    this.eventServer = new ConstellationEventServer({
-      onReceipt:(token,payload)=>this.grok.receive(token,payload),
-      acceptExternal:ev=>!this.grok.owns(ev.bot_id||""),
-      getVersion: () => this.manifest.version,
-      getAuthToken: () => this.settings.authToken || "",
-      getAgents: () => this.settings.agents,
-      onSyncAgents: async (agents, replace) => {
-        await this.overlayManager.syncAgents(agents, replace);
-      },
-      onEvent: (event) => {
-        this.overlayManager.handleEvent(event);
-      },
-      onStatusChange: () => {
-        this.overlayManager.broadcastDomSync();
-        this.updateStatusBar();
-      },
-      getTelemetry: (nodePath) => this.overlayManager.getTelemetry(nodePath),
-      getGraphContext: (nodePath) => this.overlayManager.getGraphContext(nodePath),
-      getDiagnostics: () => this.overlayManager.getDiagnostics(),
-    });
-    this.overlayManager.setStreamListener((payload) => {
-      this.eventServer?.broadcastStreamEvent(payload);
+    this.monitor.start(rows=>{
+      if(rows.some(r=>!r.past&&r.via!=="status"&&r.op!=="signature"&&r.op!=="activity"&&["hook","session","codex"].includes(r.via))&&this.testLoopActive)this.stopContinuousTestLoop(true);
+      this.overlayManager.monitorChanged(rows);
+    },path=>{
+      this.traceView?.close();
+      this.traceView=new OperationPanel(this.app,this.monitor,path);
+      this.traceView.open();
     });
 
-    this.eventServer.start(this.settings.port);
-    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
-
-    this.codexUI = new CodexUI(this, () => this.settings.language || "auto", signal => {
-      this.overlayManager.handleCodexSignal(signal);
-      if (!signal.activityOnly) this.updateStatusBar();
-    }, {
-      accepted: () => this.overlayManager.flashGraphLinks(),
-      protectedPaths: () => this.settings.protectedPaths || [],
-      highlight: (paths, persist) => this.overlayManager.highlightSources(paths,persist),
-      created: (file, sources) => this.overlayManager.resultCreated(file,sources),
-    });
+    // The extension receives only an activity sink. It has no vault or repair API.
+    this.events = new LocalEvents(
+      () => this.settings.authToken,
+      event => this.overlayManager.handleEvent(event),
+      () => this.overlayManager.broadcastDomSync(),
+      row=>this.monitor.declared(row),
+    );
+    this.configureEvents();
+    if (this.hosts) {
+      void this.hosts.refresh(true);
+      this.registerDomEvent(window, "focus", () => { void this.hosts?.refresh(); });
+    }
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
-      if (file instanceof TFile) this.overlayManager.extendFileMenu(menu, file.path);
+      if (file instanceof TFile){
+        this.overlayManager.extendFileMenu(menu, file.path);
+        menu.addItem(i=>i.setTitle(pulseText(this.settings.language,"noteHistory")).setIcon("history").onClick(()=>this.monitor.open(file.path)));
+      }
     }));
-    this.codexWatcher = new CodexSessionWatcher(
-      this.app,
-      (signal) => this.overlayManager.handleCodexSignal(signal),
-      () => this.settings.protectedPaths || [],
-      () => this.settings.language || "auto",
-      (threadId, turnId) => this.codexUI.tasks.ownsThread(threadId, turnId),
-      threadId => this.codexUI.tasks.handoffNodes(threadId)
-    );
-    this.codexWatcher.configure(
-      this.settings.enableCodexWatcher !== false && this.settings.localAgentEnabled?.codex !== false,
-      this.settings.localAgentDirs?.codex?.trim() || this.settings.codexSessionsDir
-    );
 
     this.statusBarEl = this.addStatusBarItem();
     this.statusBarEl.addClass("t1p-statusbar-item");
@@ -198,6 +181,15 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
 
     const str = getStrings(this.settings.language);
 
+    this.addCommand({id:"local-operation-history",name:pulseText(this.settings.language,"monitor"),callback:()=>this.monitor.open()});
+    if(this.registerObsidianProtocolHandler)this.registerObsidianProtocolHandler("bigbboy-pulse",data=>{
+      // Navigation only. Do not accept an actor, result, edit or executable payload through a URI.
+      const file=data.file?this.app.vault.getAbstractFileByPath(data.file):null;
+      if(file instanceof TFile){
+        this.monitor.book.ingest({actor:"unknown",via:"uri",local:true},{op:"open",path:file.path,protocol:"uri",status:"requested"});
+      }
+      this.monitor.open(file instanceof TFile?file.path:undefined);
+    });
     this.addRibbonIcon("orbit", "BigBBoy Agent Pulse UI", () => {
       void this.openNativeGraphWithOverlay();
     });
@@ -215,6 +207,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
         this.settings.overlayEnabled = !this.settings.overlayEnabled;
         await this.saveSettings();
         this.overlayManager.syncLeaves();
+        this.updateStatusBar();
       },
     });
 
@@ -254,12 +247,6 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "toggle-continuous-demo",
-      name: str.cmdToggleDemo,
-      callback: () => this.overlayManager.triggerTestPulse(),
-    });
-
-    this.addCommand({
       id: "toggle-zen-mode",
       name: str.cmdToggleZen,
       callback: () => this.overlayManager.togglePresentationMode(),
@@ -276,6 +263,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.overlayManager.syncLeaves();
+        this.updateStatusBar();
       })
     );
 
@@ -289,47 +277,37 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", () => {
         this.overlayManager.syncLeaves();
+        this.updateStatusBar();
         syncActiveEditorNote();
       })
     );
 
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
+        this.monitor.witness.view(file);
         this.overlayManager.setActiveEditorNote(
           file instanceof TFile && file.extension === "md" ? file.path : null
         );
       })
     );
 
-    const handleVaultChange = (file: TAbstractFile, action: "create" | "modify") => {
+    const handleVaultChange = (file: TAbstractFile) => {
       if (!(file instanceof TFile) || file.extension !== "md") return;
       this.overlayManager.changedNote(file);
       this.overlayManager.markAmbientHealthDirty();
-      if (!this.settings.watchVaultWrites) return;
-      if (this.overlayManager.wasRecentlyReportedViaEvent(file.path, 3000)) return;
-
-      const s = getStrings(this.settings.language);
-      this.overlayManager.handleEvent({
-        bot_id: "local-edit",
-        is_local_edit: true,
-        bot_name: s.localEditName,
-        duty: s.localEditDuty,
-        color: "#64748b",
-        state: "writing",
-        stage: "write",
-        direction: "write",
-        output_path: file.path,
-        output_label: file.basename,
-        process_label: s.localEditDuty,
-        status_text: `${action === "create" ? "+" : "~"} ${file.basename}`,
-        ttl_ms: 8000,
-      });
     };
 
     this.registerEvent(this.app.metadataCache.on("resolved", () => this.overlayManager.linksResolved()));
-    this.registerEvent(this.app.vault.on("modify", (file) => handleVaultChange(file, "modify")));
+    this.registerDomEvent(document,"beforeinput",e=>this.monitor.witness.trustInput(e),true);
+    this.registerEvent(this.app.workspace.on("editor-change",(editor,info)=>{
+      this.monitor.witness.editorChange(info.file?.path,()=>editor.getValue());
+    }));
+    this.registerEvent(this.app.vault.on("modify",file=>{
+      this.monitor.witness.change(file,"modify");handleVaultChange(file);
+    }));
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
+        this.monitor.witness.change(file,"delete");
         if (file instanceof TFile && file.extension === "md") {
           this.overlayManager.markAmbientHealthDirty();
           this.overlayManager.changedNote(null,file.path);
@@ -339,6 +317,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     );
     this.registerEvent(
       this.app.vault.on("rename", (file, oldPath) => {
+        this.monitor.witness.change(file,"move",oldPath);
         if (file instanceof TFile && file.extension === "md") {
           this.overlayManager.markAmbientHealthDirty();
           this.overlayManager.changedNote(file instanceof TFile ? file : null,oldPath);
@@ -350,257 +329,131 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       if (generation !== this.lifecycle) return;
       // Obsidian also emits "create" for all existing notes while opening the vault.
-      this.registerEvent(this.app.vault.on("create", (file) => handleVaultChange(file, "create")));
+      this.registerEvent(this.app.vault.on("create", file=>{
+        this.monitor.witness.change(file,"create");handleVaultChange(file);
+      }));
       this.overlayManager.syncLeaves();
       this.updateStatusBar();
     });
   }
 
   onunload(): void {
-    this.monitor?.close();
-    this.grok?.close();
     this.lifecycle++;
-    this.codexUI?.close();
-    this.stopContinuousTestLoop(false);
+    this.stopContinuousTestLoop(false, "unload");
     for (const id of this.pendingTimers) window.clearTimeout(id);
     this.pendingTimers.clear();
-    if (this.codexWatcher) this.codexWatcher.stop();
-    if (this.eventServer) this.eventServer.stop();
+    this.hosts?.stop();
+    this.hosts = undefined;
+    this.settingsSubscriber = undefined;
+    this.events?.stop();
+    this.traceView?.close();this.traceView=undefined;
+    this.monitor?.stop();
+    this.demoSettingsChanged = undefined;
     if (this.overlayManager) this.overlayManager.destroy();
     releaseKernel();
   }
 
   public updateStatusBar(): void {
     if (!this.statusBarEl) return;
-    const str = getStrings(this.settings.language);
-    const listening = this.eventServer?.isListening();
-    const events = this.overlayManager?.getLiveAgentCount() ?? 0;
-    const jobs = this.codexUI?.tasks.activeCount ?? 0;
-    const activity = [events ? str.statusBarActive(events) : "", jobs ? "Codex × " + jobs : ""].filter(Boolean);
-    const server = listening ? str.statusBarIdle(this.settings.agents.length) : str.statusBarError;
-    this.statusBarEl.empty();
-    const dot = this.statusBarEl.createSpan({
-      cls: "t1p-sb-dot " + (!listening ? "is-err" : activity.length ? "is-active" : "is-ok"),
-    });
-    dot.setAttribute("aria-hidden", "true");
-    // The loopback ingress and the App Server stdio connection are independent.
-    this.statusBarEl.createSpan({
-      text: [...(!activity.length || !listening ? [server] : []), ...activity].join(" · "),
-    });
-    this.statusBarEl.setAttribute("title", [server, ...activity].join(" · "));
+    const status = this.overlayManager.syncGraphStatus();
+    const leaf = this.app.workspace.getMostRecentLeaf();
+    const inGraph = !!leaf && this.overlayManager.hasGraphStatus(leaf)
+      && leaf.view.containerEl.ownerDocument === this.statusBarEl.ownerDocument;
+    this.statusBarEl.toggleClass("is-in-graph", inGraph);
+    // A graph tab hides the native status item. Keep its text current so
+    // switching language, then tabs, cannot expose the previous language.
+    const dot = this.statusBarEl.firstElementChild ?? this.statusBarEl.createSpan({attr: {"aria-hidden": "true"}});
+    const label = dot.nextElementSibling ?? this.statusBarEl.createSpan();
+    const cls = "t1p-sb-dot " + status.state;
+    if (dot.className !== cls) dot.className = cls;
+    if (label.textContent !== status.label) label.textContent = status.label;
+    if (this.statusBarEl.title !== status.title) this.statusBarEl.title = status.title;
   }
 
-  public reconfigurePhase1Watchers(): void {
-    this.overlayManager?.phase1?.configureWatchers();
-    this.codexWatcher?.configure(
-      this.settings.enableCodexWatcher !== false && (this.settings.localAgentEnabled?.codex ?? true) !== false,
-      this.settings.localAgentDirs?.codex?.trim() || this.settings.codexSessionsDir
-    );
+  public getHosts(): readonly HostSnapshot[] { return this.hosts?.list() ?? []; }
+
+  public watchHostSettings(fn?:()=>void):void {
+    this.settingsSubscriber=fn;
+    if (fn) void this.hosts?.refresh();
+  }
+
+  public async configureHost(id:string, patch:HostPreference): Promise<void> {
+    if(!this.hosts?.has(id))return;
+    const before=this.settings.hosts ?? {};
+    const next = { ...before[id], ...patch };
+    if(!next.directory?.trim())delete next.directory;
+    if(next.enabled !== false)delete next.enabled;
+    this.settings.hosts={...before, [id]:next};
+    if(!Object.keys(next).length)delete this.settings.hosts[id];
+    try { await this.saveSettings(); }
+    catch(error){this.settings.hosts=before;throw error;}
+    await this.hosts?.refresh(true);
+  }
+
+  public configureEvents(): void {
+    const audit=this.monitor?.audit;
+    this.events.configure(this.hostsSupported && !!this.settings.eventsEnabled,this.settings.port,audit?.enabled?audit:undefined);
   }
 
   public syncOverlaySettings(): void {
-    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
     this.overlayManager.syncLeaves();
     this.overlayManager.broadcastDomSync();
     this.overlayManager.triggerNativeRedraw();
     this.updateStatusBar();
   }
 
-  public restartEventServer(settled?: (ok: boolean) => void): void {
-    this.eventServer.start(this.settings.port, settled);
-    this.eventServer.configureJsonlTail(this.settings.jsonlPath);
-    this.scheduleTimeout(() => {
-      this.overlayManager.broadcastDomSync();
-      this.updateStatusBar();
-    }, 250);
+  public watchDemoSetting(fn?: (enabled:boolean) => void): void {
+    this.demoSettingsChanged = fn;
   }
 
-  private randInt(min: number, max: number): number {
-    return min + Math.floor(Math.random() * (max - min + 1));
-  }
-
-  private pickRandomFrom<T>(arr: readonly T[]): T {
-    return arr[Math.floor(Math.random() * arr.length)];
-  }
-
-  private shuffleCopy<T>(arr: readonly T[]): T[] {
-    const out = arr.slice();
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = out[i];
-      out[i] = out[j];
-      out[j] = tmp;
-    }
-    return out;
-  }
-
-  private scheduleTestBurstTimeout(fn: () => void, ms: number): void {
-    const id = window.setTimeout(() => {
-      this.testBurstTimers.delete(id);
-      fn();
-    }, ms);
-    this.testBurstTimers.add(id);
-  }
-
-  public toggleContinuousTestLoop(): void {
+  public toggleContinuousTestLoop(origin: DemoOrigin): void {
     if (this.testLoopActive) {
       this.stopContinuousTestLoop(true);
       return;
     }
-    this.testLoopActive = true;
-
-    // Decoupled async schedulers: bot avatars and the Codex eyeball roam & fire independently
-    this.emitRandomCodexTestPulse(true);
-    this.emitRandomBotTestPulse(true);
-    this.scheduleNextBotTestPulse();
-    this.scheduleNextCodexTestPulse();
+    if (origin !== "settings") return;
+    this.overlayManager.stopReplay();
+    this.overlayManager.unfreeze();
+    this.demoRun = { origin, startedAt: Date.now() };
+    const first = this.overlayManager.demoHarvest(5);
+    if (!first) {
+      this.stopContinuousTestLoop(true, "complete");
+      new Notice(coreText(this.settings.language, "noNotes"));
+      return;
+    }
+    this.demoSettingsChanged?.(true);
+    this.scheduleNextCodexTestPulse(first);
     this.overlayManager.broadcastDomSync();
   }
 
-  private scheduleNextBotTestPulse(): void {
+  private scheduleNextCodexTestPulse(size: number): void {
     if (!this.testLoopActive) return;
-    const delayMs = this.randInt(2950, 4100);
-    this.botTestTimer = window.setTimeout(() => {
-      this.botTestTimer = null;
-      if (!this.testLoopActive) return;
-      if (!this.overlayManager.isFrozen() && !this.overlayManager.isReplaying()) {
-        this.emitRandomBotTestPulse(false);
-      }
-      this.scheduleNextBotTestPulse();
-    }, delayMs);
-  }
-
-  private scheduleNextCodexTestPulse(): void {
-    if (!this.testLoopActive) return;
-    const delayMs = kernel().focus_window(5, 1, Math.random());
+    const delayMs = kernel().focus_window(size, 1, Math.random());
     this.codexTestTimer = window.setTimeout(() => {
       this.codexTestTimer = null;
       if (!this.testLoopActive) return;
-      if (!this.overlayManager.isFrozen() && !this.overlayManager.isReplaying()) {
-        this.emitRandomCodexTestPulse();
+      if (this.overlayManager.isFrozen() || this.overlayManager.isReplaying()) {
+        this.scheduleNextCodexTestPulse(size);
+        return;
       }
-      this.scheduleNextCodexTestPulse();
+      const next = this.overlayManager.demoHarvest(3 + Math.floor(Math.random() * 3));
+      if (next) this.scheduleNextCodexTestPulse(next);
+      else this.stopContinuousTestLoop(true, "complete");
     }, delayMs);
   }
 
-  public stopContinuousTestLoop(clearSessions = true): void {
-    this.testLoopActive = false;
-    if (this.botTestTimer !== null) {
-      window.clearTimeout(this.botTestTimer);
-      this.botTestTimer = null;
-    }
+  public stopContinuousTestLoop(clearSessions = true, reason: "stopped" | "complete" | "unload" = "stopped"): void {
+    if (this.demoRun && !this.demoRun.end) this.demoRun.end = { at: Date.now(), reason };
     if (this.codexTestTimer !== null) {
       window.clearTimeout(this.codexTestTimer);
       this.codexTestTimer = null;
     }
-    for (const id of this.testBurstTimers) window.clearTimeout(id);
-    this.testBurstTimers.clear();
+    this.demoSettingsChanged?.(false);
     if (clearSessions && this.overlayManager) {
       this.overlayManager.clearTestBucketAndVisuals();
     }
     this.overlayManager?.broadcastDomSync();
-  }
-
-  private emitRandomBotTestPulse(initialBurst: boolean): void {
-    const str = getStrings(this.settings.language);
-    const ext = getExtStrings(this.settings.language);
-
-    const botIds =
-      this.settings.agents.length > 0
-        ? this.settings.agents.map((a) => a.id)
-        : ["A01", "A02", "A03", "A04", "E01", "E02", "E03", "E04"];
-    // A new assignment may only take an idle slot, never retarget live work.
-    const sessions = this.overlayManager.getActiveSessions();
-    const shuffledBots = this.shuffleCopy(Array.from(new Set(botIds)).filter(id => {
-      const s = sessions.get(id);
-      return !s || s.expiresAt <= Date.now();
-    }));
-    if (!shuffledBots.length) return;
-    const batchCount = initialBurst
-      ? Math.min(shuffledBots.length, this.randInt(2, 4))
-      : 1;
-
-    const visibleNodeIds = this.overlayManager.pickRandomVisibleDemoNodes(batchCount * 2 + 2);
-    if (!visibleNodeIds.length) return;
-    const pickPath = (idx: number): string => visibleNodeIds[idx % visibleNodeIds.length];
-    const basenameOf = (p: string): string => p.split("/").pop()?.replace(/\.md$/i, "") || p;
-
-    const stateSpecs = [
-      { state: "reading" as const, direction: "read" as const, tools: ["read-note", "context-load", "verify-hash"], label: str.procReading },
-      { state: "writing" as const, direction: "write" as const, tools: ["vault-sync", "note-draft", "link-weld", "merge-note"], label: str.procWriting },
-      { state: "coding" as const, direction: "write" as const, tools: ["esbuild", "patch-apply", "refactor", "build-bundle"], label: str.procCoding },
-      { state: "thinking" as const, direction: "read" as const, tools: ["planner", "architect", "plan-route"], label: str.procThinking },
-      { state: "reviewing" as const, direction: "read" as const, tools: ["rubric-audit", "diff-review", "qa-gate"], label: str.procReviewing },
-      { state: "searching" as const, direction: "read" as const, tools: ["graph-query", "index-scan", "tag-scan"], label: str.stateSearching },
-      { state: "testing" as const, direction: "read" as const, tools: ["e2e-verify", "smoke-test", "unit-test"], label: str.stateTesting },
-      { state: "waiting" as const, direction: "read" as const, tools: ["decision-card"], label: str.procWaiting },
-    ];
-
-
-    for (let i = 0; i < batchCount; i++) {
-      const bid = shuffledBots[i];
-      const taskTag = `DEMO-${++this.demoTaskSeq}`;
-      const staggerMs = i === 0 ? 0 : this.randInt(180, initialBurst ? 950 : 620) * i;
-      const inPath = pickPath(i * 2);
-      const outPath = pickPath(i * 2 + 1);
-      const isError = Math.random() < 0.07;
-      const spec = this.pickRandomFrom(stateSpecs);
-      const ttlMs = this.randInt(12200, 17400);
-
-      // Optional organic inter-bot collaboration link (~30% chance, random peer)
-      let parentBotId: string | undefined;
-      let handoffTo: string | undefined;
-      if (shuffledBots.length > 1 && Math.random() < 0.30) {
-        const peer = shuffledBots[(i + this.randInt(1, shuffledBots.length - 1)) % shuffledBots.length];
-        if (Math.random() < 0.5) parentBotId = peer;
-        else handoffTo = peer;
-      }
-
-      const emitOne = () => {
-        if (!this.testLoopActive || this.overlayManager.isFrozen() || this.overlayManager.isReplaying()) return;
-        const busy = this.overlayManager.getActiveSessions().get(bid);
-        if (busy && busy.expiresAt > Date.now()) return;
-        if (isError) {
-          this.overlayManager.handleEvent({
-            bot_id: bid,
-            state: "error",
-            stage: "error",
-            direction: "write",
-            tool_name: "guard-check",
-            task_id: taskTag,
-            output_path: outPath,
-            process_label: Math.random() < 0.5 ? str.procProtected : `${ext.hcConflict} · ${ext.hcBroken}`,
-            status_text: basenameOf(outPath),
-            ttl_ms: ttlMs,
-            is_test: true,
-          });
-          return;
-        }
-        const primaryPath = spec.direction === "write" ? outPath : inPath;
-        this.overlayManager.handleEvent({
-          bot_id: bid,
-          state: spec.state,
-          direction: spec.direction,
-          tool_name: this.pickRandomFrom(spec.tools),
-          task_id: taskTag,
-          parent_bot_id: parentBotId,
-          handoff_to: handoffTo,
-          input_path: spec.direction === "read" || Math.random() < 0.45 ? inPath : undefined,
-          output_path: spec.direction === "write" ? outPath : undefined,
-          process_label: spec.label,
-          status_text: basenameOf(primaryPath),
-          ttl_ms: ttlMs,
-          is_test: true,
-        });
-      };
-
-      if (staggerMs === 0) emitOne();
-      else this.scheduleTestBurstTimeout(emitOne, staggerMs);
-    }
-  }
-
-  private emitRandomCodexTestPulse(first = false): void {
-    this.overlayManager.demoHarvest(first ? 5 : this.randInt(3, 5));
+    this.overlayManager?.monitorChanged([],true);
   }
 
   public async applyGraphPreset(preset: GraphLayoutPreset): Promise<void> {
@@ -667,23 +520,48 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.scheduleTimeout(() => {
       this.overlayManager.syncLeaves();
       this.overlayManager.expandAllDocks();
+      this.updateStatusBar();
     }, 120);
   }
 
   private async loadSettings(data: Partial<ConstellationSettings> | null): Promise<void> {
-    this.settings = { ...DEFAULT_SETTINGS, ...(data || {}) };
-    const s = this.settings;
-    s.grokProfiles=Array.isArray(s.grokProfiles)?s.grokProfiles.filter(p=>p && typeof p.bot==="string" && /^bigbboy-grok-[0-9a-f-]{36}$/.test(p.key)).map(p=>({bot:p.bot,key:p.key})):[];
-    // Do not send authToken, raw settings, avatars or historical events into Wasm.
-    const agents = Array.isArray(s.agents) ? s.agents : [];
-    const update = plan<{ keep: number[]; save: boolean; paths: boolean; heat: boolean }>("migrate", [
-      agents.map(a => a ? String(a.id ?? "") : null), Array.isArray(s.protectedPaths),
-      !!s.nodeHeat7d && typeof s.nodeHeat7d === "object"
-    ]);
-    s.agents = update.keep.map(i => agents[i]);
-    if (update.paths) s.protectedPaths = [];
-    if (update.heat) s.nodeHeat7d = {};
-    if (update.save) await this.saveData(s);
+    const previous = data ?? {};
+    // Keep only current preferences. Rosters and live events are not configuration.
+    const source = Object.fromEntries(Object.entries(previous).filter(([key]) =>
+      Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key) || key === "graphBackup" || key.startsWith("phase2") || key.startsWith("phase4")));
+    const s = this.settings = { ...DEFAULT_SETTINGS, ...source };
+    const legacy = previous as { localAgentDirs?: {codex?:string}; healthProtectedPrefixes?: string[];
+      codexSessionsDir?:string; enableCodexWatcher?:boolean;localAgentEnabled?:Record<string,boolean> };
+    s.hosts = {};
+    for (const [id, p] of Object.entries(previous.hosts ?? {})) {
+      if (!/^[a-z][a-z0-9-]*$/.test(id) || !p || typeof p !== "object") continue;
+      const entry:HostPreference = {};
+      if (p.enabled === false) entry.enabled = false;
+      if (typeof p.directory === "string" && p.directory.trim()) entry.directory = p.directory.trim();
+      if (Object.keys(entry).length) s.hosts[id] = entry;
+    }
+    if (!s.hosts.codex) {
+      const folder=String(legacy.codexSessionsDir || legacy.localAgentDirs?.codex || "").trim();
+      if (folder || legacy.enableCodexWatcher === false)
+        s.hosts.codex={...(folder?{directory:folder}:{}),...(legacy.enableCodexWatcher===false?{enabled:false}:{})};
+    }
+    const dirs=legacy.localAgentDirs as Record<string,string>|undefined;
+    for(const prior of ["claude","gemini","windsurf","aider","cursor","opencode","copilot"]){
+      const id=prior==="claude"?"claude-code":prior==="gemini"?"gemini-cli":prior;
+      if(s.hosts[id])continue;
+      const folder=dirs?.[prior]?.trim();
+      if(folder||legacy.localAgentEnabled?.[prior]===false)s.hosts[id]={
+        ...(folder?{directory:folder}:{}),...(legacy.localAgentEnabled?.[prior]===false?{enabled:false}:{})};
+    }
+    s.watchPaths = Array.isArray(s.watchPaths)?s.watchPaths.filter(p=>typeof p==="string"&&!!p.trim()).slice(0,200):[];
+    s.protectedPaths = [...new Set([...(Array.isArray(s.protectedPaths) ? s.protectedPaths : []),
+      ...(Array.isArray(legacy.healthProtectedPrefixes) ? legacy.healthProtectedPrefixes : [])]
+      .filter((p): p is string => typeof p === "string" && !!p.trim()).map(p => p.trim()))];
+    s.eventsEnabled = previous.eventsEnabled === true && typeof s.authToken === "string" && !!s.authToken.trim();
+    const position = data?.toolbarPosition;
+    const normalized = plan<[NonNullable<typeof position>["edge"], number] | null>(
+      "toolbar-position", [position?.edge, position?.offset]);
+    s.toolbarPosition = normalized ? {edge: normalized[0], offset: normalized[1]} : DEFAULT_SETTINGS.toolbarPosition;
   }
 
   async saveSettings(): Promise<void> {

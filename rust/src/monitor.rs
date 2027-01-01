@@ -1,6 +1,5 @@
 //! No secrets or note contents cross this boundary. Host handles network and
 //! storage. Terminal results must be proven by a task-bound callback.
-use serde_json::{json, Value};
 
 #[no_mangle]
 pub extern "C" fn monitor_ttl(expiry: f64, stalled: f64, explicit: u32) -> f64 {
@@ -41,35 +40,6 @@ pub extern "C" fn telemetry_alert(
         .iter().position(|&active| active).map_or(0, |i| i + 1)
 }
 
-fn site(host: &str) -> bool {
-    ["grok.com", "x.ai"].iter().any(|base| {
-        host == *base || host.strip_suffix(base).is_some_and(|s| s.ends_with('.') && s.len() > 1)
-    })
-}
-fn receipt(args: &Value) -> &'static str {
-    let prior = args[0].as_str().unwrap_or_default();
-    let phase = args[1].as_str().unwrap_or_default();
-    let old = args[2].as_u64().unwrap_or(0);
-    let seq = args[3].as_u64().unwrap_or(0);
-    let has_result = args[4].as_bool().unwrap_or(false);
-    if seq == 0 || seq > 9007199254740991 { return "invalid"; }
-    if seq <= old || matches!(prior, "done" | "failed" | "rejected") { return "ignored"; }
-    match phase {
-        "start" if old == 0 => "started",
-        "progress" => "progress",
-        "waiting" => "waiting",
-        "done" if has_result => "done",
-        "error" => "failed",
-        _ => "invalid"
-    }
-}
-pub(crate) fn plan(op: &str, a: &Value) -> Option<Value> {
-    match op {
-        "monitor-site" => Some(json!(site(a.as_str()?))),
-        "monitor-receipt" => Some(json!(receipt(a))),
-        _ => None,
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,15 +56,5 @@ mod tests {
     fn ordinary_sessions_can_warn_before_eviction() {
         assert_eq!(monitor_ttl(60000.,90.,0),120000.);
         assert_eq!(monitor_ttl(3000.,90.,1),3000.);
-    }
-    #[test]
-    fn scoped_endpoint_and_receipts() {
-        assert!(site("api.x.ai") && site("grok.com"));
-        assert!(!site("x.ai.invalid") && !site("somegrok.com"));
-        assert_eq!(receipt(&json!(["submitted","start",0,1,false])), "started");
-        assert_eq!(receipt(&json!(["progress","done",2,3,false])), "invalid");
-        assert_eq!(receipt(&json!(["progress","done",2,3,true])), "done");
-        assert_eq!(receipt(&json!(["done","progress",3,4,false])), "ignored");
-        assert_eq!(receipt(&json!(["progress","waiting",3,2,false])), "ignored");
     }
 }

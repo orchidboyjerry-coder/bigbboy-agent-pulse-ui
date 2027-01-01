@@ -1,15 +1,12 @@
-import { r09HostCases } from "./r09host.cases.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, appendFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 
 const result = await build({
   stdin: {     contents: [
-      "pulseKernel", "eventServer", "graphLayout", "graphLinks", "codexEvidence", "localNotes",
+      "pulseKernel", "eventServer", "graphLayout", "graphLinks", "localNotes",
       "i18n", "v24I18n", "interactionI18n", "codexI18n"
     ].map(k => 'export * from "./src/' + k + '";').join("\n"), resolveDir: process.cwd()   },
   bundle: true, write: false, format: "esm", platform: "node",
@@ -75,66 +72,51 @@ test("R07 graph model is leaf-local and does not leak overrides on node object r
   assert.equal(typeof other.nodes[0].getSize, "undefined");
 });
 
-test("R07 UTF-16 evidence references survive buffer growth and exclude ambiguous citations", () => {
-  const answer = "🧪".repeat(48000) + "【S2:L45｜有效 引文】 【S1】 【S3:0|x】";
-  const refs = m.citations(answer);
-  assert.deepEqual(refs[0], { token: "【S2:L45｜有效 引文】", index: 1, line: 45, quote: "有效 引文" });
-  assert.equal(refs.length, 3);
-  assert.equal(m.citations("【S23:5|甲乙丙】".repeat(200)).length, 128);
-  assert.deepEqual(m.citations("【S12345】 【S0:1|】"), []);
-  const selection = "🪐原始选段";
-  const source = selection + "\r\n" + selection;
-  assert.equal(m.locateSelection(source, m.sourceStamp("A", "id", selection, { from: 0 })), undefined);
-});
-
-test("R07 event server preserves local auth, accepts only valid events and removes private fields from SSE", async t => {
+test("R18 local extension exposes only authenticated POST /event and rejects browser requests", async t => {
   const events = [];
-  const marker = "synthetic-" + process.pid;
+  const token = "synthetic-" + process.pid;
   const server = new m.ConstellationEventServer({
-    getAuthToken: () => marker, getAgents: () => [], getVersion: () => "fixture", getDiagnostics: () => ({}),
-    onEvent: e => events.push(e), onSyncAgents: () => { },
+    getAuthToken: () => token, onEvent: event => events.push(event)
   });
-  const dir = mkdtempSync(path.join(os.tmpdir(), "pulse-events-"));
-  t.after(() => { server.stop(); rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => server.stop());
+  assert.equal(server.isListening(), false);
   server.start(0);
   await once(server.server, "listening");
-  const host = "http://127.0.0.1:" + server.server.address().port;
-  const get = (url, params) => fetch(host + url, params);
-  const health = await get("/health", { headers: { origin: "http://localhost.invalid" } });
-  assert.equal(health.headers.get("access-control-allow-origin"), null);
-  assert.equal((await health.json()).authEnabled, true);
-  const local = await get("/agents", { headers: { origin: "app://obsidian.md" } });
-  assert.equal(local.headers.get("access-control-allow-origin"), "app://obsidian.md");
-  await local.text();
-  const unauthorized = await get("/telemetry");
-  assert.equal(unauthorized.status, 401);
-  await unauthorized.text();
-  const submit = await get("/events/batch", {    method: "POST", headers: { "X-Pulse-Token": marker },
-    body: JSON.stringify([{ bot_id: "Test-1", avatar: "file:///no" }, null, {}, { bot_id: "Test-2" }])  });
-  assert.deepEqual(await submit.json(), { ok: true, accepted: 2 });
-  assert.equal(events[0].avatar, "");
-  const abort = new AbortController();
-  const stream = await get("/stream", { headers: { "X-Pulse-Token": marker }, signal: abort.signal });
-  const reader = stream.body.getReader();
-  await reader.read();
-  server.broadcastStreamEvent({ type: "bot_event", bot_id: "Test-1", state: "reading", target_path: "Fixture.md", ts: 100, raw: "not public" });
-  const item = new TextDecoder().decode((await reader.read()).value);
-  assert.deepEqual(JSON.parse(item.slice(6)), { type: "bot_event", bot_id: "Test-1", state: "reading", target_path: "Fixture.md", ts: 100 });
-  abort.abort();
-  const file = path.join(dir, "events.jsonl");
-  writeFileSync(file, '{"bot_id":"old"}\n');
-  server.configureJsonlTail(file);
-  const packet = Buffer.from('{"bot_id":"中文🛰️"}\r\n');
-  appendFileSync(file, packet.subarray(0, 13));
-  server.pollJsonlTail();
-  assert.equal(events.length, 2);
-  appendFileSync(file, packet.subarray(13));
-  server.pollJsonlTail();
-  assert.equal(events[2].bot_id, "中文🛰️");
+  assert.equal(server.server.address().address, "127.0.0.1");
+  const host = "http://127.0.0.1:" + server.getBoundPort();
+  for (const path of ["/health", "/stream", "/agents", "/telemetry", "/graph/context", "/event?token=test"]) {
+    const res = await fetch(host + path);
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { ok: false });
+  }
+  const post = async (body, headers = {}, target = "/event") => {
+    const response = await fetch(host + target, { method: "POST", headers: { "Content-Type":"application/json", ...headers }, body });
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
+    return [response.status, await response.json()];
+  };
+  const a = JSON.stringify({actor:"Writer",action:"write",note:"Draft.md"});
+  const b = JSON.stringify({bot_id:"审阅",state:"reviewing",target_path:"审阅.md"});
+  const key = { Authorization: "Bearer " + token };
+  assert.equal((await post(a))[0], 401);
+  assert.equal((await post(a, { "X-Pulse-Token": "wrong" }))[0], 401);
+  assert.equal((await post(a, { ...key, origin:"http://localhost:3000" }))[0], 403);
+  assert.equal((await post(a, { ...key, origin:"https://invalid.example" }))[0], 403);
+  assert.equal((await post(a, key, "/events/batch"))[0], 404);
+  assert.equal((await post(a, key, "/agents/sync"))[0], 404);
+  assert.equal((await post(a, { ...key, "Content-Type":"text/plain" }))[0], 415);
+  assert.equal((await post(a + "\n{}", { ...key, "Content-Type":"application/x-ndjson" }))[0], 400);
+  assert.equal((await post(" ".repeat(524289), key))[0], 413);
+  assert.equal(events.length, 0);
+  assert.deepEqual(await post(a, key), [200, { ok:true, accepted:1 }]);
+  assert.deepEqual(await post(a + "\r\n" + b + "\n", { "Content-Type":"application/jsonl; charset=utf-8", "X-Pulse-Token": token }),
+    [200, { ok:true, accepted:2 }]);
+  assert.deepEqual(events.map(e=>[e.bot_id,e.state,e.target_path]), [
+    ["Writer","writing","Draft.md"],["Writer","writing","Draft.md"],["审阅","reviewing","审阅.md"]
+  ]);
+  assert.ok(server.getLastPacketAt() > 0);
   server.stop();
   assert.equal(server.isListening(), false);
-  assert.equal(server.getJsonlStatus().enabled, false);
-  assert.equal(server.sseClients.size, 0);
+  assert.equal(server.getBoundPort(), 0);
 });
 
 test("R08 buffer ownership across growth, compaction, unload and a rejected initialization",async()=>{
@@ -164,7 +146,6 @@ test("R08 buffer ownership across growth, compaction, unload and a rejected init
   m.releaseKernel();assert.equal(await m.loadKernel(),true);assert.notEqual(k,m.kernel());
 });
 
-r09HostCases(m);
 
 import { r09LinksCases } from "./r09links.cases.mjs";
 r09LinksCases(m);

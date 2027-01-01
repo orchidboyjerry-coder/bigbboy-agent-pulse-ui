@@ -344,8 +344,8 @@ test("optimization: unload blocks late layout-ready overlay reattach, and patrol
   assert.ok(sync.includes("if (this.managerDestroyed) return;"), "syncLeaves must ignore calls after destroy");
   const destroy = overlay.slice(overlay.lastIndexOf("public destroy(): void {"));
   assert.ok(destroy.includes("this.managerDestroyed = true;"));
-  assert.ok(overlay.includes("private formatPatrolHealthLabel()"));
-  assert.ok(overlay.includes("const patrolLabel = this.formatPatrolHealthLabel();"));
+  assert.ok(overlay.includes("public eyeDuty()"));
+  assert.ok(overlay.includes("coreText(lang, duty)"));
   assert.ok(!overlay.includes("const nodeIds = Array.from(coords.keys());"), "idle patrol no longer allocates a discarded node id list");
 
   const res = await esbuild.build({

@@ -1,4 +1,6 @@
-import { kernel } from "./pulseKernel";
+import {tr as opText} from "./operationI18n";
+import { byteBuffer, kernel } from "./pulseKernel";
+import { GraphToolbar } from "./graphToolbar";
 import { Menu, setIcon } from "obsidian";
 import {
   getExtStrings,
@@ -18,53 +20,37 @@ import {
   ConstellationSettings,
   DockMode,
   GraphLayoutPreset,
-  MissingLinkCandidate,
   NodeTouchEntry,
+  type ToolbarPosition,
   basenameOf,
-  extractFallbackGlyph,
 } from "./types";
 import { patrolPhrase, resolveCapsuleWorkLine } from "./capsuleWork";
-import { monitorString, monitorTitle } from "./monitorI18n";
+import { coreText } from "./coreI18n";
+import { hostText } from "./hostI18n";
+import type { HostSnapshot } from "./hostModel";
 import { getPhase2Strings } from "./featureI18n";
 import {
-  AVATAR_GROUPS,
   classifyActorSource,
   computeLoadRatio,
   effectiveFlags,
-  effectiveSources,
   groupOfSource,
   isBlockedOrAwaiting,
-  layoutGroups,
   actorStatus,
   type ActorStatus,
-  type AvatarGroup,
   type GroupLayoutItem,
 } from "./phase2Ecosystem";
-import type { Phase3Avatar } from "./phase3Radar";
 import { activityBars } from "./v25Model";
 import { getV24Strings, resolveV24Lang } from "./v24I18n";
-
-export interface HealthInfo {
-  listening: boolean;
-  port: number;
-  error: string;
-  lastPacketAt: number;
-  jsonlEnabled: boolean;
-  jsonlPath: string;
-  realActive: number;
-  testActive: number;
-  stalledCount: number;
-}
 
 export interface DockPanelCallbacks {
   getOfflineBotIds?: () => Set<string>;
   getVersion: () => string;
   getSettings: () => ConstellationSettings;
-  getAgents: () => AgentProfile[];
+  getActiveAgents: () => AgentProfile[];
+  getHosts?: () => readonly HostSnapshot[];
   getActiveSessions: () => Map<string, BotSession>;
   getActivityTrail: () => ActivityRecord[];
   getFocusedBotId: () => string | null;
-  getHealthInfo: () => HealthInfo;
   isTestLoopRunning: () => boolean;
   isReplaying: () => boolean;
   getReplayProgress: () => number;
@@ -72,12 +58,11 @@ export interface DockPanelCallbacks {
   isFrozen: () => boolean;
   onTogglePresentationMode: () => void;
   onFitTribes: () => void;
-  onMonitor?: (id?: string) => void;
+  onScan: () => void;
+  onOperations?:()=>void;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
-  onToggleTest: () => void;
   onToggleFreeze: () => void;
   onReplay: (taskId?: string) => void;
-  onReconnect: () => void;
   onToggleOverlayFlag: (flag: "showHeatmap" | "showOrphans" | "showMissingLinks" | "showHealthAudit") => void;
   onToggleSoloBot: (botId: string) => void;
   onHoverBot: (botId: string | null) => void;
@@ -85,9 +70,9 @@ export interface DockPanelCallbacks {
   onOpenNote: (nodePath: string) => void;
   onPersistDockMode: (mode: DockMode) => void;
   onDockModeChanged: () => void;
-  onDismissLegend?: () => void;
   onToggleAuditSubFlag?: (sub: "auditShowOrphans" | "auditShowMissingLinks" | "auditShowBrokenStale" | "auditShowConflicts" | "auditShowBloated") => void;
   onToggleFollowBot?: (botId: string) => void;
+  isFollowingBot?: (botId: string) => boolean;
   onToggleMuteBot?: (botId: string) => void;
   isBotMuted?: (botId: string) => boolean;
   onCopyDailyReport?: () => void;
@@ -97,18 +82,15 @@ export interface DockPanelCallbacks {
   onReplaySeek?: (fraction: number) => void;
   onReplayStop?: () => void;
   onSetDockSide?: (side: "left" | "right") => void;
+  onToolbarPosition?: (position: ToolbarPosition) => void;
   onToggleRepair?: () => void;
   isRepairModeOpen?: () => boolean;
   onToggleIdlePatrol?: () => void;
   onToggleNodeHealthMarkers?: () => void;
   onSelectLanguage?: (lang: LangCode) => void;
-  /** Phase 2: top-level vault folders, used for non-AI domain avatars when the roster is empty. */
-  getDomainFolders?: () => string[];
-  /** Phase 3: platform / device / channel avatars from the local engineering radar. */
-  getPhase3Avatars?: () => Phase3Avatar[];
 }
 
-type OrbAction = "monitor" | "fit" | "test" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "audit" | "repair" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
+type OrbAction = "operations" | "fit" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
 
 interface OrbControlDom {
   el: HTMLElement;
@@ -142,6 +124,52 @@ function syncAttr(el: HTMLElement, name: string, value: string): void {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
+const iconSources = new WeakMap<HTMLElement, string>();
+export function syncHostIcon(el: HTMLElement, host: HostSnapshot): void {
+  const icon = /^data:image\/png;base64,/i.test(host.icon) ? host.icon : "";
+  if (iconSources.get(el) === icon) return;
+  iconSources.set(el, icon);
+  el.replaceChildren();
+  setIcon(el, "bot");
+  if (!icon) return;
+  const img = el.ownerDocument.createElement("img");
+  img.alt = "";
+  img.draggable = false;
+  // Keep the theme icon until we have a readable image for this exact row.
+  img.addEventListener("load", () => {
+    if (iconSources.get(el) !== icon || !img.naturalWidth) return;
+    const sample = el.ownerDocument.createElement("canvas");
+    sample.width = sample.height = 32;
+    const ctx = sample.getContext("2d", {willReadFrequently: true});
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0, 32, 32);
+    const pixels = ctx.getImageData(0, 0, 32, 32).data;
+    byteBuffer(pixels.length).set(pixels);
+    const tone = kernel().host_icon_tone(pixels.length);
+    if (tone === 2) return;
+    img.classList.toggle("is-light-monochrome", tone === 1);
+    el.replaceChildren(img);
+  }, {once: true});
+  img.src = icon;
+}
+
+// A local event can add controls to a detected brain. It cannot register a
+// product, impersonate a hand, or create a second avatar for the same brain.
+function brainActors(hosts: readonly HostSnapshot[], actors: AgentProfile[]) {
+  const key = (s: string) => s.trim().toLowerCase().replace(/[\s_.-]+/g, "");
+  const hands = new Set(hosts.filter(h => h.role === "hand").flatMap(h => [key(h.id), key(h.name)]));
+  const brains = hosts.filter(h => h.role === "brain" && h.enabled && h.detected &&
+    h.status !== "missing" && h.status !== "disabled");
+  const linked = new Map<string, AgentProfile>();
+  for (const actor of actors) {
+    const names = [key(actor.id), key(actor.name)];
+    if (names.some(n => hands.has(n))) continue;
+    const brain = brains.find(h => names.includes(key(h.id)) || names.includes(key(h.name)));
+    if (brain && !linked.has(brain.id)) linked.set(brain.id, actor);
+  }
+  return {brains, linked};
+}
+
 export class DockPanel {
   private disposed = false;
   private patrolByBot = new Map<string, number>();
@@ -167,8 +195,6 @@ export class DockPanel {
 
   public dockEl: HTMLElement;
   public bottomEl: HTMLElement;
-  private healthPopoverEl: HTMLElement;
-  private missingLinkPopoverEl: HTMLElement;
   private trailPopoverEl: HTMLElement;
   private trailContainerEl: HTMLElement;
   private nodeTracePopoverEl: HTMLElement;
@@ -179,7 +205,7 @@ export class DockPanel {
   // Frosted liquid-glass control orb + left/right expanding control panel
   private orbStageEl: HTMLElement;
   private orbCoreEl: HTMLElement;
-  private orbCountEl: HTMLElement;
+  private eyeStatus: "idle" | "confirm" | "error" = "idle";
   private orbStatusDotEl: HTMLElement;
   private orbPanelEl: HTMLElement;
   private panelOpen = false;
@@ -190,11 +216,11 @@ export class DockPanel {
   private portalRootEl: HTMLElement;
   private popoverCleanup: (() => void) | null = null;
   private popoverAnchor: HTMLElement | null = null;
-  private repairHighlightBots = new Set<string>();
   private controls = new Map<OrbAction, OrbControlDom>();
-  private lastTestIconState: boolean | null = null;
 
   private cardsContainerEl: HTMLElement;
+  private readonly hostAvatars = new Map<string, HTMLElement>();
+  private hostRail?: HTMLElement;
   private bottomTabsEl: HTMLElement;
   private readonly tabs = new Map<string, HTMLElement>();
   private stageBadgeEl: HTMLElement;
@@ -221,19 +247,13 @@ export class DockPanel {
   private dockMode: DockMode = "mini";
   private trailOpen = false;
   private lastRosterSignature = "";
-  private p2GroupHeaders = new Map<AvatarGroup, HTMLElement>();
-  private p2Expanded: Partial<Record<AvatarGroup, boolean>> = {};
-  private p2DomainAgents: AgentProfile[] = [];
-  private p3AvatarById = new Map<string, Phase3Avatar>();
   private lastTrailSignature: string | null = null;
-  private legendEl: HTMLElement | null = null;
   private replayBarEl: HTMLElement | null = null;
   private replayPauseBtn: HTMLElement | null = null;
+  private replayStopBtn: HTMLElement;
   private replaySliderEl: HTMLInputElement | null = null;
   private replayTimeEl: HTMLElement | null = null;
   private replayWaveBars: HTMLElement[] = [];
-  private replayTabDemoBtn: HTMLElement | null = null;
-  private replayTabSetupBtn: HTMLElement | null = null;
   private replayTabLangBtn: HTMLElement | null = null;
   private prevActiveBotIds = new Set<string>();
   private lastCardOrderKey = "";
@@ -241,9 +261,8 @@ export class DockPanel {
   private rankFlushTimer: number | null = null;
   private currentInputPath = "";
   private currentOutputPath = "";
-  private healthOpen = false;
-  private lastHealthKey = "";
-  private controlsObserver: MutationObserver | null = null;
+  private readonly toolbar: GraphToolbar;
+  private toolbarLayoutKey = "";
   private snapGuideEl: HTMLElement | null = null;
   private suppressNextClick = false;
   private cleanupDragListeners: (() => void) | null = null;
@@ -257,16 +276,16 @@ export class DockPanel {
     // Frameless floating column: zero outer box, zero backdrop-filter artifact
     this.dockEl = this.hostEl.createDiv({ cls: "t1p-dock t1p-dock-frameless" });
 
-    // 1. Frosted liquid-glass control orb; panel opens sideways, never downward
-    this.orbStageEl = this.dockEl.createDiv({ cls: "t1p-orb-stage" });
+    // The panel stays outside Obsidian's controls so native overflow cannot clip its drawers.
+    this.orbStageEl = this.hostEl.createDiv({ cls: "t1p-orb-stage t1p-toolbar-anchor" });
 
-    this.orbCoreEl = this.orbStageEl.createEl("div", {
-      cls: "t1p-orb-core",
+    this.orbCoreEl = this.hostEl.createEl("div", {
+      cls: "clickable-icon t1p-orb-core",
       attr: { role: "button", tabindex: "0", "aria-expanded": "false" },
     });
-    this.orbCoreEl.createSpan({ cls: "t1p-orb-glyph" });
-    this.orbCountEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-count", text: "0" });
-    this.orbStatusDotEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-status-dot" });
+    setIcon(this.orbCoreEl, "eye");
+    this.orbStatusDotEl = this.orbCoreEl.createSpan({ cls: "t1p-orb-status-dot", attr: { "aria-hidden": "true" } });
+    this.orbStatusDotEl.hidden = true;
 
     this.orbCoreEl.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
@@ -283,13 +302,13 @@ export class DockPanel {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         e.stopPropagation();
-        this.setPanelOpen(!this.panelOpen);
+        if (!e.repeat) this.setPanelOpen(!this.panelOpen);
       }
     });
     this.orbCoreEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.toggleHealthPopover();
+      this.cb.onToggleRepair?.();
     });
 
     this.orbPanelEl = this.orbStageEl.createDiv({
@@ -300,12 +319,9 @@ export class DockPanel {
       e.stopPropagation();
     });
     const orbRowEl = this.orbPanelEl.createDiv({ cls: "t1p-orb-toolbar-row" });
-    // Keep demo status explicit. The other actions have localized names and tooltips.
-    this.addOrbControl(orbRowEl, "test", "play", "t1p-orb-pill");
-    orbRowEl.createSpan({ cls: "t1p-orb-sep" });
-    if (this.cb.onMonitor) this.addOrbControl(orbRowEl, "monitor", "activity", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "fit", "scan", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
+    if(this.cb.onOperations)this.addOrbControl(orbRowEl,"operations","activity","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "healthCenter", "heart-pulse", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "lang", "globe", "t1p-orb-chip");
     orbRowEl.createSpan({ cls: "t1p-orb-sep" });
@@ -317,8 +333,8 @@ export class DockPanel {
       if (
         this.panelOpen &&
         target &&
-        !this.orbStageEl.contains(target) &&
-        !this.orbPanelEl.contains(target)
+        !this.orbCoreEl.contains(target) &&
+        !this.orbStageEl.contains(target)
       ) {
         this.setPanelOpen(false);
       }
@@ -339,6 +355,8 @@ export class DockPanel {
     };
     this.orbStageEl.addEventListener("mouseenter", wakeHover);
     this.orbStageEl.addEventListener("mouseleave", leaveHover);
+    this.orbCoreEl.addEventListener("mouseenter", wakeHover);
+    this.orbCoreEl.addEventListener("mouseleave", leaveHover);
     this.cardsContainerEl.addEventListener("mouseenter", wakeHover);
     this.cardsContainerEl.addEventListener("mouseleave", () => {
       leaveHover();
@@ -387,16 +405,6 @@ export class DockPanel {
     });
     this.trailContainerEl = this.trailPopoverEl.createDiv({ cls: "t1p-trail" });
 
-    // 4. Unified Inline Health Drawer (grows downward inside .t1p-orb-panel)
-    this.healthPopoverEl = this.orbPanelEl.createDiv({
-      cls: "t1p-orb-drawer t1p-health-popover is-hidden",
-    });
-
-    // 5. Missing-Link Confirmation Popover
-    this.missingLinkPopoverEl = this.hostEl.createDiv({
-      cls: "t1p-popover t1p-missing-popover is-hidden",
-    });
-
     // 5b. Alt+Click Node Reverse Trace Popover
     this.nodeTracePopoverEl = this.hostEl.createDiv({
       cls: "t1p-popover t1p-node-trace-popover is-hidden",
@@ -444,33 +452,7 @@ export class DockPanel {
       if (this.currentOutputPath) this.cb.onOpenNote(this.currentOutputPath);
     });
 
-    // 7. Dismissible bottom-left 4-color micro-legend
     const ext = getExtStrings(this.cb.getSettings().language);
-    if (!this.cb.getSettings().hideColorLegend) {
-      this.legendEl = this.hostEl.createDiv({
-        cls: "t1p-legend",
-        attr: { role: "button", tabindex: "0", title: ext.legendText },
-      });
-      const items: Array<[string, string]> = [
-        ["is-read", ext.legendText.split("·")[0]?.trim() || "Read"],
-        ["is-write", ext.legendText.split("·")[1]?.trim() || "Write"],
-        ["is-think", ext.legendText.split("·")[2]?.trim() || "Check"],
-        ["is-alert", ext.legendText.split("·")[3]?.trim() || "Alert"],
-      ];
-      for (const [dotCls, text] of items) {
-        const it = this.legendEl.createSpan({ cls: "t1p-legend-item" });
-        it.createSpan({ cls: `t1p-legend-dot ${dotCls}` });
-        it.createSpan({ text });
-      }
-      this.legendEl.createSpan({ cls: "t1p-legend-close", text: "×" });
-      this.legendEl.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.legendEl?.remove();
-        this.legendEl = null;
-        this.cb.onDismissLegend?.();
-      });
-    }
-
     // 8. Full-Capsule 5x Replay Waveform Bar (matches video aesthetic t_22.0.png)
     const initRt = getRuntimeStrings(this.cb.getSettings().language);
     this.replayBarEl = this.hostEl.createDiv({ cls: "t1p-replay-bar is-hidden" });
@@ -506,24 +488,6 @@ export class DockPanel {
     this.replayBarEl.createSpan({ cls: "t1p-replay-divider" });
 
     const tabsEl = this.replayBarEl.createDiv({ cls: "t1p-replay-tabs" });
-    this.replayTabDemoBtn = tabsEl.createDiv({
-      cls: "t1p-replay-tab",
-      text: initRt.replayTabDemo,
-      attr: { role: "button", tabindex: "0" },
-    });
-    this.replayTabDemoBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onToggleTest();
-    });
-    this.replayTabSetupBtn = tabsEl.createDiv({
-      cls: "t1p-replay-tab",
-      text: initRt.replayTabSetup,
-      attr: { role: "button", tabindex: "0" },
-    });
-    this.replayTabSetupBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.toggleHealthPopover();
-    });
     this.replayTabLangBtn = tabsEl.createDiv({
       cls: "t1p-replay-tab",
       text: initRt.replayTabLang,
@@ -534,24 +498,30 @@ export class DockPanel {
       this.toggleLangPopover(this.replayTabLangBtn || undefined);
     });
 
-    const replayStopBtn = this.replayBarEl.createDiv({
+    this.replayStopBtn = this.replayBarEl.createDiv({
       cls: "t1p-replay-btn t1p-replay-close",
       text: "×",
       attr: { role: "button", tabindex: "0", title: ext.replayClose },
     });
-    replayStopBtn.addEventListener("click", (e) => {
+    this.replayStopBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.cb.onReplayStop?.();
     });
 
     this.snapGuideEl = this.hostEl.createDiv({ cls: "t1p-dock-snap-guide is-hidden" });
     this.attachDockDragSnap();
-    this.attachControlsObserver();
-    this.applyDockClasses();
+    this.toolbar = new GraphToolbar(this.hostEl, this.orbCoreEl, this.cardsContainerEl, {
+      position: () => this.cb.getSettings().toolbarPosition,
+      onScan: () => { this.setPanelOpen(false); this.cb.onScan(); },
+      save: position => this.cb.onToolbarPosition?.(position),
+      dismiss: () => { if (this.panelOpen) this.setPanelOpen(false); },
+      alignPanel: () => this.alignOrbPanel(),
+    });
     this.syncDomState();
   }
 
   private attachDockDragSnap(): void {
+    const win = this.hostEl.ownerDocument.defaultView || window;
     let pointerId: number | null = null;
     let startX = 0;
     let startY = 0;
@@ -559,14 +529,14 @@ export class DockPanel {
     let pendingSide: "left" | "right" = "right";
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || pointerId !== null) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.closest("input, textarea, select") || target.closest(".t1p-orb-panel"))) return;
+      if (target?.closest("input, textarea, select, .t1p-orb-panel, .t1p-follow")) return;
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
       dragging = false;
-      pendingSide = (this.cb.getSettings().dockSide || "right") === "left" ? "left" : "right";
+      pendingSide = (this.cb.getSettings().dockSide || "left") === "left" ? "left" : "right";
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -596,8 +566,9 @@ export class DockPanel {
       }
     };
 
-    const finishDrag = (e: PointerEvent) => {
-      if (pointerId === null || e.pointerId !== pointerId) return;
+    const finishDrag = (e?: PointerEvent) => {
+      if (pointerId === null || (e && e.pointerId !== pointerId)) return;
+      const id = pointerId;
       const wasDragging = dragging;
       const chosenSide = pendingSide;
       pointerId = null;
@@ -606,23 +577,24 @@ export class DockPanel {
       this.dockEl.style.removeProperty("transform");
       if (this.snapGuideEl) this.snapGuideEl.addClass("is-hidden");
       try {
-        if (this.dockEl.hasPointerCapture(e.pointerId)) {
-          this.dockEl.releasePointerCapture(e.pointerId);
+        if (this.dockEl.hasPointerCapture(id)) {
+          this.dockEl.releasePointerCapture(id);
         }
       } catch {
         // ignore
       }
-      if (wasDragging) {
+      if (wasDragging && e?.type === "pointerup") {
         this.suppressNextClick = true;
-        window.clearTimeout(this.dragClickTimer);
-        this.dragClickTimer = window.setTimeout(() => { this.suppressNextClick = false; }, 140);
-        const curSide = (this.cb.getSettings().dockSide || "right") === "left" ? "left" : "right";
+        win.clearTimeout(this.dragClickTimer);
+        this.dragClickTimer = win.setTimeout(() => { this.suppressNextClick = false; }, 140);
+        const curSide = (this.cb.getSettings().dockSide || "left") === "left" ? "left" : "right";
         if (chosenSide !== curSide) {
           this.cb.onSetDockSide?.(chosenSide);
         }
       }
     };
 
+    const cancelDrag = () => finishDrag();
     const onClickCapture = (e: MouseEvent) => {
       if (this.suppressNextClick) {
         e.preventDefault();
@@ -631,16 +603,22 @@ export class DockPanel {
     };
 
     this.dockEl.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointermove", onPointerMove, { passive: false });
-    window.addEventListener("pointerup", finishDrag);
-    window.addEventListener("pointercancel", finishDrag);
+    win.addEventListener("pointermove", onPointerMove, { passive: false });
+    win.addEventListener("pointerup", finishDrag);
+    win.addEventListener("pointercancel", finishDrag);
+    win.addEventListener("blur", cancelDrag);
+    this.dockEl.addEventListener("lostpointercapture", finishDrag);
     this.dockEl.addEventListener("click", onClickCapture, true);
 
     this.cleanupDragListeners = () => {
       this.dockEl.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", finishDrag);
-      window.removeEventListener("pointercancel", finishDrag);
+      win.removeEventListener("pointermove", onPointerMove);
+      win.removeEventListener("pointerup", finishDrag);
+      win.removeEventListener("pointercancel", finishDrag);
+      win.removeEventListener("blur", cancelDrag);
+      this.dockEl.removeEventListener("lostpointercapture", finishDrag);
+      win.clearTimeout(this.dragClickTimer);
+      cancelDrag();
       this.dockEl.removeEventListener("click", onClickCapture, true);
     };
   }
@@ -669,15 +647,10 @@ export class DockPanel {
 
   private handleOrbAction(key: OrbAction): void {
     switch (key) {
-      case "monitor":
-        this.setPanelOpen(false);
-        this.cb.onMonitor?.(this.cb.getFocusedBotId() ?? undefined);
-        break;
+      case "operations":
+        this.setPanelOpen(false);this.cb.onOperations?.();break;
       case "fit":
         this.cb.onFitTribes();
-        break;
-      case "test":
-        this.cb.onToggleTest();
         break;
       case "mode":
         this.setDockMode(this.dockMode === "full" ? "mini" : "full", true);
@@ -694,23 +667,8 @@ export class DockPanel {
       case "healthMarkers":
         this.cb.onToggleNodeHealthMarkers?.();
         break;
-      case "healthCenter": {
-        const repairOpen = this.cb.isRepairModeOpen?.() ?? false;
-        const auditOn = Boolean(this.cb.getSettings().showHealthAudit);
-        if (!repairOpen) {
-          if (!auditOn) this.cb.onToggleOverlayFlag("showHealthAudit");
-          this.cb.onToggleRepair?.();
-        } else {
-          this.cb.onToggleRepair?.();
-          // The host close handler also clears the audit flag. Read its committed state.
-          if (this.cb.getSettings().showHealthAudit) this.cb.onToggleOverlayFlag("showHealthAudit");
-        }
-        break;
-      }
-      case "audit":
-        this.cb.onToggleOverlayFlag("showHealthAudit");
-        break;
-      case "repair":
+      case "healthCenter":
+        this.setPanelOpen(false);
         this.cb.onToggleRepair?.();
         break;
       case "lang":
@@ -736,9 +694,10 @@ export class DockPanel {
     this.panelOpen = open;
     this.orbStageEl.toggleClass("is-open", open);
     this.orbPanelEl.toggleClass("is-open", open);
+    this.orbCoreEl.toggleClass("is-active", open);
     this.orbCoreEl.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
-      this.positionOrbPanelPortal();
+      this.fitToolbar();
     }
     if (!open) {
       this.closeOtherPopovers();
@@ -746,7 +705,7 @@ export class DockPanel {
   }
 
   private syncOrbDrawerClass(): void {
-    const hasDrawer = Boolean(this.healthOpen || this.trailOpen);
+    const hasDrawer = this.trailOpen;
     this.orbPanelEl.toggleClass("has-lang-drawer", hasDrawer);
   }
 
@@ -781,97 +740,54 @@ export class DockPanel {
   }
 
   private applyDockClasses(): void {
-    const side = this.cb.getSettings().dockSide || "right";
+    const { dockSide, toolbarPosition } = this.cb.getSettings();
+    const side = dockSide || "left";
+    const key = `${side}:${this.dockMode}:${toolbarPosition?.edge}:${toolbarPosition?.offset}`;
+    if (this.toolbarLayoutKey === key) return;
+    this.toolbarLayoutKey = key;
     const isExpanded = this.dockMode === "full";
     this.dockEl.toggleClass("is-left", side === "left");
     this.dockEl.toggleClass("is-right", side !== "left");
     this.dockEl.toggleClass("mode-expanded", isExpanded);
     this.dockEl.toggleClass("mode-mini", !isExpanded);
     this.trailPopoverEl.toggleClass("is-left-dock", side === "left");
-    this.healthPopoverEl.toggleClass("is-left-dock", side === "left");
     this.trailPopoverEl.toggleClass("is-expanded-dock", isExpanded);
-    this.healthPopoverEl.toggleClass("is-expanded-dock", isExpanded);
     this.morePopoverEl.toggleClass("is-left-dock", side === "left");
     this.morePopoverEl.toggleClass("is-expanded-dock", isExpanded);
-    this.mountOrbIntoControls();
+    this.fitToolbar();
   }
 
-  private mountOrbIntoControls(): void {
-    const side = this.cb.getSettings().dockSide || "right";
-    const controls = this.hostEl.querySelector<HTMLElement>(".graph-controls");
-    if (controls && side !== "left") {
-      // Sweep any stale orphan orbs / portals left by prior hot-reloads or older builds
-      controls.querySelectorAll<HTMLElement>(".t1p-orb-stage, .t1p-orb-in-controls").forEach((el) => {
-        if (el !== this.orbStageEl) el.remove();
-      });
-      this.hostEl.querySelectorAll<HTMLElement>(":scope > .t1p-orb-panel-portal").forEach((el) => {
-        if (el !== this.orbPanelEl) el.remove();
-      });
-      if (this.orbStageEl.parentElement !== controls) {
-        controls.appendChild(this.orbStageEl);
-      }
-      // Portal orbPanelEl directly onto hostEl so native .graph-controls overflow:hidden never clips it
-      if (this.orbPanelEl.parentElement !== this.hostEl) {
-        this.hostEl.appendChild(this.orbPanelEl);
-      }
-      this.orbStageEl.toggleClass("t1p-orb-in-controls", true);
-      this.orbPanelEl.toggleClass("t1p-orb-panel-portal", true);
-      this.dockEl.toggleClass("has-embedded-orb", true);
-      if (this.panelOpen) {
-        this.positionOrbPanelPortal();
-      }
-    } else {
-      if (this.orbStageEl.parentElement !== this.dockEl) {
-        this.dockEl.insertBefore(this.orbStageEl, this.dockEl.firstChild);
-      }
-      if (this.orbPanelEl.parentElement !== this.orbStageEl) {
-        this.orbStageEl.appendChild(this.orbPanelEl);
-      }
-      this.orbStageEl.toggleClass("t1p-orb-in-controls", false);
-      this.orbPanelEl.toggleClass("t1p-orb-panel-portal", false);
-      this.orbPanelEl.style.removeProperty("top");
-      this.orbPanelEl.style.removeProperty("right");
-      this.dockEl.toggleClass("has-embedded-orb", false);
-      if (this.panelOpen) this.positionOrbPanelPortal();
-    }
+  public fitToolbar(): void {
+    this.toolbar.fit();
   }
 
-  private positionOrbPanelPortal(): void {
-    const hostRect = this.hostEl.getBoundingClientRect();
-    if (!this.orbPanelEl.hasClass("t1p-orb-panel-portal")) {
-      const stage = this.orbStageEl.getBoundingClientRect();
-      const room = this.dockEl.hasClass("is-left") ? hostRect.right - stage.left : stage.right - hostRect.left;
-      this.orbPanelEl.style.setProperty("--t1p-orb-room", `${Math.max(0, room - 8)}px`);
-      return;
+  private alignOrbPanel(): void {
+    if (!this.panelOpen) return;
+    const host = this.hostEl.getBoundingClientRect();
+    const eye = this.orbCoreEl.getBoundingClientRect();
+    const frame = this.orbCoreEl.closest(".t1p-native-toolbar")?.getBoundingClientRect() ?? eye;
+    const cards = this.cardsContainerEl.getBoundingClientRect();
+    const left = frame.left - host.left < host.right - frame.right;
+    const up = eye.top - host.top > host.bottom - eye.bottom;
+    const center = host.left + host.width / 2;
+    let x = left ? frame.right + 6 : frame.left - 6;
+    if (cards.height && eye.bottom + 8 > cards.top && eye.top - 8 < cards.bottom) {
+      if (left && cards.right < center) x = Math.max(x, cards.right + 6);
+      if (!left && cards.left > center) x = Math.min(x, cards.left - 6);
     }
-    const orbRect = this.orbCoreEl.getBoundingClientRect();
-    const controls = this.hostEl.querySelector<HTMLElement>(".graph-controls");
-    const ctrlRect = controls ? controls.getBoundingClientRect() : orbRect;
-    if (hostRect.width <= 0 || orbRect.height <= 0) return;
-    const centerY = Math.round(orbRect.top - hostRect.top + orbRect.height * 0.5);
-    const rightOffset = Math.max(48, Math.round(hostRect.right - ctrlRect.left + 10));
-    this.orbPanelEl.style.setProperty("--t1p-orb-room", `${Math.max(0, hostRect.width - rightOffset - 8)}px`);
-    this.orbPanelEl.style.top = `${centerY}px`;
-    this.orbPanelEl.style.right = `${rightOffset}px`;
+    x -= host.left;
+    const y = (up ? eye.bottom : eye.top) - host.top;
+    this.orbStageEl.toggleClass("is-left", left);
+    this.orbStageEl.toggleClass("is-up", up);
+    this.orbStageEl.style.left = `${x}px`;
+    this.orbStageEl.style.top = `${y}px`;
+    const room = (left ? host.width - x : x) - 8;
+    const height = (up ? y : host.height - y) - 8;
+    this.orbPanelEl.style.setProperty("--t1p-orb-room", `${Math.max(0, room)}px`);
+    this.orbPanelEl.style.setProperty("--t1p-orb-height", `${Math.max(0, height)}px`);
   }
 
-  private toggleHealthPopover(): void {
-    this.healthOpen = !this.healthOpen;
-    if (this.healthOpen && !this.panelOpen) this.setPanelOpen(true);
-    this.healthPopoverEl.toggleClass("is-hidden", !this.healthOpen);
-    if (this.healthOpen) {
-      this.closeOtherPopovers("health");
-      this.renderHealthPopover();
-    }
-    this.syncOrbDrawerClass();
-    this.syncPopoverListeners();
-  }
-
-  private closeOtherPopovers(except?: "trail" | "health" | "more" | "lang"): void {
-    if (except !== "health") {
-      this.healthOpen = false;
-      this.healthPopoverEl.addClass("is-hidden");
-    }
+  private closeOtherPopovers(except?: "trail" | "more" | "lang"): void {
     if (except !== "trail") {
       this.trailOpen = false;
       this.trailPopoverEl.addClass("is-hidden");
@@ -885,7 +801,6 @@ export class DockPanel {
     }
     this.syncOrbDrawerClass();
     this.syncPopoverListeners();
-    this.missingLinkPopoverEl.addClass("is-hidden");
     this.nodeTracePopoverEl.addClass("is-hidden");
   }
 
@@ -895,7 +810,7 @@ export class DockPanel {
   }
 
   private hasOpenPopover(): boolean {
-    return Boolean(this.langPopoverEl || this.morePopoverOpen || this.healthOpen || this.trailOpen);
+    return Boolean(this.langPopoverEl || this.morePopoverOpen || this.trailOpen);
   }
 
   public dismissOpenPopover(): boolean {
@@ -926,7 +841,7 @@ export class DockPanel {
     const onOutside = (e: Event) => {
       const target = e.target as Element | null;
       if (!target || typeof target.closest !== "function") return;
-      if (target.closest(".t1p-orb-stage, .t1p-orb-panel, .t1p-popover, .ap-lang-popover, .t1p-more-popover, .t1p-replay-bar")) return;
+      if (target.closest(".t1p-orb-core, .t1p-orb-stage, .t1p-orb-panel, .t1p-popover, .ap-lang-popover, .t1p-more-popover, .t1p-replay-bar")) return;
       this.dismissOpenPopover();
     };
     const onResize = () => this.repositionPortalPopover();
@@ -1159,7 +1074,6 @@ export class DockPanel {
       sessions.size > 0 ||
       this.panelOpen ||
       this.trailOpen ||
-      this.healthOpen ||
       this.dockHovered ||
       this.cb.isReplaying() ||
       Boolean(this.cb.getFocusedBotId());
@@ -1170,135 +1084,6 @@ export class DockPanel {
     }
     const idleFor = Date.now() - this.lastActivityOrHoverAt;
     this.dockEl.toggleClass("is-idle-dim", idleFor >= 30000);
-  }
-
-  public showMissingLinkPopover(
-    cand: MissingLinkCandidate,
-    x: number,
-    y: number,
-    onAccept: () => void,
-    onDismiss: () => void
-  ): void {
-    const s = this.str();
-    this.missingLinkPopoverEl.empty();
-    this.missingLinkPopoverEl.createDiv({ cls: "t1p-pop-title", text: s.missingLinkTitle });
-    this.missingLinkPopoverEl.createDiv({
-      cls: "t1p-pop-desc",
-      text: s.missingLinkDesc(basenameOf(cand.fromPath), basenameOf(cand.toPath), cand.count),
-    });
-    const btns = this.missingLinkPopoverEl.createDiv({ cls: "t1p-pop-actions" });
-    const addBtn = btns.createEl("div", {
-      cls: "t1p-pop-btn is-primary",
-      text: s.missingLinkAdd,
-      attr: { role: "button", tabindex: "0" },
-    });
-    addBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.closePopovers();
-      onAccept();
-    });
-    const disBtn = btns.createEl("div", {
-      cls: "t1p-pop-btn",
-      text: s.missingLinkDismiss,
-      attr: { role: "button", tabindex: "0" },
-    });
-    disBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.closePopovers();
-      onDismiss();
-    });
-
-    const maxLeft = Math.max(12, this.hostEl.clientWidth - 260);
-    const maxTop = Math.max(12, this.hostEl.clientHeight - 130);
-    this.missingLinkPopoverEl.style.left = `${Math.max(12, Math.min(maxLeft, x - 110))}px`;
-    this.missingLinkPopoverEl.style.top = `${Math.max(12, Math.min(maxTop, y + 12))}px`;
-    this.missingLinkPopoverEl.removeClass("is-hidden");
-  }
-
-  private renderHealthPopover(): void {
-    const s = this.str();
-    const info = this.cb.getHealthInfo();
-    const key = JSON.stringify([resolveLang(this.cb.getSettings().language), this.cb.getVersion(), this.cb.isTestLoopRunning(),
-      info.listening, info.port, info.error, Math.floor(info.lastPacketAt / 1000), info.jsonlEnabled,
-      info.realActive, info.testActive, info.stalledCount]);
-    if (this.lastHealthKey === key && this.healthPopoverEl.firstElementChild) return;
-    this.lastHealthKey = key;
-    this.healthPopoverEl.empty();
-    const rt = getRuntimeStrings(this.cb.getSettings().language);
-    this.healthPopoverEl.createDiv({ cls: "t1p-pop-title", text: `${s.dockTitle} v${this.cb.getVersion()} · ${s.healthTitle}` });
-
-    // Data Isolation Toggle Pill (Real Data | Demo Data + Isolated emerald badge)
-    const isDemo = this.cb.isTestLoopRunning();
-    const isoWrap = this.healthPopoverEl.createDiv({ cls: "t1p-isolation-wrap" });
-    const isoPill = isoWrap.createDiv({ cls: "t1p-isolation-pill" });
-    const realSeg = isoPill.createDiv({
-      cls: `t1p-isolation-seg is-real ${!isDemo ? "is-active" : ""}`,
-      attr: { role: "button", tabindex: "0" },
-    });
-    const realIcon = realSeg.createSpan({ cls: "t1p-isolation-icon" });
-    setIcon(realIcon, "lock");
-    realSeg.createSpan({ text: rt.isolationReal });
-    realSeg.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (this.cb.isTestLoopRunning()) {
-        this.cb.onToggleTest();
-        this.renderHealthPopover();
-      }
-    });
-
-    isoPill.createSpan({ cls: "t1p-isolation-divider" });
-
-    const demoSeg = isoPill.createDiv({
-      cls: `t1p-isolation-seg is-demo ${isDemo ? "is-active" : ""}`,
-      attr: { role: "button", tabindex: "0" },
-    });
-    const demoIcon = demoSeg.createSpan({ cls: "t1p-isolation-icon" });
-    setIcon(demoIcon, "play");
-    demoSeg.createSpan({ text: rt.isolationDemo });
-    demoSeg.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (!this.cb.isTestLoopRunning()) {
-        this.cb.onToggleTest();
-        this.renderHealthPopover();
-      }
-    });
-    isoWrap.createDiv({ cls: "t1p-isolation-badge", text: rt.isolationBadge });
-
-    const addRow = (k: string, v: string, tone?: "ok" | "warn" | "err") => {
-      const row = this.healthPopoverEl.createDiv({ cls: "t1p-pop-row" });
-      row.createSpan({ cls: "t1p-pop-k", text: k });
-      const val = row.createSpan({ cls: "t1p-pop-v", text: v });
-      if (tone) val.addClass(`is-${tone}`);
-    };
-
-    addRow(
-      s.healthPort,
-      info.listening ? `127.0.0.1:${info.port}` : info.error || "OFF",
-      info.listening ? "ok" : "err"
-    );
-    addRow(
-      s.healthLastPacket,
-      info.lastPacketAt > 0 ? formatClock(info.lastPacketAt) : s.healthNever
-    );
-    addRow(s.healthJsonl, info.jsonlEnabled ? s.healthOn : s.healthOff, info.jsonlEnabled ? "ok" : undefined);
-    addRow(s.healthSessions, `${info.realActive} / ${info.testActive} demo`);
-    addRow(
-      s.healthStalled,
-      String(info.stalledCount),
-      info.stalledCount > 0 ? "warn" : "ok"
-    );
-
-    const actions = this.healthPopoverEl.createDiv({ cls: "t1p-pop-actions" });
-    const btn = actions.createEl("div", {
-      cls: "t1p-pop-btn is-primary",
-      text: s.healthReconnect,
-      attr: { role: "button", tabindex: "0" },
-    });
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.cb.onReconnect();
-      this.renderHealthPopover();
-    });
   }
 
   public getBotAnchorPoint(botId: string): { x: number; y: number } | null {
@@ -1314,11 +1099,11 @@ export class DockPanel {
       }
     }
     const card = this.cardEls.get(botId);
-    const avatar = card?.querySelector<HTMLElement>(".t1p-avatar");
+    const avatar = card?.querySelector<HTMLElement>(".t1p-host-avatar");
     if (avatar) {
       const aRect = avatar.getBoundingClientRect();
       if (aRect.width > 0 && aRect.height > 0) {
-        const isLeft = (this.cb.getSettings().dockSide || "right") === "left";
+        const isLeft = this.dockEl.classList.contains("is-rail-left");
         return {
           x: isLeft ? aRect.right - hostRect.left + 8 : aRect.left - hostRect.left - 8,
           y: aRect.top + aRect.height * 0.5 - hostRect.top,
@@ -1369,7 +1154,7 @@ export class DockPanel {
     if (!card) return null;
     const rect = card.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return null;
-    const isLeft = (this.cb.getSettings().dockSide || "right") === "left";
+    const isLeft = this.dockEl.classList.contains("is-rail-left");
     return {
       x: isLeft ? rect.left - hostRect.left - 8 : rect.right - hostRect.left + 8,
       y: rect.top + rect.height * 0.5 - hostRect.top,
@@ -1421,7 +1206,6 @@ export class DockPanel {
       }
     }
     this.refreshIdleDim();
-    if (this.healthOpen) this.renderHealthPopover();
   }
 
   public syncDomState(): void {
@@ -1429,47 +1213,30 @@ export class DockPanel {
     if (this.disposed) return;
     const s = this.str();
     const settings = this.cb.getSettings();
-    const agents = this.phase2DisplayAgents(this.cb.getAgents());
+    const allAgents = this.cb.getActiveAgents();
+    const {brains, linked} = brainActors(this.cb.getHosts?.() ?? [], allAgents);
+    const agents = Array.from(linked.values());
+    const visible = brains.length > 0;
+    if (visible && !this.dockEl.parentElement) this.hostEl.appendChild(this.dockEl);
+    if (!visible && this.dockEl.parentElement) this.dockEl.remove();
     const sessions = this.cb.getActiveSessions();
     const testing = this.cb.isTestLoopRunning();
-    const health = this.cb.getHealthInfo();
 
     this.applyDockClasses();
 
-    // Update frosted control orb
-    const activeCount = sessions.size;
-    this.orbCoreEl.toggleClass("is-busy", activeCount > 0);
-    this.orbCoreEl.toggleClass("is-testing", testing);
-    syncText(this.orbCountEl, String(activeCount));
     const rt = getRuntimeStrings(settings.language);
-    syncAttr(this.orbCoreEl, "title",
-      `${s.dockTitle} v${this.cb.getVersion()} (${activeCount > 0 ? rt.orbActiveSuffix(activeCount) : s.idle})`
-    );
-
-    this.orbStatusDotEl.toggleClass("is-ok", health.listening && health.stalledCount === 0);
-    this.orbStatusDotEl.toggleClass("is-warn", health.listening && health.stalledCount > 0);
-    this.orbStatusDotEl.toggleClass("is-err", !health.listening);
-
+    const error = allAgents.some(a => sessions.get(a.id)?.isError);
+    const waiting = allAgents.some(a => sessions.get(a.id)?.state === "waiting");
+    this.syncStatusDot(error, waiting, testing);
+    const tip = coreText(settings.language, "eye") + " · " + (testing ? coreText(settings.language,"demo") : s.orbActionHint);
+    syncAttr(this.orbCoreEl, "title", tip);
+    this.toolbar.setLanguage(settings.language);
     const isExpanded = this.dockMode === "full";
 
     syncAttr(this.orbCoreEl, "aria-label", this.orbCoreEl.title);
     syncAttr(this.orbPanelEl, "aria-label", s.dockTitle);
-    const ctlMonitor = this.controls.get("monitor");
-    if (ctlMonitor) syncAttr(ctlMonitor.el, "title", monitorTitle(settings.language));
     const ctlFit = this.controls.get("fit");
-    if (ctlFit) syncAttr(ctlFit.el, "title", monitorString(settings.language, "fit"));
-    const ctlTest = this.controls.get("test");
-    if (ctlTest) {
-      syncText(ctlTest.labelEl, testing ? s.stopTest : s.testPulse);
-      ctlTest.el.toggleClass("is-active", testing);
-      syncAttr(ctlTest.el, "aria-pressed", String(testing));
-      ctlTest.el.toggleClass("is-running", testing);
-      syncAttr(ctlTest.el, "title", testing ? s.stopTestTitle : s.testPulseTitle);
-      if (this.lastTestIconState !== testing) {
-        setIcon(ctlTest.iconEl, testing ? "square" : "play");
-        this.lastTestIconState = testing;
-      }
-    }
+    if (ctlFit) syncAttr(ctlFit.el, "title", s.fitTitle);
     const ctlMode = this.controls.get("mode");
     if (ctlMode) {
       syncText(ctlMode.labelEl, isExpanded ? s.mini : s.expand);
@@ -1488,24 +1255,26 @@ export class DockPanel {
       ctlHeat.el.toggleClass("is-active", Boolean(settings.showHeatmap));
     }
     const ext = getExtStrings(settings.language);
-    const ctlAudit = this.controls.get("audit");
-    if (ctlAudit) {
-      syncText(ctlAudit.labelEl, ext.auditShort);
-      ctlAudit.el.toggleClass("is-active", Boolean(settings.showHealthAudit));
-      syncAttr(ctlAudit.el, "title", ext.auditTitle);
-    }
     const reportBtn = this.trailPopoverEl.querySelector<HTMLElement>(".t1p-trail-report-btn");
     if (reportBtn) syncText(reportBtn, ext.ctxReport);
     if (this.replayBarEl) {
       const replaying = this.cb.isReplaying();
+      if (this.replayPauseBtn) {
+        const label = this.cb.isReplayPaused?.() ? ext.replayPlay : ext.replayPause;
+        syncText(this.replayPauseBtn, label);
+        syncAttr(this.replayPauseBtn, "aria-label", label);
+      }
+      if (this.replayTabLangBtn) {
+        syncText(this.replayTabLangBtn, rt.replayTabLang);
+        this.replayTabLangBtn.toggleClass("is-active", Boolean(this.langPopoverEl));
+      }
+      syncAttr(this.replayStopBtn, "title", ext.replayClose);
+      syncAttr(this.replayStopBtn, "aria-label", ext.replayClose);
       this.replayBarEl.toggleClass("is-hidden", !replaying);
       if (replaying) {
         const prog = Math.round(this.cb.getReplayProgress() * 100);
         if (this.replaySliderEl) this.replaySliderEl.value = String(prog);
         if (this.replayTimeEl) syncText(this.replayTimeEl, `${prog}%`);
-        if (this.replayPauseBtn) {
-          syncText(this.replayPauseBtn, this.cb.isReplayPaused?.() ? ext.replayPlay : ext.replayPause);
-        }
         // Map real activity trail event-density into 40 vertical waveform pulse bars
         const count = this.replayWaveBars.length;
         if (count > 0) {
@@ -1536,26 +1305,19 @@ export class DockPanel {
             bar.toggleClass("is-played", bi < playedIdx);
           }
         }
-        if (this.replayTabDemoBtn) {
-          syncText(this.replayTabDemoBtn, rt.replayTabDemo);
-          this.replayTabDemoBtn.toggleClass("is-active", this.cb.isTestLoopRunning());
-        }
-        if (this.replayTabSetupBtn) {
-          syncText(this.replayTabSetupBtn, rt.replayTabSetup);
-          this.replayTabSetupBtn.toggleClass("is-active", this.healthOpen);
-        }
-        if (this.replayTabLangBtn) {
-          syncText(this.replayTabLangBtn, rt.replayTabLang);
-          this.replayTabLangBtn.toggleClass("is-active", Boolean(this.langPopoverEl));
-        }
       }
+    }
+    const monitor=this.controls.get("operations");
+    if(monitor){
+      syncText(monitor.labelEl,opText(settings.language,"activity"));
+      syncAttr(monitor.el,"title",opText(settings.language,"monitor"));
     }
     const ctlHealth = this.controls.get("healthCenter");
     if (ctlHealth) {
       const active = Boolean(this.cb.isRepairModeOpen?.()) || Boolean(settings.showHealthAudit);
-      syncText(ctlHealth.labelEl, rt.healthCenter);
+      syncText(ctlHealth.labelEl, coreText(settings.language, "results"));
       ctlHealth.el.toggleClass("is-active", active);
-      syncAttr(ctlHealth.el, "title", rt.healthCenterTitle);
+      syncAttr(ctlHealth.el, "title", coreText(settings.language, "results"));
       syncAttr(ctlHealth.el, "aria-pressed", String(active));
     }
     const ctlMore = this.controls.get("more");
@@ -1570,13 +1332,6 @@ export class DockPanel {
       ctlMore.el.toggleClass("is-active", anyMoreActive);
       syncAttr(ctlMore.el, "title", rt.moreViewsTitle);
       syncAttr(ctlMore.el, "aria-expanded", this.morePopoverOpen ? "true" : "false");
-    }
-        const ctlRepair = this.controls.get("repair");
-    if (ctlRepair) {
-      const repairOpen = this.cb.isRepairModeOpen?.() ?? false;
-      syncText(ctlRepair.labelEl, getFeatureStrings(resolveLang(settings.language)).orbRepair);
-      ctlRepair.el.toggleClass("is-active", repairOpen);
-      syncAttr(ctlRepair.el, "title", getFeatureStrings(resolveLang(settings.language)).orbRepairTitle);
     }
     const ctlLang = this.controls.get("lang");
     if (ctlLang) {
@@ -1607,7 +1362,7 @@ export class DockPanel {
       syncAttr(el, "aria-label", el.title || labelEl.textContent || "");
     }
     const focusedId = this.cb.getFocusedBotId();
-    const focusedAgent = focusedId ? agents.find((a) => a.id === focusedId) : null;
+    const focusedAgent = focusedId ? allAgents.find((a) => a.id === focusedId) : null;
     if (focusedAgent) syncText(this.soloPillEl, `${s.soloPillLabel(focusedAgent.name)} ×`);
     this.soloPillEl.toggleClass("is-hidden", !focusedAgent);
     this.refreshIdleDim();
@@ -1615,56 +1370,83 @@ export class DockPanel {
     const trailTitle = this.trailPopoverEl.querySelector<HTMLElement>(".t1p-pop-title");
     if (trailTitle) syncText(trailTitle, s.tabTrail);
 
-    this.rebuildCardsIfNeeded(agents, s, health.port);
+    this.rebuildCardsIfNeeded(agents, s);
+    this.syncHostAvatars(brains, linked, settings.language);
     this.updateCardsState(agents, sessions, s);
     if (this.trailOpen) this.rebuildTrailIfNeeded(s);
     this.updateBottomStrip(sessions, s);
-    if (this.healthOpen) this.renderHealthPopover();
   }
 
-  /** Phase 2: hide disabled avatar sources; with zero AI agents, fall back to non-AI domain/folder avatars. */
-  private phase2DisplayAgents(agents: AgentProfile[]): AgentProfile[] {
-    const st = this.cb.getSettings();
-    const srcs = effectiveSources(st);
-    let base = agents;
-    if (agents.length === 0 && srcs.domain !== false && this.cb.getDomainFolders) {
-      const folders = this.cb.getDomainFolders().slice(0, 12);
-      const key = folders.join("|");
-      if (key !== this.p2DomainAgents.map((a) => a.name).join("|")) {
-        this.p2DomainAgents = folders.map((f) => ({
-          id: "domain:" + f,
-          name: f,
-          duty: "",
-          avatarUrl: "",
-          color: "#0891b2",
-          accentRgb: "8, 145, 178",
-        }));
+  private syncHostAvatars(hosts: readonly HostSnapshot[], linked: Map<string, AgentProfile>, language: string): void {
+    if (!hosts.length && !this.hostAvatars.size) return;
+    for (const [id, avatar] of this.hostAvatars) {
+      if (hosts.some(h => h.id === id)) continue;
+      avatar.remove();
+      this.hostAvatars.delete(id);
+    }
+    let arriving = 0;
+    for (const host of hosts) {
+      const actor = linked.get(host.id);
+      let slot = actor && this.cardEls.get(actor.id)?.querySelector<HTMLElement>(".t1p-p2-avatar-wrap");
+      if (!slot) {
+        this.hostRail ??= this.cardsContainerEl.createDiv({cls: "t1p-host-rail"});
+        slot = this.hostRail;
       }
-      base = this.p2DomainAgents;
+      let avatar = this.hostAvatars.get(host.id);
+      if (!avatar) {
+        avatar = slot.createSpan({cls: "t1p-host-avatar", attr: {role: "img", "data-host-id": host.id}});
+        avatar.style.setProperty("--t1p-host-delay", String(arriving++ * 80) + "ms");
+        avatar.addClass("is-arriving");
+        avatar.addEventListener("animationend", e => {
+          if (e.animationName === "t1p-host-enter") (e.currentTarget as HTMLElement).removeClass("is-arriving");
+        });
+        this.hostAvatars.set(host.id, avatar);
+      } else if (avatar.parentElement !== slot) {
+        slot.appendChild(avatar);
+      }
+      const roster = host.bots;
+      const status = host.name + " · " + hostText(language, host.status) +
+        (roster ? "\n" + hostText(language,"roster") + " · " + roster.length +
+          (roster.length ? "\n" + roster.join("\n") : "") : "");
+      syncAttr(avatar, "title", status);
+      syncAttr(avatar, "aria-label", status);
+      syncAttr(avatar, "data-host-status", host.status);
+      syncHostIcon(avatar, host);
     }
-    const list = base.filter(a => srcs[classifyActorSource(a)]);
-    const p3 = this.cb.getPhase3Avatars ? this.cb.getPhase3Avatars() : [];
-    this.p3AvatarById = new Map(p3.map((a) => [a.id, a]));
-    for (const a of p3) {
-      if (!srcs[classifyActorSource(a)]) continue;
-      if (list.some((x) => x.id === a.id)) continue;
-      const color = a.kind === "github" ? "#334155" : a.kind === "host" ? "#0891b2" : a.kind === "process" ? "#059669" : "#d97706";
-      const rgb = a.kind === "github" ? "51, 65, 85" : a.kind === "host" ? "8, 145, 178" : a.kind === "process" ? "5, 150, 105" : "217, 119, 6";
-      list.push({ id: a.id, name: a.name, duty: a.detail, avatarUrl: "", color, accentRgb: rgb });
+    if (this.hostRail && !this.hostRail.childElementCount) {
+      this.hostRail.remove();
+      this.hostRail = undefined;
     }
-    return list;
+  }
+
+  public setScanRunning(active: boolean): void {
+    this.toolbar.setScanning(active);
+  }
+
+  public setEyeStatus(status: "idle" | "confirm" | "error"): void {
+    if (this.eyeStatus === status) return;
+    this.eyeStatus = status;
+    const sessions = [...this.cb.getActiveSessions().values()];
+    this.syncStatusDot(sessions.some(s => s.isError), sessions.some(s => s.state === "waiting"), this.cb.isTestLoopRunning());
+  }
+
+  private syncStatusDot(failure: boolean, waiting: boolean, demo: boolean): void {
+    const error = !demo && (failure || this.eyeStatus === "error");
+    const pending = !error && (demo || waiting || this.eyeStatus === "confirm");
+    const dot = this.orbStatusDotEl;
+    dot.toggleClass("is-err", error);
+    dot.toggleClass("is-warn", pending);
+    dot.hidden = !error && !pending;
   }
 
   private phase2StatusOf(agent: AgentProfile, sess: BotSession | undefined): ActorStatus {
     if (!sess && this.handoffBots.has(agent.id)) return "active";
-    const p3 = this.p3AvatarById.get(agent.id);
-    if (p3 && !sess) return p3.status;
     return actorStatus(!!sess, !!sess?.isError, !!sess && isBlockedOrAwaiting({
       state: sess.state, status_text: sess.statusText, process_label: sess.processLabel
     }), !!sess?.isStalled, this.patrolByBot.has(agent.id));
   }
 
-  /** Phase 2 grouped collapsible avatar bar + blocked badge + load ring. Uses CSS order so FLIP reordering stays intact. */
+  /** One avatar per brain with activity badges. Uses CSS order so FLIP reordering stays intact. */
   private applyPhase2Layout(agents: AgentProfile[], sessions: Map<string, BotSession>): void {
     const st = this.cb.getSettings();
     const flags = effectiveFlags(st);
@@ -1674,71 +1456,24 @@ export class DockPanel {
     for (const a of agents) {
       items.push({ id: a.id, source: classifyActorSource(a), status: this.phase2StatusOf(a, sessions.get(a.id)) });
     }
-    // v25: dormant avatars stay visible as a compact row unless the group is folded.
-    const shown: Partial<Record<AvatarGroup, boolean>> = {};
-    for (const g of AVATAR_GROUPS) shown[g] = this.p2Expanded[g] !== false;
-    const groups = layoutGroups(items, shown, flags.groupedBar);
     const V = getV24Strings(resolveV24Lang(st.language, document.documentElement.lang || ""));
     const offline = this.cb.getOfflineBotIds?.() || new Set<string>();
     const trail = this.cb.getActivityTrail();
     const now = Date.now();
-    const visible = new Set<string>();
-    for (const g of groups) for (const it of g.visible) visible.add(it.id);
-
-    // Group headers (siblings of cards, positioned with CSS order)
-    for (const g of AVATAR_GROUPS) {
-      const layout = groups.find((x) => x.group === g);
-      let h = this.p2GroupHeaders.get(g);
-      if (!flags.groupedBar || !layout) {
-        if (h) { h.remove(); this.p2GroupHeaders.delete(g); }
-        continue;
-      }
-      if (!h) {
-        h = this.cardsContainerEl.createDiv({ cls: "t1p-p2-group", attr: { "data-group": g, role: "button", tabindex: "0" } });
-        const ico = h.createSpan({ cls: "t1p-v25-group-ico" });
-        setIcon(ico, g === "aiTeam" ? "users" : g === "localTools" ? "wrench" : g === "external" ? "plug" : "monitor");
-        h.createSpan({ cls: "t1p-p2-group-name" });
-        h.createSpan({ cls: "t1p-p2-group-count" });
-        const toggle = () => {
-          this.p2Expanded[g] = this.p2Expanded[g] === false;
-          this.syncDomState();
-        };
-        h.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
-        h.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggle(); } });
-        this.p2GroupHeaders.set(g, h);
-      }
-      const gi = AVATAR_GROUPS.indexOf(g);
-      h.style.order = String(kernel().dock_order(gi, +layout.visible.some(it => full(it.id)), 1, 0, 0));
-      h.toggleClass("has-alert", layout.hasAlert);
-      const expanded = this.p2Expanded[g] !== false;
-      h.toggleClass("is-expanded", expanded);
-      const nameEl = h.querySelector<HTMLElement>(".t1p-p2-group-name");
-      const countEl = h.querySelector<HTMLElement>(".t1p-p2-group-count");
-      const gkey = ("g_" + g) as "g_aiTeam" | "g_localTools" | "g_external" | "g_devices";
-      if (nameEl) syncText(nameEl, Q[gkey]);
-      if (countEl) {
-        syncText(countEl, layout.collapsedCount > 0 ? Q.dormant(layout.collapsedCount) : String(layout.items.length));
-      }
-      syncAttr(h, "title", expanded ? Q.collapse : Q.expand);
-      syncAttr(h, "aria-expanded", expanded ? "true" : "false");
-    }
-
     for (const it of items) {
       const card = this.cardEls.get(it.id);
       if (!card) continue;
-      const gi = AVATAR_GROUPS.indexOf(groupOfSource(it.source));
       const cs = sessions.get(it.id);
       const awaitingDecision = Boolean(cs && !cs.isError && isBlockedOrAwaiting({ state: cs.state, status_text: cs.statusText, process_label: cs.processLabel }));
       const urgent = it.status === "alert" || it.status === "blocked" || awaitingDecision;
-      const nextOrder = String(kernel().dock_order(flags.groupedBar ? gi : 0, +full(it.id), 0, +urgent, +!!cs));
+      const nextOrder = String(kernel().dock_order(0, +full(it.id), 0, +urgent, +!!cs));
       if (card.style.order !== nextOrder) {
         // Never carry a transform from the previous row into a different band.
         this.cancelFlip(it.id, card);
         card.style.order = nextOrder;
       }
       card.toggleClass("is-awaiting", awaitingDecision);
-      const hostOff = Boolean(this.p3AvatarById.get(it.id)?.detail.startsWith("offline"));
-      const isOff = !cs && (offline.has(it.id) || hostOff);
+        const isOff = !cs && offline.has(it.id);
       card.toggleClass("is-offline", isOff);
       if (isOff) syncAttr(card, "title", V.offline);
       else if (card.dataset.v25off) card.removeAttribute("title");
@@ -1746,31 +1481,7 @@ export class DockPanel {
       this.syncActivityBars(card, it.id, cs, trail, now);
       syncAttr(card, "data-source", it.source);
       syncAttr(card, "data-group", groupOfSource(it.source));
-      card.toggleClass("t1p-p2-hidden", !visible.has(it.id));
       card.toggleClass("t1p-p2-dormant", it.status === "dormant");
-
-      // Phase 3: version / status badge and health ring on platform avatars
-      const p3 = this.p3AvatarById.get(it.id);
-      let p3Badge = card.querySelector<HTMLElement>(":scope > .t1p-p3-badge");
-      if (p3 && !p3Badge) p3Badge = card.createSpan({ cls: "t1p-p3-badge" });
-      if (p3Badge) {
-        p3Badge.toggleClass("is-hidden", !p3);
-        if (p3) {
-          syncText(p3Badge, p3.badge);
-          syncAttr(p3Badge, "title", p3.name + " \u00b7 " + p3.detail);
-          p3Badge.toggleClass("is-alert", p3.status === "alert");
-          p3Badge.toggleClass("is-dormant", p3.status === "dormant");
-        }
-      }
-      if (p3) {
-        const wrap = card.querySelector<HTMLElement>(":scope > .t1p-p2-avatar-wrap");
-        let hr = wrap?.querySelector<HTMLElement>(":scope > .t1p-p3-health") || null;
-        if (wrap && p3.health !== null && !hr) hr = wrap.createSpan({ cls: "t1p-p3-health" });
-        if (hr) {
-          hr.toggleClass("is-hidden", p3.health === null);
-          hr.toggleClass("is-bad", p3.health === 0);
-        }
-      }
 
       const sess = sessions.get(it.id);
       // Blocked / awaiting-decision pulsing badge
@@ -1827,7 +1538,7 @@ export class DockPanel {
     });
   }
 
-  private rebuildCardsIfNeeded(agents: AgentProfile[], s: I18nStrings, port: number): void {
+  private rebuildCardsIfNeeded(agents: AgentProfile[], s: I18nStrings): void {
     const sig = agents.map((a) => `${a.id}|${a.name}|${a.avatarUrl}|${a.color}`).join(";");
     if (sig === this.lastRosterSignature) return;
     this.lastRosterSignature = sig;
@@ -1837,77 +1548,25 @@ export class DockPanel {
     for (const t of this.checkTimers.values()) window.clearTimeout(t);
     this.checkTimers.clear();
 
-    this.cardsContainerEl.empty();
-    this.p2GroupHeaders.clear();
+    for (const child of Array.from(this.cardsContainerEl.children)) {
+      if (child !== this.hostRail) child.remove();
+    }
     this.cardEls.clear();
     this.anchorEls.clear();
     this.handoffAnchorEls.clear();
     this.badgeEls.clear();
     this.elapsedEls.clear();
 
-    if (agents.length === 0) {
-      this.cardsContainerEl.createDiv({ cls: "t1p-empty", text: s.emptyAgents(port) });
-      return;
-    }
-
-    const sanitizeBotColor = (agent: AgentProfile): { color: string; rgb: string } => {
-      const raw = (agent.color || "").trim().toLowerCase();
-      const isE05 = /\be05\b/i.test(agent.name) || /\be05\b/i.test(agent.id);
-      const isMagentaOrCrimson =
-        raw === "#e11d48" ||
-        raw === "#db2777" ||
-        raw === "#ec4899" ||
-        raw === "#be185d" ||
-        raw === "#f43f5e" ||
-        raw === "#c026d3" ||
-        raw === "#d946ef";
-      if (isE05 || isMagentaOrCrimson) {
-        return { color: "#e07a8f", rgb: "224, 122, 143" };
-      }
-      return { color: agent.color, rgb: agent.accentRgb };
-    };
-    const extractShortCode = (name: string, id: string): string => {
-      const fromName = name.match(/\b([A-Za-z]\d{2}|HX|GM|QA)\b/);
-      if (fromName) return fromName[1].toUpperCase();
-      const fromId = id.match(/\b([A-Za-z]\d{2}|HX|GM|QA)\b/);
-      if (fromId) return fromId[1].toUpperCase();
-      return extractFallbackGlyph(name, id).slice(0, 4).toUpperCase();
-    };
+    if (!agents.length) return;
 
     for (const agent of agents) {
       const card = this.cardsContainerEl.createDiv({ cls: "t1p-card is-idle", attr: { "data-bot-id": agent.id } });
-      const safeCol = sanitizeBotColor(agent);
-      card.style.setProperty("--bot-color", safeCol.color);
-      card.style.setProperty("--bot-rgb", safeCol.rgb);
+      card.style.setProperty("--bot-color", agent.color);
+      card.style.setProperty("--bot-rgb", agent.accentRgb);
 
       const anchor = card.createSpan({ cls: "t1p-anchor" });
       const rightAnchor = card.createSpan({ cls: "t1p-anchor-right" });
-      const p2AvatarWrap = card.createDiv({ cls: "t1p-p2-avatar-wrap" });
-      const avatarWrap = p2AvatarWrap.createDiv({ cls: "t1p-avatar" });
-      if (agent.avatarUrl) {
-        const img = avatarWrap.createEl("img", {
-          cls: "t1p-avatar-img",
-          attr: { src: agent.avatarUrl, alt: agent.name },
-        });
-        img.addEventListener("error", () => {
-          avatarWrap.empty();
-          avatarWrap.createSpan({
-            cls: "t1p-avatar-glyph",
-            text: extractFallbackGlyph(agent.name, agent.id),
-          });
-        });
-      } else {
-        avatarWrap.createSpan({
-          cls: "t1p-avatar-glyph",
-          text: extractFallbackGlyph(agent.name, agent.id),
-        });
-      }
-
-      card.createSpan({
-        cls: "t1p-avatar-code",
-        text: extractShortCode(agent.name, agent.id),
-      });
-
+      card.createDiv({ cls: "t1p-p2-avatar-wrap" });
       // Sleek hover flyout pill (appears to the left of the floating avatar only on :hover)
       const flyout = card.createDiv({ cls: "t1p-avatar-flyout" });
       const topLine = flyout.createDiv({ cls: "t1p-card-top" });
@@ -1982,9 +1641,10 @@ export class DockPanel {
           });
         }
         menu.addItem((item) => {
+          const on = this.cb.isFollowingBot?.(agent.id) ?? (settings.followBotId === agent.id);
           item
-            .setIcon("crosshair").setTitle(settings.followBotId === agent.id ? ext.ctxUnfollow : ext.ctxFollow)
-            .setChecked(settings.followBotId === agent.id)
+            .setIcon("crosshair").setTitle(on ? ext.ctxUnfollow : ext.ctxFollow)
+            .setChecked(on)
             .onClick(() => this.cb.onToggleFollowBot?.(agent.id));
         });
         menu.addItem((item) => {
@@ -2019,7 +1679,7 @@ export class DockPanel {
     for (const prevId of Array.from(this.prevActiveBotIds)) {
       if (!sessions.has(prevId)) {
         const cardEl = this.cardEls.get(prevId);
-        const avWrap = cardEl?.querySelector<HTMLElement>(".t1p-avatar");
+        const avWrap = cardEl?.querySelector<HTMLElement>(".t1p-p2-avatar-wrap");
         if (avWrap) {
           avWrap.querySelector(".t1p-done-check")?.remove();
           const chk = avWrap.createSpan({ cls: "t1p-done-check", text: "✓" });
@@ -2062,7 +1722,7 @@ export class DockPanel {
       if (follow) {
         const settings = this.cb.getSettings();
         const ext = getExtStrings(settings.language);
-        const on = settings.followBotId === agent.id;
+        const on = this.cb.isFollowingBot?.(agent.id) ?? (settings.followBotId === agent.id);
         syncAttr(follow, "title", (on ? ext.ctxUnfollow : ext.ctxFollow) + " · " + agent.name);
         syncAttr(follow, "aria-label", follow.title);
         syncAttr(follow, "aria-pressed", String(on));
@@ -2216,7 +1876,7 @@ export class DockPanel {
       const row = this.trailContainerEl.createDiv({ cls: "t1p-trail-item" });
       if (rec.isTest) row.addClass("is-test");
       const dot = row.createSpan({ cls: "t1p-trail-dot" });
-      dot.style.backgroundColor = rec.isError ? "#dc2626" : rec.botColor;
+      dot.style.backgroundColor = rec.isError ? "var(--color-red)" : rec.botColor;
 
       const info = row.createDiv({ cls: "t1p-trail-info" });
       const line1 = info.createDiv({ cls: "t1p-trail-l1" });
@@ -2287,7 +1947,7 @@ export class DockPanel {
         ? s.concurrentLabel(list.length, active.bot.name, dirLabel)
         : `${active.bot.name} · ${this.stateLabel(active.state, s)}`
     );
-    this.stageBadgeEl.style.setProperty("--bot-color", active.isError ? "#dc2626" : active.bot.color);
+    this.stageBadgeEl.style.setProperty("--bot-color", active.isError ? "var(--color-red)" : active.bot.color);
 
     const hasInput = Boolean(active.inputPath);
     const hasOutput = Boolean(active.outputPath && active.outputPath !== active.inputPath);
@@ -2305,29 +1965,6 @@ export class DockPanel {
     syncText(this.stageOutputLblEl, s.output);
     syncText(this.stageOutputEl, active.outputLabel || "");
     this.currentOutputPath = active.outputPath;
-  }
-
-  private attachControlsObserver(): void {
-    const controls = this.hostEl.querySelector(".graph-controls");
-    if (!controls) return;
-    this.controlsObserver = new MutationObserver(() => {
-      const open = !controls.classList.contains("is-close");
-      if (open && this.panelOpen) {
-        this.setPanelOpen(false);
-      }
-    });
-    this.controlsObserver.observe(controls, { attributes: true, attributeFilter: ["class"] });
-  }
-
-  public setRepairPhase(phase: "idle" | "scan" | "heal" | "blocked", botIds: string[] = []): void {
-    this.repairHighlightBots = new Set(botIds);
-    this.cardsContainerEl.querySelectorAll<HTMLElement>(".t1p-card").forEach((card) => {
-      const bid = card.dataset.botId || "";
-      const hit = phase !== "idle" && (this.repairHighlightBots.size === 0 || this.repairHighlightBots.has(bid));
-      card.toggleClass("ap-card-repair-scan", hit && phase === "scan");
-      card.toggleClass("ap-card-repair-heal", hit && phase === "heal");
-      card.toggleClass("ap-card-repair-shield", hit && phase === "blocked");
-    });
   }
 
   private toggleLangPopover(anchor?: HTMLElement): void {
@@ -2378,7 +2015,6 @@ export class DockPanel {
   public destroy(): void {
     this.disposed = true;
     (this.hostEl.ownerDocument.defaultView || window).clearTimeout(this.popoverTimer);
-    window.clearTimeout(this.dragClickTimer);
     this.popoverCleanup?.();
     this.popoverCleanup = null;
     if (this.cleanupDragListeners) {
@@ -2388,12 +2024,6 @@ export class DockPanel {
     if (this.cleanupOutsideClick) {
       this.cleanupOutsideClick();
       this.cleanupOutsideClick = null;
-    }
-    if (this.orbStageEl && this.orbStageEl.parentElement && this.orbStageEl.parentElement !== this.dockEl) {
-      this.orbStageEl.remove();
-    }
-    if (this.orbPanelEl && this.orbPanelEl.parentElement && this.orbPanelEl.parentElement !== this.orbStageEl) {
-      this.orbPanelEl.remove();
     }
     this.snapGuideEl?.remove();
     this.snapGuideEl = null;
@@ -2405,17 +2035,15 @@ export class DockPanel {
     this.flipTimers.clear();
     for (const t of this.checkTimers.values()) window.clearTimeout(t);
     this.checkTimers.clear();
-    this.controlsObserver?.disconnect();
-    this.controlsObserver = null;
+    this.hostAvatars.clear();
+    this.toolbar.destroy();
+    this.orbStageEl.remove();
     this.closeLangPopover();
     this.tabs.clear();
     this.dockEl.remove();
-    this.legendEl?.remove();
     this.replayBarEl?.remove();
     this.bottomEl.remove();
     this.trailPopoverEl.remove();
-    this.healthPopoverEl.remove();
-    this.missingLinkPopoverEl.remove();
     this.nodeTracePopoverEl.remove();
     this.morePopoverEl.remove();
     this.portalRootEl.remove();

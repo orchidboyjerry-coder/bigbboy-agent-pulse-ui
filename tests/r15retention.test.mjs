@@ -4,14 +4,14 @@ import path from "node:path";
 import {build} from "esbuild";
 const {outputFiles}=await build({
   stdin:{
-    contents:["sessionStore","types","scanReads","phase4InsightsRuntime","localCodingAgentWatcher"]
+    contents:["sessionStore","types","scanReads","phase4InsightsRuntime"]
       .map(k=>'export * from "./src/'+k+'";').join("\n")+'\nexport {TFile} from "obsidian";',
     resolveDir:process.cwd()
   },
   bundle:true,platform:"node",format:"esm",write:false,
   alias:{obsidian:path.resolve("tests/fixtures/obsidian-stub.js")}
 });
-const {TFile,DEFAULT_SETTINGS,SessionStore,LocalCodingAgentWatcher,Phase4InsightsRuntime,invalidateObservation}=
+const {TFile,DEFAULT_SETTINGS,SessionStore,Phase4InsightsRuntime,invalidateObservation}=
   await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text+"\n//# sourceURL=retention.mjs").toString("base64"));
 const old=globalThis.window;globalThis.window=globalThis;
 test.after(()=>{globalThis.window=old});
@@ -64,7 +64,7 @@ test("R15 seven-day heat never enumerates the entire book per signal",t=>{
   const table=Object.fromEntries(Array.from({length:2000},(_,i)=>["p"+i,{ts:now,r:1,w:0}]));
   table.expired={ts:now-week-1,r:100,w:1};
   table.near={ts:now-week+5000,r:1,w:0};
-  settings.nodeHeat7d=new Proxy(table,{ownKeys(t){walks++;return Reflect.ownKeys(t)}});
+  store.heat=new Proxy(table,{ownKeys(t){walks++;return Reflect.ownKeys(t)}});
   for(let i=0;i<240;i++)store.recordNodeHeat("a.md","read",now+i);
   t.diagnostic("heat table enumerations for 240 updates: "+walks);
   assert.equal(walks,1);
@@ -114,20 +114,3 @@ test("R15 periodic analysis reuses only current, successfully completed vault me
   await rt.scan(true);assert.equal(calls,6);
 });
 
-test("R15 non-Codex watchers drop dormant byte buffers and expire log cursors",async t=>{
-  const {app}=host(t);
-  let lists=0;
-  app.vault.getMarkdownFiles=()=>{lists++;return []};
-  const watch=new LocalCodingAgentWatcher(app,()=>{});
-  t.after(()=>watch.stop());
-  for(let i=0;i<60;i++)watch.consume("claude",["", "{}",'{"is_error":true}']);
-  t.diagnostic("vault enumerations for 60 batches without .md paths: "+lists);
-  assert.equal(lists,0);
-  watch.consume("aider",["a.md","b.md"]);
-  assert.equal(lists,1);
-  const now=Date.now(),tr={seenAt:now-60000,offset:1024,remainder:Buffer.from("中文")};
-  watch.tracked.set("recent",tr);
-  for(let i=0;i<600;i++)watch.tracked.set("old"+i,{offset:i,seenAt:now-7*3600000});
-  await watch.scan();
-  assert.equal(watch.tracked.size,1);assert.equal(tr.offset,1018);assert.equal(tr.remainder,undefined);
-});

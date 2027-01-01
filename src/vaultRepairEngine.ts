@@ -5,6 +5,7 @@ import { App, TFile } from "obsidian";
 import { detectSecretRisk } from "./nodeTelemetry";
 import { plan, kernel, words } from "./pulseKernel";
 import { linkDegrees } from "./vaultHealth";
+import { healthFiles, healthScope } from "./healthScope";
 import { fileKey, fileIdentity } from "./localNotes";
 
 export { isPathProtected };
@@ -222,7 +223,7 @@ class RepairTargets {
   private tagTarget(from: string) {
     if (!this.aliases || !this.tagRef) {
       const tags: string[] = [];
-      for (const file of this.app.vault.getMarkdownFiles()) {
+      for (const file of healthFiles(this.app)) {
         for (const item of this.app.metadataCache.getFileCache(file)?.tags || []) tags.push(item.tag);
       }
       this.aliases = catalog([], tags, []).aliases;
@@ -231,7 +232,7 @@ class RepairTargets {
   }
   private unique(raw: string) {
     if (!this.byName || !this.refs.length) {
-      const files = this.app.vault.getMarkdownFiles();
+      const files = healthFiles(this.app);
       const inputs = Array.from(this.names, (n): [string,boolean] => [n,false]);
       const { choices } = catalog(files, [], inputs);
       this.byName = new Map(choices.map(([name,rule,,ids]) => [name,{rule, only:files[ids[0]]}]));
@@ -239,11 +240,12 @@ class RepairTargets {
     return this.byName.get(raw);
   }
   async verify(issue: RepairIssue, action: Action) {
+    if (healthScope(this.app).excludes(issue.path)) return false;
     if (action.kind === "normalize-tag") return this.valid(issue, action);
     const ref = destinations.get(action);
     if (!ref) return action.kind !== "relink-exact" && action.kind !== "relink" &&
       !(action.kind === "append-link" && scannedFiles.has(issue));
-    if (!ref.key) return false;
+    if (!ref.key || healthScope(this.app).excludes(ref.file.path)) return false;
     try {
       if (!this.reference.has(ref.file)) {
         const before = fileIdentity(this.app,ref.file);
@@ -368,7 +370,8 @@ export async function scanVaultForRepair(
   read: (file:TFile) => Promise<string> = file => app.vault.cachedRead(file)
 ): Promise<RepairScanReport> {
   const F = getFeatureStrings(lang);
-  const files = app.vault.getMarkdownFiles();
+  const files = healthFiles(app);
+  const { excludes } = healthScope(app);
   const issues: RepairIssue[] = [];
   const nodeSeverity = new Map<string, RepairTier>();
 
@@ -391,7 +394,7 @@ export async function scanVaultForRepair(
   // Graph link maps (resolved & unresolved)
   const resolvedLinks = app.metadataCache.resolvedLinks || {};
   const unresolvedLinks = app.metadataCache.unresolvedLinks || {};
-  const {incoming:incomingCount, outgoing:outgoingCount}=linkDegrees(resolvedLinks,files);
+  const {incoming:incomingCount, outgoing:outgoingCount}=linkDegrees(resolvedLinks,files,excludes);
   const recommendations = new Map<string, TFile[]>();
   const candidates = (dir: string) => {
     const known = recommendations.get(dir);
@@ -595,7 +598,7 @@ export async function scanVaultForRepair(
       }
     }
 
-    // 5) Structure (A03 truth check): frontmatter claims done/completed, but body still has unchecked `- [ ]`
+    // 5) Structure: frontmatter claims done/completed, but body still has unchecked `- [ ]`
     const fmStatus = String(cache?.frontmatter?.status || "").toLowerCase();
     if (["done", "completed", "closed", "已完成", "已完结"].includes(fmStatus)) {
       const openTodos = (content.match(/^\s*-\s+\[\s\]\s+/gm) || []).length;
@@ -827,7 +830,7 @@ export async function scanVaultForRepair(
         for (const bp of candidatePaths) {
           if (reportedForPlugin >= 5) break;
           const cleanBp = normPath(bp);
-          if (!cleanBp || cleanBp.includes("*") || cleanBp.includes("{{") || seenPluginPaths.has(cleanBp)) continue;
+          if (!cleanBp || excludes(cleanBp) || cleanBp.includes("*") || cleanBp.includes("{{") || seenPluginPaths.has(cleanBp)) continue;
           seenPluginPaths.add(cleanBp);
           const existsInVault = await adapter.exists(cleanBp);
           if (!existsInVault) {

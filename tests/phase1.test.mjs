@@ -134,44 +134,6 @@ test("each check can be disabled individually; presets", async () => {
   assert.equal(H.effectiveHealthChecks({ phase1Preset: "minimal", healthChecks: { orphans: true } }).orphans, true);
 });
 
-test("multi-agent watcher parses Claude/Gemini JSONL and Aider history", async () => {
-  const W = await load("src/localCodingAgentWatcher.ts");
-  const claude = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Edit", input: { file_path: "brain/note.md" } }] } });
-  const p = W.parseAgentLine("claude", claude);
-  assert.equal(p.mode, "write");
-  assert.ok(p.text.includes("note.md"));
-  const rd = W.parseAgentLine("gemini", JSON.stringify({ type: "tool", name: "read_file", args: { path: "a.md" } }));
-  assert.equal(rd.mode, "read");
-  const aid = W.parseAgentLine("aider", "> Applied edit to docs/x.md");
-  assert.equal(aid.mode, "write");
-  assert.equal(W.parseAgentLine("cursor", ""), null);
-  assert.equal(W.LOCAL_AGENT_IDS.length, 8);
-});
-
-test("multi-agent watcher: missing directories are silent; tails new lines only", async () => {
-  const W = await load("src/localCodingAgentWatcher.ts");
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "p1agent-"));
-  const dir = path.join(tmp, "claude");
-  fs.mkdirSync(dir);
-  const file = path.join(dir, "s.jsonl");
-  fs.writeFileSync(file, JSON.stringify({ name: "Edit", file_path: "old.md" }) + "\n");
-  const signals = [];
-  const app = { vault: { getMarkdownFiles: () => [{ path: "notes/target.md" }], adapter: { getBasePath: () => "" } } };
-  const w = new W.LocalCodingAgentWatcher(app, (sig, agent) => signals.push({ sig, agent }));
-  const dirs = { claude: dir, cursor: path.join(tmp, "missing"), windsurf: path.join(tmp, "missing2") };
-  w.configure({ enabled: { codex: false, claude: true, cursor: true, windsurf: true, aider: false, gemini: false, opencode: false, copilot: false }, dirs });
-  await w.scan();
-  assert.equal(signals.length, 0, "existing content at start is not replayed");
-  fs.appendFileSync(file, JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: "notes/target.md" } }] } }) + "\n");
-  await w.scan();
-  w.stop();
-  assert.equal(signals.length, 1);
-  assert.equal(signals[0].agent, "claude");
-  assert.equal(signals[0].sig.state, "writing");
-  assert.deepEqual(signals[0].sig.targets.map((t) => t.query), ["notes/target.md"]);
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
-
 test("concurrent write-conflict detection", async () => {
   const D = await load("src/dualCoreSynergy.ts");
   const tr = new D.WriteConflictTracker();
@@ -184,8 +146,7 @@ test("concurrent write-conflict detection", async () => {
   assert.equal(tr.record("m.md", { actorId: "avatar:a", actorName: "A", kind: "avatar", ts: t0 }, 15000), null);
   assert.equal(tr.record("m.md", { actorId: "avatar:b", actorName: "B", kind: "avatar", ts: t0 + 20000 }, 15000), null, "outside window");
   assert.deepEqual(tr.activeConflictPaths(t0 + 6000), ["n.md"]);
-  const hint = D.buildIssueDispatchHint("n.md", ["Broken link (x)"]);
-  assert.ok(hint.includes("[[n]]") && hint.includes("Broken link"));
+  assert.equal(D.buildIssueDispatchHint,undefined);
 });
 
 test("debounced post-edit queue coalesces repeated writes", async () => {
@@ -247,6 +208,7 @@ test("R07 redaction and protection rules match across punctuation and UTF-16 bou
   assert(G.containsCredential("🧪 SK-"+data));
   assert.equal(G.redactExportText("信息 token: "+data),"信息 token: [REDACTED]");
   assert.equal(G.redactExportText(" E:\\DEMO\\A.md")," [PATH]");
-  assert(!G.isL3ProtectedPath("工程/报告.md"));
-  assert(G.isL3ProtectedPath("测试项目/层/00000000-1111-2222-3333-123456789abc/报告.md"));
+  const path = "Notes/00000000-1111-2222-3333-123456789abc/report.md";
+  assert.equal(G.matchesRules(path, [], true), false);
+  assert.equal(G.matchesRules(path, ["Notes"], true), true);
 });

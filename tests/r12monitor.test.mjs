@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { build } from "esbuild";
 import fs from "node:fs";
+
 const built=await build({
-  stdin:{contents:['changedNotes','scanReads','sessionStore','workMonitor','monitorI18n','types','pulseKernel','nativeGraphOverlay'].map(s=>'export * from "./src/'+s+'"').join('\n')+'\nexport {TFile} from "obsidian";',resolveDir:process.cwd()},
+  stdin:{contents:['changedNotes','scanReads','sessionStore','types','pulseKernel','nativeGraphOverlay'].map(s=>'export * from "./src/'+s+'"').join('\n')+'\nexport {TFile} from "obsidian"; export {default as Pulse} from "./src/main";',resolveDir:process.cwd()},
   bundle:true,platform:"node",write:false,format:"esm",external:["electron"],loader:{".png":"dataurl"},
   plugins:[{name:"test-only-class",setup(build){
     build.onLoad({filter:/nativeGraphOverlay\.ts$/},({path})=>({contents:fs.readFileSync(path,"utf8")+"\nexport {GraphLeafOverlay as NativeGraphOverlay};",loader:"ts"}));
@@ -12,6 +13,33 @@ const built=await build({
   alias:{obsidian:path.resolve('tests/fixtures/obsidian-stub.js')}
 });
 const M=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text+'\n//# sourceURL=monitor-test.mjs').toString('base64'));
+test("R17.1 settings demo passes once and returns to live mode", t => {
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:10000});
+  const saved=globalThis.window;
+  globalThis.window=globalThis;
+  t.after(()=>{ globalThis.window=saved; });
+  const p=new M.Pulse(), batches=[];
+  const manager=p.overlayManager=Object.create(M.NativeGraphOverlayManager.prototype);
+  const ov=Object.create(M.NativeGraphOverlay.prototype);
+  const bounds={left:0,top:0,width:1200,height:800};
+  const coords=new Map(Array.from({length:17},(_,i)=>["n"+i+".md",{x:100+(i%6)*170,y:90+80*Math.floor(i/6)}]));
+  Object.assign(ov,{manager,hostEl:{clientWidth:1200,clientHeight:800,getBoundingClientRect:()=>bounds,removeClass(){}},
+    dock:{dockEl:{getBoundingClientRect:()=>({left:0,right:40,top:0,bottom:600})}},
+    renderer:{getActiveLinkedNodeIds:()=>new Set(),clearTestVisuals(){}},lastCoords:coords,
+    demoEyes:new Set(),getLang:()=>"zh",codexJellyfish:{stopReplay(){},clearTestSignals(){},endTimelinePreview(){},setFollowLocked(){}},
+    ingestCodexSignal:signal=>batches.push(signal.targets.map(v=>v.query)),wakeLoop(){}});
+  Object.assign(manager,{overlays:new Map([[1,ov]]),markdownFile:id=>coords.has(id),isFrozen:()=>false,
+    isReplaying:()=>false,stopReplay(){},unfreeze(){},broadcastDomSync(){},store:{clearTestBucket(){}}});
+  assert.equal(p.testLoopActive,false);
+  p.toggleContinuousTestLoop("settings");
+  for(let i=0;i<8&&p.testLoopActive;i++)t.mock.timers.tick(8100);
+  assert.deepEqual(batches.flat().sort(),[...coords.keys()].sort());
+  assert.ok(batches.every(g=>g.length>=3&&g.length<=5));
+  assert.equal(p.testLoopActive,false);
+  assert.equal(p.demoRun.end.reason,"complete");
+  assert.equal(p.codexTestTimer,null);
+  assert.equal(ov.demoEyes.size,0);
+});
 function fixture(){
   const f=new M.TFile('a.md'),b=new M.TFile('b.md');
   const files=new Map([[f.path,f],[b.path,b]]),text=new Map([[f,'article 1'],[b,'article 2']]);
@@ -50,17 +78,6 @@ test("R12 stale content is discarded even when the replacement keeps the same si
   assert.equal(q.checks,0);assert.equal(q.count,1);
   app.vault.cachedRead=async()=>'bbb';await q.drain();assert.equal(q.checks,1);
 });
-test("R12 Grok preview binds physical identity and exact text, checking editor changes and locks at send time",async()=>{
-  const p=fixture(),{f,b,text,files}=p;
-  const preview=await M.captureNotes(p,[f,b]);await preview.verify();
-  assert.deepEqual(preview.notes.map(n=>n.text),['article 1','article 2']);
-  assert.ok(preview.stamps.every(s=>s.key&&s.digest.length===64));
-  text.set(f,'article 3');await assert.rejects(preview.verify);
-  text.set(f,'article 1');files.set(f.path,new M.TFile(f.path));await assert.rejects(preview.verify);
-  files.set(f.path,f);p.settings.protectedPaths=['b.md'];await assert.rejects(preview.verify);
-  p.settings.protectedPaths=[];p.app.workspace.getLeavesOfType=()=>[{view:{file:f,getMode:()=>"source",editor:{getValue:()=>"unsaved"}}}];
-  await assert.rejects(preview.verify);
-});
 test("R12 unknown external activities have no implied writes or targets",()=>{
   const u=M.normalizeEvent({bot_id:"a",state:"unrecognized",target_path:"a.md"});
   assert.equal(u.state,"unknown");assert.equal(u.direction,"none");
@@ -78,10 +95,10 @@ test("R12 default sessions can enter stalled state, recover on activity, and sti
   now+=121000;s.sweepExpiredSessions();assert.equal(s.getRealSessions().size,0);
   s.handleEvent({...ev,task_id:"next",ttl_ms:3500});now+=12000;s.sweepExpiredSessions();assert.equal(s.getRealSessions().size,0);
 });
-test("R12 host activity and real Grok sessions do not suppress background eye checks; real Codex yields immediately",()=>{
+test("R12 host activity and external activities do not suppress background eye checks; real Codex yields immediately",()=>{
   const o=Object.create(M.NativeGraphOverlay.prototype);
   let busy=false, demo=false, checked=0;
-  Object.assign(o,{manager:{getSettings:()=>({enableIdlePatrol:true}),getRealSessions:()=>new Map([["Grok",{}]]),
+  Object.assign(o,{manager:{getSettings:()=>({enableIdlePatrol:true}),getRealSessions:()=>new Map([["remote",{}]]),
     isTestLoopRunning:()=>demo,isReplaying:()=>false},codexJellyfish:{hasWork:()=>busy,setIdlePatrolHold:()=>{},pinIdlePatrolSpot(){},setIdlePatrolStation(){},clearIdlePatrolSpot(){},getActiveNodeIds:()=>[]},
     patrolInspectNodes:[],patrolCompletedOrder:[],patrolBots:new Map(),patrolTargets:new Map(),idleQuietSinceMs:0,
     patrolNodeStates:new Map(),patrolInspectedAt:new Map(),patrolNodeResult:new Map(),dock:{setPatrolBots(){}},
@@ -91,17 +108,6 @@ test("R12 host activity and real Grok sessions do not suppress background eye ch
   busy=true;assert.equal(f(),false);assert.equal(o.idleQuietSinceMs,0);
   busy=false;demo=true;assert.equal(f(),false);
 });
-test("R12 all monitor phrases have eight non-empty columns",()=>{
-  const rows=fs.readFileSync("src/monitorI18n.ts","utf8").matchAll(/^\s{2}(\w+):"(.+)"[,]?$/gm);
-  let n=0;
-  for(const [,key,value] of rows){
-    assert.equal(value.split("|").length,8,key);
-    for(const code of ["zh","en","ja","ko","de","fr","es","pt"])assert.ok(M.monitorString(code,key)?.trim(),key);
-    n++;
-  }
-  assert.ok(n>=25);
-});
-
 test("R12 metadata resolution and exact paths happen once per event, never by first basename match or on a frame",t=>{
   const p=fixture(),{files,app}=p;
   files.clear();
@@ -126,7 +132,7 @@ test("R12 telemetry keeps read and write destinations separate and ignores unkno
   const manager=Object.assign(Object.create(M.NativeGraphOverlayManager.prototype),{
     store:{handleEvent:()=>true,resolveVaultPath:path=>path},
     mutedBotIds:new Set(),phase1:{noteWrite:p=>writes.push(p)},telemetry:{recordBotEvent:(p,_id,_name,_color,operation)=>row.push([p,operation])},
-    getAgents:()=>p.settings.agents,recordPhase2(){},physicalFeedback:{trigger(){}},relayTracker:{recordBotTouch(){}}
+    getActiveAgents:()=>[],recordPhase2(){},physicalFeedback:{trigger(){}},relayTracker:{recordBotTouch(){}}
   });
   manager.handleEvent({bot_id:'a',state:'unsupported',target_path:'a.md'});
   manager.handleEvent({bot_id:'a',state:'writing',input_path:'a.md',output_path:'b.md'});

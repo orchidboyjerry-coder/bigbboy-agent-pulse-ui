@@ -1,6 +1,19 @@
 //! Single UTF-16 walk for native statistics, dates and issue locations.
 use crate::bridge::{text, words};
 
+pub(crate) fn template_roots(configured: &str) -> Vec<String> {
+    let mut roots = vec!["模板/".to_owned()];
+    let parts: Vec<_> = configured.trim().split(['/', '\\'])
+        .filter(|p| !p.is_empty() && *p != ".").collect();
+    if !parts.is_empty() && !parts.contains(&"..") {
+        let folder = parts.join("/").to_lowercase() + "/";
+        if folder != roots[0] {
+            roots.push(folder);
+        }
+    }
+    roots
+}
+
 pub(crate) fn space(c: u16) -> bool {
     matches!(c,9..=13|32|160|0x1680|0x2000..=0x200a|0x2028|0x2029|0x202f|0x205f|0x3000|0xfeff)
 }

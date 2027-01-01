@@ -1,0 +1,445 @@
+//! Local operation records. Neither a raw tool payload nor a command is a record.
+//! Only the allow-listed fields below are eligible for storage.
+use crate::{trace_files as files, trace_history as history, trace_hosts as hosts};
+use serde_json::{json, Value};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+pub(crate) type V = Value;
+pub(crate) fn s<'a>(v: &'a V, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or("")
+}
+pub(crate) fn first<'a>(v: &'a V, keys: &[&str]) -> &'a str {
+    keys.iter()
+        .find_map(|k| v[*k].as_str().filter(|s| !s.is_empty()))
+        .unwrap_or("")
+}
+pub(crate) fn num(v: &V, k: &str) -> i64 {
+    v[k].as_i64().unwrap_or(0)
+}
+pub(crate) fn rows(v: &V) -> &[V] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+pub(crate) fn fingerprint(t: impl Hash) -> String {
+    let mut h = DefaultHasher::new();
+    t.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+pub(crate) fn token(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= 145
+        && t.chars()
+            .all(|c| c.is_alphanumeric() || "_.-:@+".contains(c))
+        && !secret(t)
+}
+pub(crate) fn secret(t: &str) -> bool {
+    let l = t.to_ascii_lowercase();
+    [
+        "sk-",
+        "ghp_",
+        "github_pat_",
+        "xoxb-",
+        "bearer ",
+        "-----begin ",
+        "password=",
+        "token=",
+        "api_key=",
+        "access_token",
+        "authorization:",
+        "oauth_token",
+        "eyjh",
+    ]
+    .iter()
+    .any(|x| l.contains(x))
+}
+pub(crate) fn safeput(r: &mut V, k: &str, t: &str) {
+    if token(t) {
+        r[k] = json!(t)
+    }
+}
+pub(crate) fn put_num(r: &mut V, k: &str, n: &V) {
+    if let Some(v) = n
+        .as_f64()
+        .or_else(|| n.as_str().and_then(|x| x.parse().ok()))
+    {
+        if v.is_finite() && (0.0..=9_007_199_254_740_991.).contains(&v) {
+            r[k] = if v.fract() == 0.0 {
+                json!(v as u64)
+            } else {
+                json!(v)
+            }
+        }
+    }
+}
+pub(crate) fn result(item: &V, fallback: &str) -> &'static str {
+    let status = first(item, &["status", "outcome", "state", "result"]).to_ascii_lowercase();
+    match status.as_str() {
+        "denied" | "declined" | "rejected" | "refused" | "blocked" => "refused",
+        "interrupted" | "aborted" | "canceled" | "cancelled" | "timeout" | "timed_out" => {
+            "interrupted"
+        }
+        "failed" | "failure" | "error" => "failed",
+        _ if item["success"] == false
+            || item["is_error"] == true
+            || item["isError"] == true
+            || !matches!(
+                item.get("error"),
+                None | Some(V::Null) | Some(V::Bool(false))
+            )
+            || item["exit_code"]
+                .as_i64()
+                .or(item["exitCode"].as_i64())
+                .is_some_and(|n| n != 0) =>
+        {
+            "failed"
+        }
+        "succeeded" | "completed" | "success" | "done" | "ok" | "returned" | "finished" => {
+            "success"
+        }
+        "waiting" | "waiting_for_approval" | "pending_approval" | "pending_input" => "waiting",
+        "running" | "in_progress" | "started" | "executing" | "background" => "running",
+        "requested" | "intent" | "pending" | "proposed" => "intent",
+        _ if item["success"] == true || item["exit_code"] == 0 || item["exitCode"] == 0 => {
+            "success"
+        }
+        _ => match fallback {
+            "success" => "success",
+            "failed" => "failed",
+            "running" => "running",
+            "waiting" => "waiting",
+            "intent" => "intent",
+            "refused" => "refused",
+            "interrupted" => "interrupted",
+            _ => "unknown",
+        },
+    }
+}
+pub(crate) fn mutating(op: &str) -> bool {
+    matches!(
+        op,
+        "create"
+            | "modify"
+            | "write"
+            | "delete"
+            | "move"
+            | "rename"
+            | "copy"
+            | "config"
+            | "install"
+            | "update"
+            | "uninstall"
+    )
+}
+pub(crate) fn active(r: &V) -> bool {
+    matches!(s(r, "state"), "running" | "intent" | "waiting")
+}
+pub(crate) fn meaningful(op: &str) -> bool {
+    mutating(op) || matches!(op, "read" | "search" | "image" | "open" | "attachment")
+}
+pub(crate) const TEXT_KEYS: &[&str] = &[
+    "session",
+    "turn",
+    "call",
+    "parent",
+    "child",
+    "origin",
+    "tool",
+    "plugin",
+    "skill",
+    "model",
+    "effort",
+    "tier",
+    "policy",
+    "reviewer",
+    "goal",
+    "trigger",
+    "batch",
+    "request",
+    "delegator",
+    "handoff",
+    "task",
+    "agent",
+    "project",
+    "channel",
+    "quota",
+    "version",
+    "metric",
+    "currency",
+    "signature",
+    "reason",
+    "protocol",
+    "client",
+    "phase",
+];
+pub(crate) const NUMBER_KEYS: &[&str] = &[
+    "duration",
+    "added",
+    "removed",
+    "properties",
+    "tags",
+    "links",
+    "count",
+    "bytes",
+    "tokens",
+    "input",
+    "outputTokens",
+    "context",
+    "window",
+    "load",
+    "cost",
+    "remaining",
+    "used",
+    "reset",
+    "limit",
+    "cached",
+    "cpu",
+    "memory",
+    "connections",
+    "unread",
+    "elapsed",
+    "lines",
+];
+pub(crate) fn base(c: &V, op: &str, state: &str) -> V {
+    let mut r = json!({"at":num(c,"at"),"actor":s(c,"actor"),"op":op,"state":state,"via":s(c,"via"),"evidence":"direct"});
+    for k in [
+        "session", "turn", "parent", "child", "trigger", "call", "project", "origin", "agent",
+        "client", "batch", "task",
+    ] {
+        safeput(&mut r, k, s(c, k))
+    }
+    r
+}
+pub(crate) fn details(r: &mut V, x: &V) {
+    for &k in TEXT_KEYS {
+        safeput(r, k, s(x, k))
+    }
+    for &k in NUMBER_KEYS {
+        put_num(r, k, &x[k])
+    }
+    for k in [
+        "background",
+        "readOnlyHint",
+        "foreground",
+        "limited",
+        "miss",
+        "protected",
+        "repeated",
+    ] {
+        if x[k].is_boolean() {
+            r[k] = x[k].clone()
+        }
+    }
+}
+pub(crate) fn finish(mut r: V, c: &V) -> V {
+    let call = first(&r, &["call", "request", "task"]);
+    let actor = s(&r, "actor");
+    let scope = s(&r, "session");
+    let op = s(&r, "op");
+    let path = s(&r, "path");
+    let lifecycle = matches!(op, "turn" | "goal" | "child");
+    let seed = if op == "child" && !s(&r, "child").is_empty() {
+        format!("{}|{}|child|{}", actor, scope, s(&r, "child"))
+    } else if !call.is_empty() {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            actor,
+            scope,
+            s(&r, "turn"),
+            call,
+            op,
+            path,
+            s(&r, "previous")
+        )
+    } else if lifecycle && !s(&r, "turn").is_empty() {
+        format!(
+            "{}|{}|{}|{}|{}",
+            actor,
+            scope,
+            s(&r, "turn"),
+            op,
+            s(&r, "child")
+        )
+    } else {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            actor,
+            scope,
+            s(&r, "turn"),
+            s(&r, "via"),
+            op,
+            path,
+            s(&r, "previous"),
+            num(c, "at"),
+            s(c, "seq")
+        )
+    };
+    let namespace = if r["evidence"] == "declared" {
+        s(&r, "via")
+    } else {
+        "observed"
+    };
+    r["id"] = json!(fingerprint((namespace, seed)));
+    if active(&r) {
+        r["began"] = r["at"].clone()
+    }
+    if c["past"] == true {
+        r["past"] = json!(true)
+    }
+    r
+}
+pub(crate) fn declaration(c: &V, x: &V) -> Vec<V> {
+    let name = first(x, &["op", "action", "operation", "state"]);
+    let op = match name {
+        "read" | "reading" => "read",
+        "open" => "open",
+        "search" | "searching" => "search",
+        "create" | "created" => "create",
+        "write" | "writing" | "edit" | "modify" | "modified" => "modify",
+        "delete" | "remove" => "delete",
+        "copy" => "copy",
+        "move" | "rename" => name,
+        "image" | "view_image" => "image",
+        "assign" | "handoff" | "delegate" => "handoff",
+        "failure" | "error" => "error",
+        "skill" | "plugin" | "retry" | "quota" | "approval" | "model" | "activity" | "child"
+        | "automation" | "goal" | "mcp" | "command" | "sync" | "usage" | "turn" | "input"
+        | "web" | "compact" => name,
+        _ => "activity",
+    };
+    let mut r = base(
+        c,
+        op,
+        result(
+            x,
+            match s(x, "phase") {
+                "start" | "progress" => "running",
+                "done" => "success",
+                _ => "unknown",
+            },
+        ),
+    );
+    details(&mut r, x);
+    let client = s(c, "actor");
+    let claimed = first(x, &["actor", "bot_id", "host", "who"]);
+    if client == "external" {
+        safeput(&mut r, "actor", claimed)
+    } else {
+        r["client"] = json!(client);
+        r["actor"] = json!(client);
+        if !claimed.is_empty() && claimed != client {
+            safeput(&mut r, "agent", claimed)
+        }
+    }
+    safeput(&mut r, "task", first(x, &["task_id", "taskId", "task"]));
+    safeput(
+        &mut r,
+        "session",
+        first(x, &["session_id", "threadId", "session"]),
+    );
+    safeput(&mut r, "turn", first(x, &["turn_id", "turnId", "turn"]));
+    safeput(
+        &mut r,
+        "call",
+        first(x, &["call_id", "tool_use_id", "operation_id", "call"]),
+    );
+    r["evidence"] = json!("declared");
+    let p = first(x, &["path", "note", "target_path", "file", "target"]);
+    if !p.is_empty()
+        && !files::attach(
+            &mut r,
+            c,
+            p,
+            first(x, &["previous", "old_path", "from"]),
+            true,
+        )
+    {
+        return vec![];
+    }
+    if op == "handoff" && !s(&r, "handoff").is_empty() {
+        r["delegator"] = r["actor"].clone();
+        safeput(&mut r, "executor", first(x, &["executor", "to"]));
+    }
+    vec![r]
+}
+
+fn parse(c: &V, x: &V) -> V {
+    if num(c, "at") <= 0 || !token(s(c, "actor")) {
+        return json!([]);
+    }
+    let rows = match s(c, "via") {
+        "vault" | "editor" | "config" | "signature" | "alert" => files::observed(c, x),
+        "rest" | "mcp" => hosts::channel(c, x),
+        "report" | "uri" => declaration(c, x),
+        "codex" => hosts::codex(c, x),
+        "session" | "hook" => hosts::tool_events(c, x),
+        "daemon" | "status" | "inventory" | "otel" => hosts::machine(c, x),
+        _ => vec![],
+    };
+    V::Array(rows.into_iter().take(512).map(|r| finish(r, c)).collect())
+}
+pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
+    Some(match op {
+        "trace-otel" => crate::trace_otel::json_logs(a),
+        "trace-hook" => {
+            let c = &a[0];
+            let mut output = Vec::new();
+            for x in rows(&a[1]).iter().take(256) {
+                let op = s(x, "op");
+                if !meaningful(op)
+                    && !matches!(
+                        op,
+                        "model"
+                            | "turn"
+                            | "child"
+                            | "approval"
+                            | "input"
+                            | "compact"
+                            | "skill"
+                            | "plugin"
+                            | "command"
+                            | "tool"
+                            | "web"
+                            | "goal"
+                            | "handoff"
+                            | "mcp"
+                            | "error"
+                            | "retry"
+                    )
+                {
+                    continue;
+                }
+                let mut r = base(c, op, result(x, "unknown"));
+                details(&mut r, x);
+                if !s(x, "path").is_empty()
+                    && !files::attach(&mut r, c, s(x, "path"), s(x, "previous"), true)
+                {
+                    continue;
+                }
+                if x["indirect"] == true {
+                    r["indirect"] = json!(true);
+                    r["evidence"] = json!("inferred");
+                    r["strict"] = json!(x["strict"] == true)
+                }
+                if x["applied"] == true && op == "modify" && s(c, "actor") == "cursor" {
+                    r["applied"] = json!(true)
+                }
+                r["client"] = c["actor"].clone();
+                output.push(finish(r, c));
+            }
+            V::Array(output)
+        }
+        "trace-parse" => parse(&a[0], &a[1]),
+        "trace-digest" => files::digest(a.as_str()?),
+        "trace-delta" => files::delta(&a[0], &a[1]),
+        "trace-path" => json!(files::relative(
+            &a[0],
+            a[1].as_str()?,
+            a[2].as_bool().unwrap_or(false)
+        )),
+        "trace-reconcile" => history::reconcile(&a[0], rows(&a[1])),
+        "trace-stats" => history::stats(a),
+        "trace-growth" => history::growth(rows(a)),
+        "trace-live" => history::live(rows(&a[0]), num(a, "now").max(a[1].as_i64().unwrap_or(0))),
+        "trace-redact" => hosts::project_hook(a),
+        _ => return None,
+    })
+}

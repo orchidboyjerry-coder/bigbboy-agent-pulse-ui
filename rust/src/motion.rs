@@ -178,6 +178,46 @@ pub extern "C" fn idle_gaze(
     t >= 1.0
 }
 
+/// Follow the body in graph space. Compensate its real movement, then ease
+/// away the initial framing error. Do not chase the pupil or integrate pan
+/// velocity across target switches. Mutable positions are all in CSS pixels.
+fn lock_delta(ex: f64, ey: f64, travel_x: f64, travel_y: f64, delta: f64) -> [f64; 2] {
+    if ![ex, ey, travel_x, travel_y, delta].iter().all(|v| v.is_finite()) || delta <= 0. {
+        return [0., 0.];
+    }
+    let dt = delta.min(0.05);
+    let motion = (300. * dt / travel_x.hypot(travel_y).max(0.001)).min(1.);
+    let decay = (-12. * dt).exp();
+    let x = ex - (ex + travel_x * motion) * decay;
+    let y = ey - (ey + travel_y * motion) * decay;
+    let cap = (660. * dt / x.hypot(y).max(0.001)).min(1.);
+    [x * cap, y * cap]
+}
+
+#[no_mangle]
+pub extern "C" fn eye_lock(ex: f64, ey: f64, tx: f64, ty: f64, dt: f64) {
+    out(&lock_delta(ex, ey, tx, ty, dt));
+}
+
+#[test]
+fn locked_camera_centres_without_slipping_or_rebounding() {
+    for dt in [1. / 30., 1. / 60., 1. / 144.] {
+        let (mut x, mut y) = (518., -214.);
+        for i in 0..(3. / dt) as usize {
+            let vx = if i % 19 < 10 { 205. } else { -205. };
+            x -= vx * dt;
+            y += 43. * dt;
+            let [dx,dy] = lock_delta(x,y,vx * dt, -43. * dt, dt);
+            assert!(dx.hypot(dy) <= 660. * dt + 1e-6);
+            x -= dx;
+            y -= dy;
+            if i as f64 * dt > 2. { assert!(x.hypot(y) < 0.01); }
+        }
+    }
+    assert_eq!(lock_delta(999., 999., 0., 0., 0.), [0.,0.]);
+    assert_eq!(lock_delta(f64::NAN, 999., 0., 0., 0.016), [0.,0.]);
+}
+
 #[no_mangle]
 pub extern "C" fn camera(
     ex: f64,
@@ -321,6 +361,38 @@ pub extern "C" fn saccade(raw: f64) -> f64 {
     // Minimum-jerk rotation: arrive with both velocity and acceleration at rest.
     let t = unit(raw);
     t * t * t * (10. + t * (6. * t - 15.))
+}
+
+/// A single acquisition pass and a short fixation, independent of the task
+/// timeline. Progress and output coordinates are normalized, in CSS axes.
+#[no_mangle]
+pub extern "C" fn host_gaze(
+    sweep: bool,
+    progress: f64,
+    x: f64,
+    y: f64,
+    dx: f64,
+    dy: f64,
+    reduced: bool,
+) {
+    let t = unit(progress);
+    let (gx, gy, pupil) = if sweep {
+        let angle = y.atan2(x) + if reduced { 0. } else { TAU * saccade(t) };
+        let radius = x.hypot(y).clamp(0.55, 0.78);
+        (angle.cos() * radius, angle.sin() * radius, 1.)
+    } else {
+        let k = saccade(t / 0.30);
+        let length = dx.hypot(dy).max(1.);
+        let radius = if reduced { 0.5 } else { 0.81 };
+        let close = saccade((t - 0.14) / 0.24);
+        let open = saccade((t - 0.50) / 0.47);
+        (
+            x + (radius * dx / length - x) * k,
+            y + (radius * dy / length - y) * k,
+            1. - 0.50 * close * (1. - open),
+        )
+    };
+    out(&[gx, gy, pupil, saccade(t / 0.12) * saccade((1. - t) / 0.20)]);
 }
 
 /// A brief, asymmetric reflex. The caller schedules each next blink on
@@ -656,7 +728,11 @@ pub extern "C" fn eye_harvest(
         // before integrating instead of clipping its orbit into four corners.
         let axis = |centre: f64, size: f64, bearing: f64| {
             if width <= 0. {
-                return centre + bearing * distance;
+                // Follow mode is translation invariant. A very dispersed
+                // group must not send the camera past all of its own tips.
+                let limit = if width < 0. { ((-width).min(height) * 0.23).max(radius + 28.) }
+                    else { distance };
+                return centre + bearing * distance.min(limit);
             }
             let pad = (radius + 26.).min(size * 0.48);
             let extent = ((centre.min(size - centre) - pad).max(size * 0.19))

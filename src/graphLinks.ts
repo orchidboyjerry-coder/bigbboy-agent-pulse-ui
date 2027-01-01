@@ -1,3 +1,4 @@
+import { ink, blend } from "./theme";
 import { floats, kernel } from "./pulseKernel";
 import type { NativeGraphRendererLike, ScreenPoint } from "./graphLayout";
 
@@ -138,7 +139,7 @@ export class GraphLinks {
       }
       if (!started) continue;
       ctx.globalAlpha=tint ? .36 : .28;
-      ctx.strokeStyle=dark ? (tint ? "#7cd6ac" : "#80bfc5") : (tint ? "#257055" : "#336f80");
+      ctx.strokeStyle=ink(tint ? "green" : "cyan");
       ctx.stroke();
     }
     ctx.restore();
@@ -219,12 +220,12 @@ export class GraphLinks {
       ctx.globalCompositeOperation = "destination-over";
       ctx.setLineDash([]);
       ctx.lineWidth = 0.64;
-      ctx.strokeStyle = dark ? "#ecfcff" : "#095d95";
+      ctx.strokeStyle = blend("cyan", "normal", .58);
       ctx.globalAlpha = core;
       ctx.stroke();
       if (halo > 0) {
-        ctx.strokeStyle = dark ? "#46caff" : "#26a6d5";
-        ctx.lineWidth = 1.55;
+        ctx.strokeStyle = ink("cyan");
+        // Use a second tint on the same hairline, never a wider stroke.
         ctx.globalAlpha = halo;
         ctx.stroke();
       }
@@ -242,8 +243,12 @@ export const enum Action {
   Context = 1, Patrol = 2, Read = 4, Plan = 8, Verify = 16, Write = 32,
   Heal = 64, Wait = 128, Alert = 256,
 }
-const NIGHT = ["", "#9aacca", "#93d9df", "#68c8ff", "#bf9cff", "#42e5ce", "#ff7774", "#69eda6", "#ffcb58", "#ff4767"];
-const DAY = ["", "#4c617d", "#0b797d", "#006bb5", "#7644b3", "#007968", "#c52e33", "#168045", "#a36904", "#ba153d"];
+const signalInks = ["", "muted", "cyan", "cyan", "yellow", "cyan", "blue", "green", "orange", "red"];
+function signalPaint(slot: number): string {
+  if (slot === 3) return blend("cyan", "blue", .35);
+  if (slot === 5) return blend("cyan", "green", .48);
+  return ink(signalInks[slot]);
+}
 export class NodeSignals {
   private readonly signals = new Map<string,number>();
   private readonly points: ScreenPoint[] = [];
@@ -268,7 +273,6 @@ export class NodeSignals {
     }
     if (!points.length) return;
     kernel().node_signals(points.length,ms,+reduced);
-    const colors = dark ? NIGHT : DAY;
     const turn = 2*Math.PI;
     ctx.save();
     ctx.lineCap = "round";
@@ -281,7 +285,7 @@ export class NodeSignals {
       const sections=rows[k+5], step=turn/sections, span=step*rows[k+6];
       const light=rows[k+7], scale=rows[k+9];
       // Outside the native fill only. Keep the original group and health colour.
-      ctx.strokeStyle = colors[rows[k]];
+      ctx.strokeStyle = signalPaint(rows[k]);
       ctx.globalAlpha = light*(dark ? 0.22 : 0.15);
       ctx.lineWidth = 3.7*scale;
       ctx.beginPath(); ctx.arc(x,y,r,0,turn); ctx.stroke();
@@ -296,7 +300,7 @@ export class NodeSignals {
       }
       const secondary=rows[k+1];
       if (secondary) {
-        ctx.strokeStyle=colors[secondary];
+        ctx.strokeStyle=signalPaint(secondary);
         ctx.globalAlpha=0.92;
         ctx.lineWidth=1.75*scale;
         ctx.beginPath(); ctx.arc(x,y,r,Math.PI*0.22,Math.PI*0.78); ctx.stroke();

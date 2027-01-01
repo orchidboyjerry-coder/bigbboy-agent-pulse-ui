@@ -1,3 +1,4 @@
+import { ink, channels } from "./theme";
 import { kernel, words, floats, putText, eraseText } from "./pulseKernel";
 /**
  * Phase 2 — Cross-platform avatar ecosystem, grouped avatar bar, workflow beam semantics,
@@ -165,12 +166,15 @@ export function classifyWorkflowPhase(e: WorkflowInput): WorkflowPhase {
   finally { eraseText(hay.length); }
 }
 
+function flowStyle(role: string, dash: number[]) {
+  return { color: ink(role), rgb: channels(role), dash };
+}
 export const WORKFLOW_STYLE: Record<WorkflowPhase, { color: string; rgb: string; dash: number[] }> = {
-  research: { color: "#0891b2", rgb: "8, 145, 178", dash: [2, 4] },
-  draft: { color: "#059669", rgb: "5, 150, 105", dash: [] },
-  archive: { color: "#64748b", rgb: "100, 116, 139", dash: [8, 3] },
-  reviewReturn: { color: "#e11d48", rgb: "225, 29, 72", dash: [6, 3, 2, 3] },
-  other: { color: "#0284c7", rgb: "2, 132, 199", dash: [] },
+  get research() { return flowStyle("cyan", [2, 4]); },
+  get draft() { return flowStyle("blue", []); },
+  get archive() { return flowStyle("muted", [8, 3]); },
+  get reviewReturn() { return flowStyle("orange", [6, 3, 2, 3]); },
+  get other() { return flowStyle("green", []); },
 };
 
 export interface BeamEvent {
@@ -242,7 +246,7 @@ export function isBlockedOrAwaiting(e: { state?: string; status?: string; stage?
   const st = String(e.state || e.status || "").toLowerCase();
   if (st === "waiting" || st === "blocked" || st === "approval") return true;
   const hay = `${e.stage || ""} ${e.status_text || ""} ${e.process_label || ""}`.toLowerCase();
-  return /(blocked|awaiting|waiting[-_ ]?(for)?[-_ ]?(decision|approval|jerry)|needs[-_ ]decision|\u963b\u585e|\u5f85\u62cd\u677f|\u7b49\u5f85\u6279\u51c6|\u5f85\u51b3)/.test(hay);
+  return /(blocked|awaiting|waiting[-_ ]?(for)?[-_ ]?(decision|approval)|needs[-_ ]decision|\u963b\u585e|\u5f85\u62cd\u677f|\u7b49\u5f85\u6279\u51c6|\u5f85\u51b3)/.test(hay);
 }
 
 /** 0..1 load ratio for the outer ring. Quota wins when provided, else concurrent targets vs capacity. */
@@ -251,9 +255,9 @@ export function computeLoadRatio(opts: { activeTargets: number; capacity?: numbe
 }
 
 export function loadRingColor(ratio: number): string {
-  if (ratio >= 0.85) return "#e11d48";
-  if (ratio >= 0.6) return "#f59e0b";
-  return "#0891b2";
+  if (ratio >= 0.85) return ink("orange");
+  if (ratio >= 0.6) return ink("yellow");
+  return ink("cyan");
 }
 
 // ---- Phase 2 event tracker (pure, no DOM) ----

@@ -1,11 +1,18 @@
+import {isWrite,type OperationMonitor} from "./operationMonitor";
+import {productName,type Operation} from "./evidenceLedger";
+import {tr as pulseText} from "./operationI18n";
+import {activityReport} from "./operationReport";
 import { kernel, floats } from "./pulseKernel";
-import { drawVessel, vesselCurve, vesselWidth, drawHealWrap, drawTouchFlash, trimEnds, vesselGroupReach, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS } from "./livingVessel";
-import { redactExportText, isL3UuidProjectPath, isL3Mc04LockedFile } from "./v24Guard";
+import { drawVessel, vesselPalette, vesselCurve, vesselWidth, drawHealWrap, drawTouchFlash, trimEnds, vesselGroupReach, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS } from "./livingVessel";
+import { redactExportText } from "./v24Guard";
+import { coreText } from "./coreI18n";
+import { hostText } from "./hostI18n";
+import type { HostSnapshot } from "./hostModel";
+import type { DiscoveryCue } from "./codexJellyfish";
+import { ink } from "./theme";
 import { GargantuaRenderer, GARGANTUA_WORLD_ANCHOR, hitTestCore, makeCoreField } from "./gargantuaCore";
-import { V24WarRoom, scoreForSeverity, type WarRoomModel, type WarRoomItem } from "./v24WarRoom";
 import { getV24Strings, resolveV24Lang } from "./v24I18n";
 import { cx as codexText } from "./codexI18n";
-import { NoteGraph } from "./noteGraph";
 import { stepElasticCameraFollow } from "./jellyfishPhysics";
 import { EYEBALL_RADIUS } from "./jellyfishPhysics";
 import {
@@ -27,7 +34,7 @@ import {
   SnoozeStore,
   haloAmberMix,
   isOfflineEvent,
-  l1AutoCandidates,
+  repairCodeToIssue,
   rgbOf,
   warRoomSummary,
   RADAR_DIMS,
@@ -68,13 +75,11 @@ import {
   effectiveFlags,
   type WorkflowPhase,
 } from "./phase2Ecosystem";
-import { getPhase2Strings, getPhase3Strings, getPhase4Strings } from "./featureI18n";
+import { getPhase2Strings, getPhase4Strings } from "./featureI18n";
 import { P4AckStore, buildOverview, collectAlerts, countBySeverity, formatAlertSummary, worstP4, type P4Alert, type P4Inputs } from "./phase4Center";
 import { isBlockedOrAwaiting } from "./phase2Ecosystem";
-import { Phase3Runtime } from "./phase3Runtime";
 import { Phase4InsightsRuntime } from "./phase4InsightsRuntime";
 import { heatColor } from "./phase4Insights";
-import { radarOverall, testSeverity, type RadarSeverity } from "./phase3Radar";
 import { getPhase1Strings } from "./featureI18n";
 import { getExtStrings, getFeatureStrings, getRuntimeStrings, getStrings, resolveLang, SUPPORTED_LANGS, type LangCode } from "./i18n";
 import { BeamRenderer } from "./beamRenderer";
@@ -83,7 +88,6 @@ import {
   applyAutoFixes,
   applyYellowCandidate,
   loadUndoHistoryFromPluginDir,
-  MAX_UNDO_ROUNDS,
   RepairCandidateAction,
   RepairIssue,
   RepairScanReport,
@@ -102,12 +106,11 @@ import {
   TriPartyRelayTracker,
   buildRoundBattleReportMarkdown,
   computePlanVsActual,
-  dispatchNodesToBot,
   mergeUnifiedTimeline,
   saveRoundBattleReportToVault,
   createFreshReport,
 } from "./interactiveBridge";
-import { DockPanel, HealthInfo } from "./dockPanel";
+import { DockPanel } from "./dockPanel";
 import { ix } from "./interactionI18n";
 import {
   HealthListItem,
@@ -136,9 +139,10 @@ import {
   syncLiveEnginePhysics,
 } from "./graphLayout";
 import { GraphLinks, NodeSignals, Action } from "./graphLinks";
-import { linkDegrees } from "./vaultHealth";
+import { linkDegrees, patrolFormatIssue } from "./vaultHealth";
+import { healthFiles, healthScope } from "./healthScope";
 import { observeNote, scanState } from "./scanReads";
-import { detectSecretRisk, MonitorRoleHint, NodeTelemetrySnapshot, NodeTelemetryStore, TelemetryMonitorPulse } from "./nodeTelemetry";
+import { detectSecretRisk, NodeTelemetrySnapshot, NodeTelemetryStore } from "./nodeTelemetry";
 import { SessionStore } from "./sessionStore";
 import {
   ActivityRecord,
@@ -147,38 +151,26 @@ import {
   ConstellationEvent,
   ConstellationSettings,
   DockMode,
+  ToolbarPosition,
   GraphLayoutPreset,
   basenameOf,
-  extractFallbackGlyph,
   hexToRgbString,
   isPathProtected,
   normalizeEvent,
-  normalizePathSlash,
 } from "./types";
 
 import { ChangedNotes } from "./changedNotes";
-import { monitorTitle } from "./monitorI18n";
 export interface OverlayManagerCallbacks {
-  onMonitor?: (id?:string)=>void;
-  onGrokDrop?: (bot:AgentProfile, paths:string[])=>boolean;
-  onCodexDrop?: (paths: string[], fromGraph: boolean, files?: TFile[]) => void;
-  onPair?: (mode:"compare"|"route", files:TFile[])=>void;
-  onCodexTasks?: (path?: string, original?: TFile) => void;
+  monitor?:OperationMonitor;
+  getHosts?: () => readonly HostSnapshot[];
+  onHostTick?: () => void;
+  isCodexAvailable?: () => boolean;
   getVersion: () => string;
   getSettings: () => ConstellationSettings;
   saveSettings: () => Promise<void>;
-  getServerStatus: () => {
-    listening: boolean;
-    port: number;
-    error: string;
-    lastPacketAt: number;
-    jsonlEnabled: boolean;
-    jsonlPath: string;
-  };
   onActivityChange: () => void;
-  onTriggerTest: () => void;
+  onStopDemo?: () => void;
   isTestLoopRunning: () => boolean;
-  onReconnectServer: () => void;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
 }
 
@@ -186,13 +178,15 @@ const EMPTY_HEAT_MAP: Map<string, number> = new Map();
 const EMPTY_ORPHAN_IDS: Set<string> = new Set();
 const EMPTY_MISSING_LINKS: never[] = [];
 
-const CHROME_EXCLUSION = ".t1p-orb-stage, .t1p-orb-panel, .ap-lang-popover, .t1p-more-popover, .t1p-health-panel";
+const CHROME_EXCLUSION = ".t1p-v24-legend, .t1p-orb-core, .t1p-native-toolbar, .t1p-orb-stage, .t1p-orb-panel, .ap-lang-popover, .t1p-more-popover, .t1p-health-panel";
 
 const HEALTH_FLAGS: Record<HealthView, "showHeatmap" | "showMissingLinks" | "showOrphans"> = {
   heat: "showHeatmap",
   missing: "showMissingLinks",
   orphan: "showOrphans",
 };
+
+type EyePage = "live" | "reconcile" | "health" | "alerts" | "insights";
 
 class GraphLeafOverlay {
   private leaf: WorkspaceLeaf;
@@ -210,6 +204,9 @@ class GraphLeafOverlay {
   private gargantuaCtx: CanvasRenderingContext2D | null;
   private gargantua = new GargantuaRenderer();
   private gargantuaLegendEl: HTMLDivElement;
+  private legendKeysEl: HTMLSpanElement;
+  private legendStatusEl: HTMLSpanElement;
+  private legendDotEl: HTMLSpanElement;
   // Fixed world-space anchor + live projected screen frame.
   private gargantuaWorldAnchor: { x: number; y: number } = { x: GARGANTUA_WORLD_ANCHOR.x, y: GARGANTUA_WORLD_ANCHOR.y };
   private gargantuaFieldWidth = 0;
@@ -218,15 +215,12 @@ class GraphLeafOverlay {
   private gargantuaPillEl: HTMLDivElement | null = null;
   private gargantuaPillSig = "";
   private gargantuaDownPt: { x: number; y: number } | null = null;
-  private warRoom!: V24WarRoom;
   private canvasEl: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private renderer: BeamRenderer;
   private nodeFloat = new NativeNodeAmbientFloat();
-  private codexJellyfish: CodexJellyfishRenderer;
-  // Only the visible eye is stepped and drawn. Keep the real task state and
-  // bounded history intact while the temporary demo owns the graph.
-  private liveEye?: CodexJellyfishRenderer;
+  private readonly codexJellyfish: CodexJellyfishRenderer;
+  private discoveryQueue: Array<{ host?: HostSnapshot; at?: number; node?: string }> = [];
   private dock: DockPanel;
 
   private rafId: number | null = null;
@@ -241,6 +235,11 @@ class GraphLeafOverlay {
   private lastNativeNodeCount = 0;
   private lastCoordTier = "none";
   private lastFollowNote = "";
+  private botFollowNode = "";
+  private viewportClaimed = false;
+  private botFollowPaused = false;
+  private frameOrigin: ScreenPoint | null = null;
+  private lockedEyeOffset: ScreenPoint | null = null;
   private lastFollowBot = "";
   private nodesDimmed = false;
   private readonly graphLinks = new GraphLinks();
@@ -320,15 +319,20 @@ class GraphLeafOverlay {
   private crossPulse = new CrossEnginePulseLayer();
   private lastPlanDiff: PlanActualDiff | null = null;
   private jellyPopEl: HTMLDivElement;
-  private phase1AgentBadgeEl!: HTMLDivElement;
-  private jellyPopTab: "live" | "reconcile" = "live";
+  private jellyPopTab: EyePage = "live";
+  private eyePane!: HTMLDivElement;
+  private eyeSignature = "";
   private botLedgerEl: HTMLDivElement;
   private codexReplayBarEl: HTMLDivElement;
   private repairPanelEl: HTMLDivElement;
   private repairModeOpen = false;
   private repairUndoRounds = 0;
   private isRepairScanning = false;
-  private repairScanPromise: Promise<void> | null = null;
+  private scanPulse = false;
+  private scanFailed = false;
+  private writingRepair = false;
+  private previousDuty: ReturnType<GraphLeafOverlay["eyeDuty"]> = null;
+  private previousObserver?: string;
   private healthCacheAt = 0;
   private healthCacheReport: RepairScanReport | null = null;
   private healthHeat = new Map<string, number>();
@@ -397,9 +401,6 @@ class GraphLeafOverlay {
   private v25L2: { path: string; until: number } | null = null;
   private v25L2Seen = new Set<string>();
   private v25Heal: { paths: string[]; at: number } | null = null;
-  private dragDropCore = false;
-  private v25SuppressClickUntil = 0;
-  private v25L1Pending = false;
   private v25Budget = new BeamBudget();
   private v25Radii = new Map<string, number>();
   private v25Statuses = new Map<string, NodeStatus>();
@@ -412,16 +413,17 @@ class GraphLeafOverlay {
   private readonly systemPaint = new Map<number, string>();
   private codexReplaySliderEl: HTMLInputElement;
   private codexReplayPauseBtn: HTMLElement;
+  private codexReplayCloseBtn: HTMLElement;
   private codexReplayLabelEl: HTMLSpanElement;
-  private dragNodeId: string | null = null;
-  private dragFile: TFile | null = null;
-  private noteGraph = new NoteGraph();
-  private boxBar?: HTMLElement;
-  private plainDrag?: { id: string; x: number; y: number; pointer: number };
-  private dispatchPointer: number | null = null;
-  private dragDropBotId: string | null = null;
-  private dragDropEyeball = false;
-  private dragCursorPt: ScreenPoint | null = null;
+  private plainDrag?: { id: string; x: number; y: number; pointer: number; dx: number; dy: number; moving: boolean };
+  private restoreNodeClick?: () => void;
+  private blockDragClick = false;
+  private consumeDragClick = (event: MouseEvent) => {
+    if (!this.blockDragClick || event.detail === 0) return;
+    this.blockDragClick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  };
   private eyeballFollowLocked = false;
   private eyeballFollowVelX = 0;
   private eyeballFollowVelY = 0;
@@ -453,20 +455,19 @@ class GraphLeafOverlay {
     this.dock = new DockPanel(this.hostEl, {
       getVersion: () => this.manager.getVersion(),
       getSettings: () => this.manager.getSettings(),
-      getAgents: () => this.manager.getAgents(),
-      getDomainFolders: () => this.manager.getDomainFolders(),
-      getPhase3Avatars: () => [], // v2.4: Phase 3 local hardware radar removed
+      getHosts: () => this.manager.getHosts(),
+      getActiveAgents: () => this.manager.getActiveAgents(),
       getActiveSessions: () => this.manager.getActiveSessions(),
       getActivityTrail: () => this.manager.getActivityTrail(),
       getOfflineBotIds: () => this.manager.getOfflineBotIds(),
       getFocusedBotId: () => this.manager.getFocusedBotId(),
-      getHealthInfo: () => this.manager.getHealthInfo(),
       isTestLoopRunning: () => this.manager.isTestLoopRunning(),
       isReplaying: () => this.manager.isReplaying(),
       getReplayProgress: () => this.manager.getReplayProgress(),
       isPresentationMode: () => this.manager.isPresentationMode(),
       isFrozen: () => this.manager.isFrozen(),
-      onMonitor: (id) => this.manager.monitor(id),
+      onScan: () => void this.scanNow(),
+      onOperations:this.manager.monitor ? ()=>this.manager.monitor?.open():undefined,
       onTogglePresentationMode: () => this.manager.togglePresentationMode(),
       onSetDockSide: (side) => void this.manager.setDockSide(side),
       onToggleRepair: () => void this.toggleRepairMode(),
@@ -474,10 +475,8 @@ class GraphLeafOverlay {
       onSelectLanguage: (lang: LangCode) => { void this.switchLanguageLive(lang); },
       onFitTribes: () => this.fitGraphToViewport(true),
       onApplyPreset: (preset) => this.manager.applyPreset(preset),
-      onToggleTest: () => this.manager.triggerTestPulse(),
       onToggleFreeze: () => this.manager.toggleFreeze(),
       onReplay: (taskId) => this.manager.replayRecentActivity(taskId),
-      onReconnect: () => this.manager.reconnectServer(),
       onToggleOverlayFlag: (flag) => void this.manager.toggleOverlayFlag(flag),
       onToggleIdlePatrol: () => void this.manager.toggleIdlePatrol(),
       onToggleNodeHealthMarkers: () => void this.manager.toggleNodeHealthMarkers(),
@@ -486,10 +485,20 @@ class GraphLeafOverlay {
       onFlyToNote: (path) => this.panToNote(path),
       onOpenNote: (path) => this.manager.openNoteByPath(path),
       onPersistDockMode: (mode) => this.manager.setPersistedDockMode(mode),
+      onToolbarPosition: position => this.manager.setToolbarPosition(position),
       onDockModeChanged: () => this.wakeLoop(),
-      onDismissLegend: () => void this.manager.dismissColorLegend(),
       onToggleAuditSubFlag: (sub) => void this.manager.toggleAuditSubFlag(sub),
-      onToggleFollowBot: (botId) => void this.manager.toggleFollowBot(botId),
+      isFollowingBot: id => !this.botFollowPaused && this.manager.getSettings().followBotId === id,
+      onToggleFollowBot: id => {
+        // Manual navigation pauses only this leaf. One click restores it
+        // without changing the selection on another open graph.
+        if (this.botFollowPaused && this.manager.getSettings().followBotId === id) {
+          this.releaseEyeballFollow();
+          this.botFollowPaused = false;
+          this.dock.syncDomState();
+          this.wakeLoop();
+        } else void this.manager.toggleFollowBot(id);
+      },
       onToggleMuteBot: (botId) => this.manager.toggleMuteBot(botId),
       isBotMuted: (botId) => this.manager.isBotMuted(botId),
       onCopyDailyReport: () => void this.manager.copyDailyWarReport(),
@@ -502,21 +511,29 @@ class GraphLeafOverlay {
 
     this.hoverCardEl = this.hostEl.createDiv({ cls: "t1p-hover-card" });
     this.jellyPopEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-jelly-inspect-pop is-hidden" });
-    this.phase1AgentBadgeEl = this.hostEl.createDiv({ cls: "t1p-p1-eyeball-badge is-hidden" });
     this.botLedgerEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-bot-ledger-pop is-hidden" });
     this.repairPanelEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-repair-panel t1p-health-panel is-hidden" });
-    this.gargantuaLegendEl = this.hostEl.createDiv({ cls: "t1p-v24-legend" });
+    const legend = this.gargantuaLegendEl = this.hostEl.createDiv({
+      cls: "t1p-v24-legend", attr: { role: "button", tabindex: "0" },
+    });
+    this.legendKeysEl = legend.createSpan({ cls: "t1p-v24-keys" });
+    const status = legend.createSpan({ cls: "t1p-v24-status" });
+    this.legendDotEl = status.createSpan({ cls: "t1p-sb-dot", attr: { "aria-hidden": "true" } });
+    this.legendStatusEl = status.createSpan();
+    setIcon(legend.createSpan({ cls: "t1p-v24-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
+    legend.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void this.manager.toggleColorLegend();
+    });
+    legend.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (!e.repeat) legend.click();
+    });
+    this.syncGraphStatus();
     this.gargantuaPillEl = this.hostEl.createDiv({ cls: "t1p-v24-core-pill is-hidden" });
     this.gargantuaPillEl.setAttribute("aria-hidden", "true");
-    this.warRoom = new V24WarRoom(this.hostEl, {
-      getModel: () => this.buildWarRoomModel(),
-      onOpenNote: (p) => this.manager.openNoteByPath(p),
-      onUndo: () => void this.handleUndoRepair(),
-      onCopyDaily: () => void this.manager.copyDailyWarReport(),
-      onSaveDaily: () => void this.manager.saveDailyWarReport(),
-      onExportDiag: () => void this.exportV24Diagnostics(),
-    });
-
     // Compact floating 5-second Codex construction replay bar (hidden unless replaying)
     this.codexReplayBarEl = this.hostEl.createDiv({ cls: "t1p-codex-replay-bar is-hidden" });
     this.codexReplayPauseBtn = this.codexReplayBarEl.createDiv({
@@ -534,7 +551,7 @@ class GraphLeafOverlay {
       cls: "t1p-crb-slider",
       attr: { type: "range", min: "0", max: "100", value: "0" },
     });
-    const crbClose = this.codexReplayBarEl.createDiv({
+    this.codexReplayCloseBtn = this.codexReplayBarEl.createDiv({
       cls: "t1p-crb-btn",
       text: "×",
       attr: { role: "button", tabindex: "0", title: getFeatureStrings(this.getLang()).replayExitTitle },
@@ -551,7 +568,7 @@ class GraphLeafOverlay {
       this.codexJellyfish.seekReplay(val);
       this.wakeLoop();
     });
-    crbClose.addEventListener("click", (e) => {
+    this.codexReplayCloseBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.codexJellyfish.stopReplay();
       this.syncCodexReplayBar();
@@ -573,10 +590,12 @@ class GraphLeafOverlay {
     this.hostPointerDownHandler = (e: PointerEvent) => this.handleHostPointerDown(e);
     this.hostPointerMoveHandler = (e: PointerEvent) => this.handleHostPointerMove(e);
     this.hostPointerUpHandler = (e: PointerEvent) => this.handleHostPointerUp(e);
-    this.hostWheelHandler = () => {
-      if (this.eyeballFollowLocked) this.releaseEyeballFollow();
+    this.hostWheelHandler = (e) => {
+      if ((e.target as Element | null)?.closest?.(`.t1p-dock, .t1p-popover, ${CHROME_EXCLUSION}, .t1p-bottom, .t1p-hover-card, .graph-controls`)) return;
+      this.noteManualViewport();
     };
     this.hostEl.addEventListener("click", this.hostClickHandler);
+    this.hostEl.addEventListener("click", this.consumeDragClick, true);
     this.hostEl.addEventListener("dblclick", this.hostDblClickHandler);
     this.hostEl.addEventListener("contextmenu", this.recordContext, true);
     this.hostEl.addEventListener("contextmenu", this.hostContextMenuHandler);
@@ -585,14 +604,17 @@ class GraphLeafOverlay {
     this.hostEl.addEventListener("pointerdown", this.hostPointerDownHandler, true);
     window.addEventListener("pointermove", this.hostPointerMoveHandler, true);
     window.addEventListener("pointerup", this.hostPointerUpHandler, true);
-    window.addEventListener("pointercancel", this.abortDispatch, true);
-    window.addEventListener("blur", this.abortDispatch);
+    window.addEventListener("pointercancel", this.abortNodeDrag, true);
+    window.addEventListener("blur", this.abortNodeDrag);
     this.hostEl.addEventListener("wheel", this.hostWheelHandler, { passive: true, capture: true });
 
     this.resizeCanvas();
     this.resizeObserver = new ResizeObserver(() => {
       if (this.destroyed) return;
       this.resizeCanvas();
+      this.dock.fitToolbar();
+      this.syncGraphStatus();
+      if (!this.jellyPopEl.hasClass("is-hidden")) this.placeEyePanel();
       this.wakeLoop();
       const w = this.hostEl.clientWidth;
       const h = this.hostEl.clientHeight;
@@ -617,6 +639,7 @@ class GraphLeafOverlay {
       }, 420);
     }
 
+    this.syncEyeStatus();
     this.wakeLoop();
   }
 
@@ -636,11 +659,15 @@ class GraphLeafOverlay {
   }
 
   public dismissOpenPopover(): boolean {
+    if (!this.jellyPopEl.hasClass("is-hidden")) {
+      this.jellyPopEl.addClass("is-hidden");
+      return true;
+    }
     return this.dock.dismissOpenPopover();
   }
 
   public setActiveEditorNode(nodePath: string | null): void {
-    (this.liveEye ?? this.codexJellyfish).setActiveEditorNode(nodePath);
+    this.codexJellyfish.setActiveEditorNode(nodePath);
     this.wakeLoop();
   }
 
@@ -671,11 +698,12 @@ class GraphLeafOverlay {
       untilMs: Date.now() + 5500,
     };
     this.crossPulse.push("local-edit", "scan", F.pulseSummonEyeball(label), 3000, "suck", resolved);
-    new Notice(F.summonEyeballNotice(label, neighbors.length), 3600);
+    new Notice(coreText(this.getLang(), "eye") + " · " + label, 3600);
     this.wakeLoop();
   }
 
   private fitEyeballAndTargets(): void {
+    this.noteManualViewport();
     try {
       const view = this.leaf.view as { renderer?: NativeGraphRendererLike } | null;
       const renderer = view?.renderer;
@@ -703,10 +731,7 @@ class GraphLeafOverlay {
       }
       const hostW = this.hostEl.clientWidth || 900;
       const hostH = this.hostEl.clientHeight || 600;
-      const dockSide = this.manager.getSettings().dockSide || "right";
-      const dockMode = this.dock.getDockMode();
-      const reserve = dockMode === "collapsed" ? 0 : dockMode === "mini" ? 64 : 264;
-      const targetCx = dockSide === "left" ? (hostW + reserve) * 0.5 : (hostW - reserve) * 0.5;
+      const targetCx = (hostW + this.dockReserve()) * 0.5;
       const targetCy = hostH * 0.5;
       const curCx = (minX + maxX) * 0.5;
       const curCy = (minY + maxY) * 0.5;
@@ -721,25 +746,6 @@ class GraphLeafOverlay {
     } catch {
       // safe no-op
     }
-  }
-
-  private openDispatchBotPickerMenu(nodeId: string, evt: MouseEvent): void {
-    const agents = this.manager.getAgents();
-    if (agents.length === 0) return;
-    if (agents.length === 1) {
-      const bot = agents[0];
-      this.manualDispatch(bot, nodeId);
-      return;
-    }
-    const menu = new Menu();
-    for (const bot of agents) {
-      menu.addItem((item) => {
-        item.setTitle(bot.name || bot.id).setIcon("send").onClick(() => {
-          this.manualDispatch(bot, nodeId);
-        });
-      });
-    }
-    menu.showAtMouseEvent(evt);
   }
 
   private handleHostDblClick(e: MouseEvent): void {
@@ -776,15 +782,12 @@ class GraphLeafOverlay {
       e.stopPropagation();
       this.hideHoverCard();
       const menu = new Menu();
-      menu.addItem(item => item.setTitle(codexText(this.getLang(),"history")).setIcon("messages-square")
-        .onClick(() => this.manager.showCodexTasks()));
-      menu.addItem(item=>item.setTitle(monitorTitle(this.getLang())).setIcon("activity").onClick(()=>this.manager.monitor()));
       menu.addItem((item) => {
-        item.setTitle(F.menuEyeballInspect).setIcon("eye").onClick(() => {
+        item.setTitle(coreText(this.getLang(), "eye")).setIcon("eye").onClick(() => {
           this.showJellyfishInspectPopover(x, y);
         });
       });
-      menu.addItem((item) => {
+      if (this.manager.isCodexAvailable()) menu.addItem((item) => {
         item.setTitle(F.menuEyeballReplay).setIcon("history").onClick(() => {
           this.codexJellyfish.startReplay();
           this.syncCodexReplayBar();
@@ -812,19 +815,7 @@ class GraphLeafOverlay {
       e.preventDefault();
       e.stopPropagation();
       this.hideHoverCard();
-      // Keep a native file menu that was already displayed by the graph renderer.
-      if (Array.from(this.hostEl.ownerDocument.querySelectorAll<HTMLElement>(".menu .menu-item-title"))
-        .some(el => el.offsetWidth > 0 && el.textContent === codexText(this.getLang(), "history"))) return;
       const menu = new Menu();
-      const selected = this.manager.codexFile(hitNodeId);
-      menu.addItem(item => item.setTitle(codexText(this.getLang(),"send")).setIcon("send")
-        .onClick(() => this.manager.requestCodex([hitNodeId],false,selected)));
-      menu.addItem(item => item.setTitle(codexText(this.getLang(),"history")).setIcon("messages-square")
-        .onClick(() => this.manager.showCodexTasks(hitNodeId, selected)));
-      if(selected)for(const mode of ["route","compare"] as const)menu.addItem(item=>
-        item.setTitle(codexText(this.getLang(),mode)).setIcon(mode==="route"?"route":"columns-2")
-          .onClick(()=>this.manager.openPair(mode,[selected])));
-      menu.addSeparator();
       this.appendGraphActions(menu, hitNodeId, x, y);
       menu.showAtMouseEvent(e);
     }
@@ -840,26 +831,8 @@ class GraphLeafOverlay {
 
   private appendGraphActions(menu: Menu, hitNodeId: string, x: number, y: number): void {
       const F = getFeatureStrings(this.getLang());
-      const file=this.manager.codexFile(hitNodeId);
-      if(file)menu.addItem(item=>item.setTitle(codexText(this.getLang(),"box")).setIcon("box-select").onClick(()=>{
-        if(this.manager.codexFile(file.path)!==file){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
-        const chosen=this.noteGraph.selected;
-        if(chosen.has(file))chosen.delete(file);else chosen.add(file);
-        this.updateSelection();this.wakeLoop();
-      }));
-      const agents = this.manager.getAgents();
-      if (agents.length > 0) {
-        for (const bot of agents.slice(0, 6)) {
-          menu.addItem((item) => {
-            item.setTitle(`${F.menuNodeDispatch}: ${bot.name || bot.id}`).setIcon("send").onClick(() => {
-              this.manualDispatch(bot, hitNodeId);
-            });
-          });
-        }
-        menu.addSeparator();
-      }
       menu.addItem((item) => {
-        item.setTitle(F.menuNodeSummonEyeball).setIcon("eye").onClick(() => {
+        item.setTitle(coreText(this.getLang(), "eye")).setIcon("eye").onClick(() => {
           this.summonEyeballToNode(hitNodeId);
         });
       });
@@ -878,11 +851,6 @@ class GraphLeafOverlay {
   }
 
   private handleHostClick(e: MouseEvent): void {
-    if (Date.now() < this.v25SuppressClickUntil) {
-      this.v25SuppressClickUntil = 0;
-      e.stopPropagation();
-      return;
-    }
     const target = e.target as HTMLElement | null;
     if (target && (target.closest(CHROME_EXCLUSION) || target.closest(".t1p-dock") || target.closest(".t1p-popover") || target.closest(".t1p-bottom") || target.closest(".t1p-hover-card"))) {
       return;
@@ -905,9 +873,6 @@ class GraphLeafOverlay {
       e.stopPropagation();
       this.hideHoverCard();
       this.showJellyfishInspectPopover(x, y);
-      void this.v25LoadUndo().then(() => {
-        if (!this.destroyed && !this.jellyPopEl.hasClass("is-hidden")) this.showJellyfishInspectPopover(x, y);
-      });
       return;
     }
 
@@ -927,7 +892,7 @@ class GraphLeafOverlay {
       return;
     }
 
-    // 0-core. Plan B: click (not drag) on the world-anchored black hole -> toggle the right war-room drawer.
+    // The black hole and the toolbar share the same health results.
     {
       const down = this.gargantuaDownPt;
       this.gargantuaDownPt = null;
@@ -935,7 +900,7 @@ class GraphLeafOverlay {
       if (moved < 6 && this.gargantuaHitAt(x, y)) {
         e.stopPropagation();
         this.hideHoverCard();
-        this.warRoom?.toggle();
+        void this.toggleRepairMode();
         this.wakeLoop();
         return;
       }
@@ -967,17 +932,7 @@ class GraphLeafOverlay {
     for (const ml of this.renderer.clickableMissingLinks) {
       if (x >= ml.x1 && x <= ml.x2 && y >= ml.y1 && y <= ml.y2) {
         e.stopPropagation();
-        this.dock.showMissingLinkPopover(
-          ml.candidate,
-          ml.cx,
-          ml.cy,
-          () => {
-            void this.manager.appendMissingLink(ml.candidate.fromPath, ml.candidate.toPath);
-          },
-          () => {
-            this.manager.dismissMissingLink(ml.candidate.key);
-          }
-        );
+        void this.openHealthResults();
         return;
       }
     }
@@ -1021,8 +976,21 @@ class GraphLeafOverlay {
     this.wakeLoop();
   }
 
+  /** A late startup timer or resize must never take the camera from a gesture or a live track. */
+  private noteManualViewport(): void {
+    this.viewportClaimed = true;
+    this.botFollowPaused = true;
+    this.releaseEyeballFollow();
+  }
+
   public fitGraphToViewport(rebalanceNodes: boolean): boolean {
-    if (this.destroyed) return false;
+    if (this.destroyed || (!rebalanceNodes && (this.viewportClaimed || this.eyeballFollowLocked ||
+        (!!this.lastFollowBot && !this.botFollowPaused)))) return false;
+    if (rebalanceNodes) {
+      this.releaseEyeballFollow();
+      this.botFollowPaused = true;
+      this.viewportClaimed = false;
+    }
     this.lastFitW = this.hostEl.clientWidth;
     this.lastFitH = this.hostEl.clientHeight;
     const galaxyRadius = this.nodeFloat.galaxy.outerRadius();
@@ -1030,8 +998,8 @@ class GraphLeafOverlay {
     const ok = applyTribalPackingAndFit(
       this.leaf,
       this.hostEl,
-      this.manager.getSettings().dockSide || "right",
-      this.dock.getDockMode(),
+      this.dock.dockEl.classList.contains("is-rail-left") ? "left" : "right",
+      this.dockReserve() ? "mini" : "collapsed",
       rebalanceNodes && !galaxyRadius,
       galaxyRadius
     );
@@ -1045,11 +1013,11 @@ class GraphLeafOverlay {
     const ok = panToNode(
       this.leaf,
       this.hostEl,
-      this.manager.getSettings().dockSide || "right",
-      this.dock.getDockMode(),
+      this.dock.dockEl.classList.contains("is-rail-left") ? "left" : "right",
+      this.dockReserve() ? "mini" : "collapsed",
       resolved
     );
-    if (ok) this.wakeLoop();
+    if (ok) { this.noteManualViewport(); this.wakeLoop(); }
   }
 
   public syncPhysics(physics: Partial<GraphPhysicsOptions>): void {
@@ -1070,8 +1038,8 @@ class GraphLeafOverlay {
       for (const arc of tracker.activeArcs()) {
         if (this.v25SeenArcs.has(arc)) continue;
         this.v25SeenArcs.add(arc);
-        const ag = this.manager.getAgents().find((x) => x.id === arc.from);
-        const color = ag?.color || "#0284c7";
+        const ag = this.manager.getActiveAgents().find((x) => x.id === arc.from);
+        const color = ag?.color || ink("cyan");
         this.renderer.addDispatchTrace(arc.from, arc.to, color, ag?.accentRgb || hexToRgbString(color));
       }
     }
@@ -1098,10 +1066,85 @@ class GraphLeafOverlay {
     this.wakeLoop();
   }
 
+  // Recognition is a gaze cue only: no synthetic events, replay entries,
+  // links or camera movement. The marker never enters the graph node map.
+  public presentHosts(hosts: readonly HostSnapshot[], sweep: boolean, hands: HostSnapshot[]): void {
+    const observer = this.codexJellyfish.getObserverName();
+    const lost = hosts.some(h => h.role === "hand" && (!h.enabled || h.status === "missing") &&
+      (observer === h.name || observer?.startsWith(h.name + " · ")));
+    if (lost && !this.manager.isTestLoopRunning() && !this.manager.isReplaying()) this.codexJellyfish.clearAll();
+    this.discoveryQueue = this.discoveryQueue.filter(cue => !cue.host ||
+      hosts.some(h => h.id === cue.host!.id && h.enabled && h.detected && h.directory === cue.host!.directory));
+    if (sweep) this.discoveryQueue.push({});
+    for (const host of hands) this.discoveryQueue.push({host});
+    this.syncDomState();
+  }
+
+  private hostProjectNote(project: string | undefined, coords: Map<string, ScreenPoint>): string | undefined {
+    if (!project) return;
+    let location = project.replace(/\\/g, "/").replace(/\/+$/, "");
+    const adapter = this.manager.getApp().vault.adapter as { getBasePath?: () => string };
+    const root = adapter.getBasePath?.().replace(/\\/g, "/").replace(/\/+$/, "");
+    if (root && location.startsWith(root + "/")) location = location.slice(root.length + 1);
+    if (!location || /^(?:\/|[a-z]:|\.\.(?:\/|$))/i.test(location)) return;
+    const segment = location.split("/").pop();
+    const paths = [location, location + ".md", location + "/" + segment + ".md", location + "/index.md"];
+    return paths.find(p => coords.has(p) && !!this.manager.markdownFile(p));
+  }
+
+  private discoveryCue(now: number, coords: Map<string, ScreenPoint>): DiscoveryCue | undefined {
+    if (!this.discoveryQueue.length) return;
+    if (this.scanPulse || this.codexJellyfish.hasWork() || this.manager.isReplaying() ||
+        this.manager.isTestLoopRunning() || this.eyeballFollowLocked || this.plainDrag?.moving || this.summonHighlight) {
+      this.discoveryQueue.length = 0;
+      return;
+    }
+    const reduced = !!this.motionPreference?.matches;
+    while (this.discoveryQueue.length) {
+      const part = this.discoveryQueue[0];
+      const duration = part.host ? 720 : reduced ? 240 : 900;
+      const elapsed = Math.max(0, now - (part.at ??= now));
+      if (elapsed >= duration) {
+        this.discoveryQueue.shift();
+        continue;
+      }
+      const progress = elapsed / duration;
+      if (!part.host) return {phase:"sweep", hostId:null, anchorKind:"none", target:null, elapsed, progress, reduced};
+      if (part.node === undefined && coords.size) part.node = this.hostProjectNote(part.host.project, coords) ?? "";
+      const point = part.node ? coords.get(part.node) : null;
+      const w = this.lastCanvasWidth, h = this.lastCanvasHeight;
+      const visible = point && point.x >= 12 && point.x <= w-12 && point.y >= 12 && point.y <= h-12;
+      const target = visible ? {x: point.x, y: point.y} : {x: w * .66, y: h * .39};
+      return {phase:"glance", hostId:part.host.id, anchorKind:visible ? "project" : "host", target, elapsed, progress, reduced};
+    }
+  }
+
+  private drawHostCue(ctx: CanvasRenderingContext2D): void {
+    const cue = this.codexJellyfish.getDiscoveryFrame();
+    const part = this.discoveryQueue[0];
+    if (!cue?.target || !part?.host || cue.hostId !== part.host.id) return;
+    const {x, y} = cue.target;
+    // A hand has no avatar, even briefly. Only highlight a real project
+    // node. Without a matching note the gaze itself is the connection cue.
+    if (cue.anchorKind !== "project" || !part.node) return;
+    const radius = this.v25BodyR(part.node) + 6;
+    ctx.save();
+    ctx.globalAlpha = cue.intensity;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = ink("cyan");
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   public syncDomState(): void {
     if (this.destroyed) return;
     this.applySoftLinksClass();
+    this.codexJellyfish.setLanguage(this.getLang());
+    this.syncEyeStatus();
     this.dock.syncDomState();
+    this.syncCodexReplayBar();
     this.syncV24Chrome();
     if (this.repairModeOpen && this.repairReport && !this.isRepairScanning && this.healthViewSig !== this.currentHealthSig()) {
       this.renderRepairPanel();
@@ -1144,8 +1187,11 @@ class GraphLeafOverlay {
   };
 
   private readonly onVisibility = (): void => {
-    if (this.hostEl.ownerDocument.hidden) this.cancelFrame();
-    else this.wakeLoop();
+    if (this.hostEl.ownerDocument.hidden) {
+      this.cancelFrame();
+    } else {
+      this.wakeLoop();
+    }
   };
 
   private cancelFrame(): void {
@@ -1176,9 +1222,9 @@ class GraphLeafOverlay {
     return matched;
   }
 
-  /** Leave the eye and its single caption clear of moving handoff badges. */
+  /** Leave the eye clear of moving handoff badges. */
   private reserveEyeSpace(pt: ScreenPoint | null): void {
-    this.labelPillBoxes = this.eyeCaptionBox ? [this.eyeCaptionBox] : [];
+    this.labelPillBoxes.length = 0;
     if (!pt) return;
     const r = this.codexJellyfish.getEyeballScreenRadius() + 10;
     this.labelPillBoxes.push({x1:pt.x-r,y1:pt.y-r,x2:pt.x+r,y2:pt.y+r});
@@ -1297,58 +1343,59 @@ class GraphLeafOverlay {
     return 1;
   }
 
-  private stepEyeballCameraFollow(perfNow: number): boolean {
-    if (!this.eyeballFollowLocked) return false;
-    const brainPt = this.codexJellyfish.getBrainScreenPoint();
-    if (!brainPt) return false;
+  private dockReserve(): number {
+    const dock = this.dock.dockEl;
+    if (!dock?.isConnected || dock.classList.contains("is-obstructed")) return 0;
+    return dock.classList.contains("is-rail-left") ? 64 : -64;
+  }
 
-    const dt = this.eyeballFollowLastPerf > 0
-      ? Math.max(0.001, Math.min(0.05, (perfNow - this.eyeballFollowLastPerf) / 1000))
-      : 0.016;
-    this.eyeballFollowLastPerf = perfNow;
-
-    try {
-      const view = this.leaf.view as unknown as {
-        renderer?: { panX?: number; panY?: number; changed?: () => void };
-      };
-      const renderer = view?.renderer;
-      if (!renderer || typeof renderer.panX !== "number" || typeof renderer.panY !== "number") {
-        return false;
-      }
-      const nativeCanvas = this.nativeGraphCanvas();
-      if (!nativeCanvas || nativeCanvas.clientWidth <= 0) return false;
-
-      const bufferRatio = nativeCanvas.width / nativeCanvas.clientWidth;
-      const hostW = this.hostEl.clientWidth;
-      const hostH = this.hostEl.clientHeight;
-      const dockSide = this.manager.getSettings().dockSide || "right";
-      const dockMode = this.dock.getDockMode();
-      const reserve = dockMode === "collapsed" ? 0 : dockMode === "mini" ? 64 : 264;
-      const cx = dockSide === "left" ? (hostW + reserve) * 0.5 : (hostW - reserve) * 0.5;
-      const cy = hostH * 0.5;
-
-      const step = stepElasticCameraFollow(
-        cx - brainPt.x,
-        cy - brainPt.y,
-        this.eyeballFollowVelX,
-        this.eyeballFollowVelY,
-        dt,
-        // Track tangential orbital speed with a damped pursuit; retain the pan speed bound.
-        { stiffness: 44, damping: 11, deadzonePx: 14 }
-      );
-      this.eyeballFollowVelX = step.vx;
-      this.eyeballFollowVelY = step.vy;
-
-      if (Math.abs(step.dx) > 0.01 || Math.abs(step.dy) > 0.01) {
-        renderer.panX += step.dx * bufferRatio;
-        renderer.panY += step.dy * bufferRatio;
-        renderer.changed?.();
-        this.codexJellyfish.nudgeScreenOffset(step.dx, step.dy);
-      }
-      return step.moving;
-    } catch {
+  private stepCameraFollow(perfNow: number, frozen: boolean): boolean {
+    const eye = this.eyeballFollowLocked;
+    const target = eye ? this.codexJellyfish.getBrainScreenPoint() :
+      (!this.botFollowPaused && this.botFollowNode ? this.lastCoords.get(this.botFollowNode) : null);
+    const m = this.frameCanvasMetrics;
+    const r = (this.leaf.view as { renderer?: NativeGraphRendererLike })?.renderer;
+    if (frozen || !target || !m || !r || typeof r.panX !== "number" || typeof r.panY !== "number" ||
+        !Number.isFinite(r.panX + r.panY + target.x + target.y)) {
+      this.lockedEyeOffset = null;
+      this.eyeballFollowLastPerf = 0;
+      this.eyeballFollowVelX = this.eyeballFollowVelY = 0;
       return false;
     }
+    const dt = this.eyeballFollowLastPerf > 0 ? (perfNow - this.eyeballFollowLastPerf) / 1000 : 0.016;
+    if (!(dt > 0)) return false;
+    this.eyeballFollowLastPerf = perfNow;
+    // Use the actually drawn camera, including a possibly lagging PIXI
+    // transform. Subtract pan already sent so no catch-up frame is counted twice.
+    const origin = this.frameOrigin;
+    const pendingX = origin ? m.offsetX + r.panX * m.invRatio - origin.x : 0;
+    const pendingY = origin ? m.offsetY + r.panY * m.invRatio - origin.y : 0;
+    const w = this.lastCanvasWidth, h = this.lastCanvasHeight;
+    // A moved or folded dock changes the usable centre. Feed the new target
+    // into the same rate-limited camera step without restarting the current batch.
+    const reserve = this.dockReserve();
+    const ex = (w + Math.max(-w * .55, Math.min(w * .55, reserve))) / 2 - target.x - pendingX;
+    const ey = h / 2 - target.y - pendingY;
+    let dx: number, dy: number;
+    if (eye) {
+      const at = origin ? {x: target.x - origin.x, y: target.y - origin.y} : null;
+      const prev = this.lockedEyeOffset;
+      const output = floats(2);
+      kernel().eye_lock(ex, ey, at && prev ? at.x - prev.x : 0, at && prev ? at.y - prev.y : 0, dt);
+      dx = output[0]; dy = output[1];
+      this.lockedEyeOffset = at;
+    } else {
+      const step = stepElasticCameraFollow(ex, ey, this.eyeballFollowVelX, this.eyeballFollowVelY, dt,
+        { stiffness: 48, damping: 14, deadzonePx: 12, maxSpeed: 630 });
+      this.eyeballFollowVelX = step.vx;
+      this.eyeballFollowVelY = step.vy;
+      dx = step.dx; dy = step.dy;
+    }
+    if (Math.abs(dx) + Math.abs(dy) <= 0.01 || !Number.isFinite(dx + dy)) return false;
+    r.panX += dx * m.bufferRatio;
+    r.panY += dy * m.bufferRatio;
+    r.changed?.();
+    return true;
   }
 
   private renderFrame(perfNow: number): boolean {
@@ -1412,14 +1459,21 @@ class GraphLeafOverlay {
     this.codexJellyfish.setKeepOutZones(this.screenGalaxyZones(coords, graphScale), this.v25Radii, !!this.motionPreference?.matches);
     {
       const l2Live = this.v25L2 && Date.now() < this.v25L2.until ? this.v25L2.path : null;
-      const dragPt = this.dragNodeId && this.dragDropEyeball ? coords.get(this.dragNodeId) ?? null : null;
-      this.codexJellyfish.setEyeContext(l2Live, dragPt);
+      this.codexJellyfish.setEyeContext(l2Live, null);
     }
     const patrolNodeIds = this.patrolActive && !this.patrolYield && this.patrolPhase !== "glide"
         ? this.patrolInspectNodes.filter((_, i) => this.patrolVesselMotion(i, this.patrolInspectNodes.length, this.frozenAt || nowMs).reach > 0.005)
         : undefined;
+    const duty=this.manager.monitor?.eye;
+    const live=duty && !this.manager.isTestLoopRunning() && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
+      (duty.ongoing.length>0 || (!!duty.completed && duty.until>nowMs));
+    this.codexJellyfish.operationInput=live?{jobs:duty.ongoing,recent:duty.until>nowMs?duty.completed:undefined,
+      coords,width:this.lastCanvasWidth,height:this.lastCanvasHeight,reduced:!!this.motionPreference?.matches}:undefined;
+    const discovery = live?undefined:this.discoveryCue(effPerf, coords);
     const hasJellyStep = this.codexJellyfish.step({
+      discovery,
       patrolNodeIds,
+      cameraOrigin: this.frameOrigin,
       perfNow: effPerf,
       nowMs,
       isDarkTheme,
@@ -1490,23 +1544,24 @@ class GraphLeafOverlay {
     const followId = settings.followBotId || "";
     if (this.lastFollowBot !== followId) {
       this.lastFollowBot = followId;
-      this.lastFollowNote = "";
+      this.lastFollowNote = this.botFollowNode = "";
+      this.botFollowPaused = false;
+      this.eyeballFollowVelX = this.eyeballFollowVelY = 0;
       if (followId && this.eyeballFollowLocked) this.releaseEyeballFollow();
     }
     if (followId && !this.eyeballFollowLocked && !frozen) {
       const fs = this.manager.getActiveSessions().get(followId);
       const fNote = fs?.outputPath || fs?.inputPath || fs?.targetQueries?.[0] || fs?.contextPaths?.[0];
-      if (!fs) this.lastFollowNote = "";
+      if (!fNote) this.lastFollowNote = this.botFollowNode = "";
       if (fNote && fNote !== this.lastFollowNote) {
         this.lastFollowNote = fNote;
-        this.panToNote(fNote);
+        this.botFollowNode = this.manager.resolveVaultPath(fNote);
       }
     }
 
     const codexSnap = this.codexJellyfish.isVisible()
       ? this.codexJellyfish.getInspectSnapshot()
       : null;
-    this.updateEyeCaption(codexSnap, nowMs);
     const activeLinkedIds = this.renderer.getActiveLinkedNodeIds(null);
     const codexIds = eyeVesselIds;
     for (const jId of codexIds) {
@@ -1525,7 +1580,7 @@ class GraphLeafOverlay {
     this.renderPhase4InsightMarkers(this.ctx, coords);
     const hasPhase2 = this.renderPhase2Visuals(this.ctx, coords);
     const hasIdlePatrol = frozen ? this.patrolActive : this.stepIdlePatrol(this.ctx, coords, effPerf, nowMs, isDarkTheme);
-    this.drawEyeballPatrolBeams(this.ctx, coords, effPerf);
+    if(!live)this.drawEyeballPatrolBeams(this.ctx, coords, effPerf);
     // Cross-engine map-fixed blood-droplet paths render BELOW the eyeball so nothing ever covers the eyeball
     const planDiff = computePlanVsActual(
       this.manager.getActiveSessions(),
@@ -1568,11 +1623,6 @@ class GraphLeafOverlay {
 
     const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
-    if(this.noteGraph.active) {
-      if(this.noteGraph.box)this.updateSelection();
-      this.noteGraph.draw(this.ctx,this.manager.getApp(),coords,nowMs,isDarkTheme,
-        id=>this.v25BodyR(id),this.lastCanvasWidth,this.lastCanvasHeight);
-    }
 
     // Phase 2: Paint eyeball STRICTLY TOPMOST above all map elements & blood-droplet paths
     this.codexJellyfish.takeBeam = null;
@@ -1584,6 +1634,7 @@ class GraphLeafOverlay {
       }
     }
     signals.draw(this.ctx,coords,this.v25Radii,effPerf,isDarkTheme,reduced,this.lastCanvasWidth,this.lastCanvasHeight);
+    if (discovery) this.drawHostCue(this.ctx);
     const hasJellyfish = hasJellyStep ? this.codexJellyfish.draw(this.ctx) : false;
     const tips = !hasJellyStep ? [] : eyeWork.length ? this.codexJellyfish.getLinkedTips() :
       patrolNodeIds?.length ? this.patrolInspectNodes.filter((id,i) => this.harvestNodes.has(id) &&
@@ -1591,7 +1642,7 @@ class GraphLeafOverlay {
     this.graphLinks.drawHarvest(this.ctx,tips,coords,this.v25Radii,isDarkTheme,
       this.lastCanvasWidth,this.lastCanvasHeight,eyeWork.length ? undefined : this.patrolCompletedEdges(tips));
     const hasEyeMarks = this.renderV25EyeMarks(this.ctx, nowMs, isDarkTheme);
-    const followMoving = this.stepEyeballCameraFollow(effPerf);
+    const followMoving = this.stepCameraFollow(effPerf, frozen);
 
     // Idle avatar hover -> faint dashed recent footprint lines
     let hasIdleFootprint = false;
@@ -1599,8 +1650,8 @@ class GraphLeafOverlay {
     if (hoveredBotId && !this.manager.getActiveSessions().has(hoveredBotId)) {
       const bPt = this.dock.getBotAnchorPoint(hoveredBotId);
       const recentNodes = this.manager.getRecentNodesForBot(hoveredBotId, 6);
-      const agent = this.manager.getAgents().find((a) => a.id === hoveredBotId);
-      const fpColor = agent?.color || "#38bdf8";
+      const agent = this.manager.getActiveAgents().find((a) => a.id === hoveredBotId);
+      const fpColor = agent?.color || ink("cyan");
       if (bPt && recentNodes.length > 0) {
         this.ctx.save();
         this.ctx.strokeStyle = fpColor;
@@ -1636,7 +1687,7 @@ class GraphLeafOverlay {
         if (srcPt) {
           const remain = Math.min(1, (this.summonHighlight.untilMs - nowMs) / 900);
           this.ctx.save();
-          this.ctx.strokeStyle = "#10b981";
+          this.ctx.strokeStyle = ink("cyan");
           this.ctx.lineWidth = 1.6;
           this.ctx.setLineDash([4, 4]);
           this.ctx.lineDashOffset = this.v25Budget.take() ? -(effPerf * 0.03) : 0;
@@ -1652,79 +1703,6 @@ class GraphLeafOverlay {
           this.ctx.restore();
           hasSummonHighlight = true;
         }
-      }
-    }
-
-    // Live Shift+drag magnetic dispatch guide beam (starts immediately on drag; snaps to Bot avatar or Codex eyeball)
-    let hasDragGuide = false;
-    if (this.dragNodeId && this.dragCursorPt) {
-      const nPt = coords.get(this.dragNodeId);
-      const brainSnap = this.dragDropEyeball ? this.codexJellyfish.getBrainScreenPoint() : null;
-      const botSnap = this.dragDropBotId ? this.dock.getBotAnchorPoint(this.dragDropBotId) : null;
-      const core = this.dragDropCore ? this.gargantuaScreen : null;
-      const endPt = brainSnap || botSnap || (core ? { x: core.sx, y: core.sy } : this.dragCursorPt);
-      if (nPt && endPt) {
-        const F = getFeatureStrings(this.getLang());
-        const lockedColor = this.dragDropEyeball ? "#22d3a8" : this.dragDropBotId ? "#34e5b8" : "#34e5b8";
-        const targetBot = this.dragDropBotId ? this.manager.getAgents().find((a) => a.id === this.dragDropBotId) : null;
-        const hintText = core
-          ? getV24Strings(this.v24Lang()).dragSnooze
-          : this.dragDropEyeball
-          ? F.dragHintEyeball
-          : targetBot
-            ? F.dragHintBot(targetBot.name)
-            : F.dragHintShiftGuide;
-        this.ctx.save();
-        const eyeR = this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS;
-        const ends = brainSnap ? trimEnds(brainSnap, nPt, eyeR * 0.8, this.v25BodyR(this.dragNodeId) + 2) : null;
-        if (ends) {
-          // Section 18: dragging a node toward the eyeball draws no line; the eyeball itself reacts.
-        } else {
-          this.ctx.beginPath();
-          this.ctx.moveTo(nPt.x, nPt.y);
-          this.ctx.lineTo(endPt.x, endPt.y);
-          this.ctx.strokeStyle = isDarkTheme ? "#34e5b8" : (this.dragDropBotId ? "#0284c7" : "#059669");
-          this.ctx.lineWidth = this.dragDropBotId || this.dragDropEyeball ? 1.8 : 1.5;
-          this.ctx.setLineDash([5, 5]);
-          this.ctx.lineDashOffset = -(effPerf * 0.045);
-          this.ctx.stroke();
-          this.ctx.setLineDash([]);
-        }
-        const ghostR = this.dragDropBotId || this.dragDropEyeball ? 8 : 5.5;
-        this.ctx.beginPath();
-        this.ctx.fillStyle = isDarkTheme ? "rgba(52, 229, 184, 0.92)" : "rgba(5, 150, 105, 0.90)";
-        this.ctx.arc(endPt.x, endPt.y, ghostR * 0.55, 0, Math.PI * 2);
-        this.ctx.fill();
-        this.ctx.beginPath();
-        this.ctx.strokeStyle = isDarkTheme ? "rgba(52, 229, 184, 0.78)" : "rgba(5, 150, 105, 0.78)";
-        this.ctx.lineWidth = 1.25;
-        this.ctx.arc(endPt.x, endPt.y, ghostR + 3, 0, Math.PI * 2);
-        this.ctx.stroke();
-        this.ctx.beginPath();
-        this.ctx.strokeStyle = isDarkTheme ? "rgba(52, 229, 184, 0.28)" : "rgba(5, 150, 105, 0.28)";
-        this.ctx.lineWidth = 0.8;
-        this.ctx.arc(endPt.x, endPt.y, ghostR + 7.5, 0, Math.PI * 2);
-        this.ctx.stroke();
-
-        const mxPill = (nPt.x + endPt.x) * 0.5;
-        const myPill = (nPt.y + endPt.y) * 0.5 - 16;
-        this.ctx.font = "600 11.5px var(--font-interface, sans-serif)";
-        const tw = this.ctx.measureText(hintText).width;
-        const pw = tw + 18;
-        const ph = 22;
-        this.ctx.fillStyle = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(255, 255, 255, 0.94)";
-        this.ctx.strokeStyle = isDarkTheme ? "rgba(34, 211, 168, 0.45)" : lockedColor;
-        this.ctx.lineWidth = 1;
-        this.ctx.beginPath();
-        this.ctx.roundRect(mxPill - pw / 2, myPill - ph / 2, pw, ph, ph * 0.5);
-        this.ctx.fill();
-        this.ctx.stroke();
-        this.ctx.fillStyle = isDarkTheme ? "#e8f3fa" : "#0f172a";
-        this.ctx.textAlign = "center";
-        this.ctx.textBaseline = "middle";
-        this.ctx.fillText(hintText, mxPill, myPill + 0.5);
-        this.ctx.restore();
-        hasDragGuide = true;
       }
     }
 
@@ -1756,27 +1734,21 @@ class GraphLeafOverlay {
     const linkFlash = this.graphLinks.render(this.ctx, native, settings.softGraphLinks, linkFocus, coords,
       native?.links || demo ? undefined : this.manager.getApp().metadataCache.resolvedLinks, effPerf, isDarkTheme, demo,
       !frozen && !reduced && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
-      !this.hostEl.ownerDocument?.hidden && !this.dragNodeId, this.harvestNodes);
+      !this.hostEl.ownerDocument?.hidden && !this.plainDrag?.moving, this.harvestNodes);
 
     const hasStaticOverlay =
-      this.noteGraph.active ||
       Boolean(settings.showHeatmap) ||
       Boolean(settings.showOrphans) ||
       Boolean(settings.showMissingLinks) ||
       Boolean(settings.showHealthAudit) ||
       Boolean(this.manager.getHumanFocusPath());
-    return linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasDragGuide || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
+    return linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
   }
 
   public ingestCodexSignal(signal: CodexJellyfishSignal): void {
-    if (this.liveEye && !signal.isTest && !signal.replayOnly) {
-      const now = Date.now();
-      this.liveEye.expireTargets(now);
-      this.liveEye.ingestSignal(signal, now);
-      return;
-    }
     const wasIdle = this.patrolActive || this.codexJellyfish.getActiveNodeIds().length === 0;
     this.codexJellyfish.ingestSignal(signal);
+    this.syncEyeStatus();
     if (signal.activityOnly || signal.replayOnly) {
       this.wakeLoop();
       return;
@@ -1807,18 +1779,17 @@ class GraphLeafOverlay {
 
   public clearCodexTestSignals(): void {
     this.demoEyes.clear();
+    this.demoRemaining = undefined;
     this.demoRequested = 0;
-    this.codexJellyfish.endTimelinePreview();
+    this.demoWrite = false;
     this.codexJellyfish.clearTestSignals();
-    if (this.liveEye) {
-      this.codexJellyfish = this.liveEye;
-      this.liveEye = undefined;
-      this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
-    }
+    this.codexJellyfish.endTimelinePreview();
     this.wakeLoop();
   }
 
   private demoEyes = new Set<string>();
+  private demoRemaining?: Set<string>;
+  private demoWrite = false;
   private demoRequested = 0;
   private demoCheckAt = 0;
 
@@ -1833,6 +1804,10 @@ class GraphLeafOverlay {
       if (p && p.x >= 6 && p.x <= this.lastCanvasWidth - 6 &&
           p.y >= 6 && p.y <= this.lastCanvasHeight - 6) visible++;
     }
+    // Auto-pan is not a user gesture. Keep the current focus until the
+    // scheduled round ends unless its files disappeared from this leaf.
+    if (this.eyeballFollowLocked && this.demoEyes.size &&
+        [...this.demoEyes].every(id => this.lastCoords.has(id))) return;
     if (visible === this.demoEyes.size && visible >= 3) return;
     if (visible === this.demoEyes.size && this.lastCoords.size <= visible) return;
     this.demoHarvest(this.demoRequested, visible === this.demoEyes.size, false);
@@ -1840,76 +1815,98 @@ class GraphLeafOverlay {
 
   /** Sample a leaf's visible file nodes. Never invent files, pull offscreen
    * targets from another leaf, or read private note text to run a demo. */
-  public pickRandomVisibleNodes(count: number, forEye = false): string[] {
+  public pickRandomVisibleNodes(count: number, forEye = false, refresh = false): string[] {
     if (this.destroyed || !this.hostEl.clientWidth || !this.hostEl.clientHeight) return [];
     const coords = this.lastCoords.size ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
     const bounds = this.hostEl.getBoundingClientRect(), dock = this.dock.dockEl.getBoundingClientRect();
     const ids: string[] = [];
+    const tracking = forEye && this.eyeballFollowLocked;
     const busy = forEye ? this.renderer.getActiveLinkedNodeIds(null) : null;
     const rows = floats(Math.max(4,4 * coords.size));
     for (const [id,pt] of coords) {
+      if (forEye && this.demoRemaining && !this.demoRemaining.has(id) &&
+          !(refresh && this.demoEyes.has(id))) continue;
       const {x,y} = pt;
-      if (!(x >= 6 && x <= bounds.width-6 && y >= 6 && y <= bounds.height-6)) continue;
-      if (!this.manager.codexFile(id)) continue;
+      const visible = x >= 6 && x <= bounds.width-6 && y >= 6 && y <= bounds.height-6;
+      if (!visible && !tracking) continue;
+      if (!this.manager.markdownFile(id)) continue;
       const behind = x + bounds.left > dock.left - 8 && x + bounds.left < dock.right + 8 &&
         y + bounds.top > dock.top - 8 && y + bounds.top < dock.bottom + 8;
-      const cost = (behind ? 8 : 0) + (busy?.has(id) ? 2.7 : 0) + (this.demoEyes.has(id) ? (forEye ? 0.85 : 4) : 0);
+      // A locked close-up can contain no files. Follow the nearest real
+      // offscreen tips in this graph rather than clearing the live demo.
+      const outside = visible ? 0 : 16 + Math.hypot(x - bounds.width/2, y - bounds.height/2) / 80;
+      const cost = outside + (behind ? 8 : 0) + (busy?.has(id) ? 2.7 : 0) + (this.demoEyes.has(id) ? (forEye ? 0.85 : 4) : 0);
       const i = ids.length * 4;
       ids.push(id);
       rows[i]=x; rows[i+1]=y; rows[i+2]=cost; rows[i+3]=Math.random();
+    }
+    if (forEye && !refresh) {
+      this.demoRemaining ??= new Set(ids);
+      count = kernel().demo_batch_size(ids.length, count);
     }
     const n = kernel().demo_targets(ids.length, count, Math.min(bounds.width,bounds.height) * 0.26);
     return Array.from({length:n}, (_,i)=>ids[rows[i]]);
   }
 
-  public demoHarvest(count: number, expandOnly = false, newBatch = true): void {
-    if (!this.liveEye) {
-      this.codexJellyfish.stopReplay();
-      this.liveEye = this.codexJellyfish;
-      this.codexJellyfish = new CodexJellyfishRenderer();
-      this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
+  public demoHarvest(count: number, expandOnly = false, newBatch = true): number {
+    const paths = this.pickRandomVisibleNodes(count, true, !newBatch);
+    if (expandOnly && paths.length <= this.demoEyes.size) return this.demoEyes.size;
+    if (!paths.length) {
+      if (newBatch) {
+        this.demoRemaining = new Set();
+        this.demoRequested = 0;
+      }
+      this.demoEyes.clear();
+      this.codexJellyfish.clearTestSignals();
+      this.codexJellyfish.endTimelinePreview();
+      return 0;
     }
-    const paths = this.pickRandomVisibleNodes(count, true);
-    if (expandOnly && paths.length <= this.demoEyes.size) return;
+    if (!this.demoRequested) this.codexJellyfish.stopReplay();
+    for (const path of paths) this.demoRemaining?.delete(path);
     this.demoRequested = count;
     this.demoCheckAt = performance.now() + 900;
-    const demoRound = newBatch && (paths.length !== this.demoEyes.size || paths.some(id => !this.demoEyes.has(id)));
+    const demoRound = newBatch;
+    // Advance direction on a scheduled demo batch only. Viewport
+    // replacements keep the current action. No demo signal edits a note.
+    if (newBatch) this.demoWrite = !!this.demoEyes.size && !this.demoWrite;
     this.demoEyes = new Set(paths);
-    if (!paths.length) { this.codexJellyfish.clearTestSignals(); return; }
     this.ingestCodexSignal({
-      state:"reading", isTest:true, demoRound, ttlMs:12000,
-      label:getRuntimeStrings(this.getLang()).demoHarvestLabel + " ×" + paths.length,
-      targets:paths.map(query=>({query, label:basenameOf(query), mode:"read", dashed:false})),
+      state:this.demoWrite ? "writing" : "reading", isTest:true, replayOnly:true, demoRound, ttlMs:12000,
+      label:(this.demoWrite ? getStrings(this.getLang()).writing : getRuntimeStrings(this.getLang()).demoHarvestLabel) + " ×" + paths.length,
+      targets:paths.map(query=>({query, label:basenameOf(query), mode:this.demoWrite ? "write" : "read", dashed:false})),
     });
+    return paths.length;
   }
 
   private toggleEyeballFollow(): void {
     this.eyeballFollowLocked = !this.eyeballFollowLocked;
+    this.lockedEyeOffset = null;
+    this.botFollowPaused = true;
+    this.viewportClaimed = true;
     this.eyeballFollowVelX = 0;
     this.eyeballFollowVelY = 0;
-    this.eyeballFollowLastPerf = performance.now();
+    this.eyeballFollowLastPerf = 0;
     this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked);
     this.wakeLoop();
   }
 
   private screenGalaxyZones(coords: Map<string, { x: number; y: number }>, scale: number): EyeballZones | null {
     const g = this.nodeFloat.galaxy.zones();
-    if (!g) return null;
+    this.frameOrigin = null;
     const nodes = (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer?.nodes;
     if (!Array.isArray(nodes)) return null;
-    const w = this.lastCanvasWidth, h = this.lastCanvasHeight;
-    let ref: { x: number; y: number } | null = null;
-    let rc: { x: number; y: number } | null = null;
-    let bestD = Infinity;
-    for (const n of nodes) {
+    // The same native node in world and screen coordinates supplies the
+    // true origin. A rotating arm must not be mistaken for a camera pan.
+    if (this.lastCoordTier !== "circle.getGlobalPosition") for (const n of nodes) {
       if (!n || typeof n.id !== "string" || typeof n.x !== "number" || typeof n.y !== "number") continue;
-      const c = coords.get(n.id);
-      if (!c) continue;
-      const d = Math.hypot(c.x - w / 2, c.y - h / 2);
-      if (d < bestD) { bestD = d; ref = { x: n.x, y: n.y }; rc = c; }
+      const pt = coords.get(n.id);
+      if (!pt || !Number.isFinite(n.x+n.y+pt.x+pt.y)) continue;
+      this.frameOrigin = { x: pt.x - n.x * scale, y: pt.y - n.y * scale };
+      break;
     }
-    if (!ref || !rc) return null;
-    const ox = rc.x - ref.x * scale, oy = rc.y - ref.y * scale;
+    this.frameOrigin ??= this.graphWorldToScreen({x:0, y:0});
+    if (!g || !this.frameOrigin) return null;
+    const {x: ox, y: oy} = this.frameOrigin;
     return { owner: g.owner, zones: g.zones.map((z) => ({ key: z.key, x: ox + z.x * scale, y: oy + z.y * scale, r: z.r * scale })) };
   }
 
@@ -1939,7 +1936,6 @@ class GraphLeafOverlay {
 
   public markHealthDirty(): void {
     this.ambientHealthDirty = true;
-    this.v25L1Pending = true;
   }
 
   public destroy(): void {
@@ -1967,6 +1963,9 @@ class GraphLeafOverlay {
     this.resizeObserver = null;
     this.hideHoverCard();
     this.hostEl.removeEventListener("click", this.hostClickHandler);
+    this.restoreNodeClick?.();
+    this.endPlainGrab();
+    this.hostEl.removeEventListener("click", this.consumeDragClick, true);
     this.hostEl.removeEventListener("dblclick", this.hostDblClickHandler);
     this.hostEl.removeEventListener("contextmenu", this.recordContext, true);
     this.hostEl.removeEventListener("contextmenu", this.hostContextMenuHandler);
@@ -1975,8 +1974,8 @@ class GraphLeafOverlay {
     this.hostEl.removeEventListener("pointerdown", this.hostPointerDownHandler, true);
     window.removeEventListener("pointermove", this.hostPointerMoveHandler, true);
     window.removeEventListener("pointerup", this.hostPointerUpHandler, true);
-    window.removeEventListener("pointercancel", this.abortDispatch, true);
-    window.removeEventListener("blur", this.abortDispatch);
+    window.removeEventListener("pointercancel", this.abortNodeDrag, true);
+    window.removeEventListener("blur", this.abortNodeDrag);
     this.hostEl.removeEventListener("wheel", this.hostWheelHandler, true);
     this.hostEl.removeClass("t1p-graph-host");
     this.hostEl.removeClass("t1p-soft-links");
@@ -1984,23 +1983,18 @@ class GraphLeafOverlay {
     this.nodeFloat.reset({ view: this.mountedView });
     this.renderer.clearAll();
     this.codexJellyfish.clearAll();
-    this.liveEye?.clearAll();
-    this.liveEye = undefined;
     this.dock.destroy();
     this.hoverCardEl.remove();
     this.jellyPopEl.remove();
-    this.phase1AgentBadgeEl?.remove();
     this.botLedgerEl.remove();
     this.codexReplayBarEl.remove();
     this.repairPanelEl.remove();
     this.healedFlashes.clear();
     this.crossPulse.clear();
     this.canvasEl.remove();
-    this.boxBar?.remove();
     this.gargantuaCanvasEl?.remove();
     this.gargantuaLegendEl?.remove();
     this.gargantuaPillEl?.remove();
-    this.warRoom?.destroy();
   }
 
   private cancelHoverLeaveTimer(): void {
@@ -2025,7 +2019,7 @@ class GraphLeafOverlay {
   }
 
   private handleHostMouseMove(e: MouseEvent): void {
-    if (this.destroyed || this.lastCoords.size === 0) return;
+    if (this.destroyed || this.plainDrag?.moving || this.lastCoords.size === 0) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest(".t1p-hover-card")) {
       this.cancelHoverLeaveTimer();
@@ -2136,20 +2130,31 @@ class GraphLeafOverlay {
     this.hoverCardEl.style.removeProperty("width");
     this.hoverCardEl.empty();
     const head = this.hoverCardEl.createDiv({ cls: "t1p-hc-head" });
-    head.createSpan({ cls: "t1p-hc-title", text: info.title });
+    const observed = this.observingCodex();
+    head.createSpan({ cls: "t1p-hc-title", text: observed ? info.title : coreText(this.getLang(), "eye") });
     const badges = head.createDiv({ cls: "t1p-hc-badges" });
-    if (info.isTest) badges.createSpan({ cls: "t1p-hc-tag is-warn", text: getFeatureStrings(this.getLang()).badgeDemo });
-    if (info.alertReason) badges.createSpan({ cls: "t1p-hc-tag is-danger", text: getFeatureStrings(this.getLang()).badgeAxisAlert });
-    this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.contextLoadPct >= 0 ? getFeatureStrings(this.getLang()).contextLoad(info.stateLabel, info.contextLoadPct) : info.stateLabel + " · —" });
-    if (info.detail) {
-      this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.detail });
+    const lang = this.getLang(), F = getFeatureStrings(lang);
+    if (this.manager.isReplaying() || this.codexJellyfish.isReplaying()) {
+      badges.createSpan({ cls: "t1p-hc-tag", text: getStrings(lang).replay });
+    } else if (this.manager.isTestLoopRunning()) {
+      badges.createSpan({ cls: "t1p-hc-tag is-warn", text: F.badgeDemo + (this.demoEyes.size ? " · " + this.demoEyes.size : "") });
+      this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: F.demoEyeHint });
+    } else if (this.patrolActive || this.isRepairScanning) {
+      badges.createSpan({ cls: "t1p-hc-tag", text: coreText(lang, "scanning") });
     }
-    if (info.alertReason) {
+    const follow = this.codexJellyfish.followCaption(Date.now());
+    if (follow) this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: follow });
+    if (observed && info.alertReason) badges.createSpan({ cls: "t1p-hc-tag is-danger", text: F.badgeAxisAlert });
+    if (observed) {
+      this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.contextLoadPct >= 0 ? F.contextLoad(info.stateLabel, info.contextLoadPct) : info.stateLabel });
+      if (info.detail) this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: info.detail });
+    }
+    if (observed && info.alertReason) {
       this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: `⚠ ${info.alertReason}` });
     }
-    if (info.targets.length > 0) {
+    if ((observed || this.manager.isTestLoopRunning()) && info.targets.length > 0) {
       const tText = info.targets
-        .map((t) => { const F = getFeatureStrings(this.getLang()); return `${t.mode === "read" ? F.ledgerRead : t.mode === "amber" ? F.ledgerExternal : F.ledgerWrite}:${t.label}`; })
+        .map((t) => `${t.mode === "read" ? F.ledgerRead : t.mode === "amber" ? F.ledgerExternal : F.ledgerWrite}:${t.label}`)
         .join(" · ");
       this.hoverCardEl.createDiv({ cls: "t1p-hc-meta", text: tText });
     }
@@ -2242,16 +2247,15 @@ class GraphLeafOverlay {
     if (touchers.length > 0) {
       side.createDiv({ cls: "t1p-v25-hc-note", text: V.recentTouch });
       const row = side.createDiv({ cls: "t1p-v25-touch-row" });
-      const agents = this.manager.getAgents();
+      const agents = this.manager.getActiveAgents();
       for (const t of touchers) {
         const ag = agents.find((a) => a.id === t.id);
         const av = row.createSpan({ cls: "t1p-v25-touch-av", attr: { title: t.name } });
         if (ag?.avatarUrl) {
           const img = av.createEl("img", { attr: { src: ag.avatarUrl, alt: t.name } });
-          img.addEventListener("error", () => { img.remove(); av.setText(extractFallbackGlyph(t.name, t.id)); });
+          img.addEventListener("error", () => { img.remove(); setIcon(av, "bot"); });
         } else {
-          av.setText(extractFallbackGlyph(t.name, t.id));
-          av.style.background = ag?.color || t.color || pal.off;
+          setIcon(av, "bot");
         }
       }
     }
@@ -2272,10 +2276,8 @@ class GraphLeafOverlay {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); btn.click(); }
       });
     };
-    action("eye", F.hcBtnSummon, () => { this.summonEyeballToNode(snap.path); this.hideHoverCard(); });
-    action("send", F.hcBtnDispatch, (e) => this.openDispatchBotPickerMenu(snap.path, e));
-    const origin = this.manager.codexFile(snap.path);
-    action("messages-square", codexText(this.getLang(), "history"), () => { this.hideHoverCard(); this.manager.showCodexTasks(snap.path, origin) });
+    action("eye", coreText(this.getLang(), "eye"), () => { this.summonEyeballToNode(snap.path); this.hideHoverCard(); });
+    action("heart-pulse", coreText(this.getLang(), "results"), () => { this.hideHoverCard(); void this.openHealthResults(); });
     action("clock", F.hcBtnTrace, () => {
       const entries = this.manager.getNodeTouchHistory(snap.path);
       const total = this.manager.getNodeTotalTouchCount(snap.path);
@@ -2354,7 +2356,7 @@ class GraphLeafOverlay {
   }
 
   private showBotLedgerPopover(botId: string): void {
-    const agent = this.manager.getAgents().find((a) => a.id === botId);
+    const agent = this.manager.getActiveAgents().find((a) => a.id === botId);
     if (!agent) return;
     this.jellyPopEl.addClass("is-hidden");
     this.botLedgerEl.empty();
@@ -2441,24 +2443,6 @@ class GraphLeafOverlay {
     }
 
     const actions = this.botLedgerEl.createDiv({ cls: "t1p-ip-actions" });
-    const watch = actions.createDiv({text:monitorTitle(this.getLang()),cls:"t1p-ip-btn",attr:{role:"button",tabindex:"0"}});
-    watch.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();watch.click()}});
-    watch.addEventListener("click",e=>{e.stopPropagation();this.manager.monitor(agent.id)});
-    const copyCtxBtn = actions.createDiv({
-      cls: "t1p-ip-btn",
-      text: getFeatureStrings(this.getLang()).btnCopyAudit,
-      attr: { role: "button", tabindex: "0" },
-    });
-    copyCtxBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const paths = [
-        ...(sess?.writeTargets || []),
-        ...(sess?.readTargets || []),
-        ...trail.map((r) => r.notePath).filter(Boolean),
-      ];
-      void dispatchNodesToBot(this.manager.getApp(), agent, paths, getFeatureStrings(this.getLang()).dispatchCheckPrompt, this.getLang());
-    });
-
     const unfocusBtn = actions.createDiv({
       cls: "t1p-ip-btn",
       text: getFeatureStrings(this.getLang()).btnClearSolo,
@@ -2470,25 +2454,20 @@ class GraphLeafOverlay {
       this.botLedgerEl.addClass("is-hidden");
     });
 
-    const side = this.manager.getSettings().dockSide || "right";
+    const side = this.manager.getSettings().dockSide || "left";
     this.botLedgerEl.toggleClass("is-left-dock", side === "left");
     this.botLedgerEl.removeClass("is-hidden");
   }
 
-  private phase1DispatchBot = "";
 
   private p4Ack = new P4AckStore();
   private p4ShowHidden = false;
 
   private p4Inputs(): P4Inputs {
     const p1 = this.manager.phase1;
-    const p3 = this.manager.phase3;
     return {
-      health: p1 ? p1.findings : undefined,
       conflicts: p1 ? p1.getConflicts() : undefined,
       sessions: this.manager.getActiveSessions(),
-      radar: p3 ? p3.snapshot : null,
-      platform: p3 ? p3.snapshot.avatars : [],
       isBlocked: isBlockedOrAwaiting,
       gotchas: this.manager.phase4i ? this.manager.phase4i.gotchas : undefined,
       similar: this.manager.phase4i ? this.manager.phase4i.similar : undefined,
@@ -2502,7 +2481,7 @@ class GraphLeafOverlay {
       conflict: F.conflict, error: F.error, blocked: F.blocked, portDown: F.portDown, testsFailed: F.testsFailed,
       buildFailed: F.buildFailed, diskLow: F.diskLow, cpuHigh: F.cpuHigh, memHigh: F.memHigh,
     };
-    if (a.source === "gotcha") return F.srcGotcha + " \u00b7 " + F.gotchaAlert + " \u00b7 " + a.detail;
+    if (a.source === "gotcha") return F.srcGotcha + " \u00b7 " + a.detail;
     if (a.source === "duplicate") return F.srcDuplicate + " \u00b7 " + F.duplicateAlert + " \u00b7 " + base;
     const srcMap: Record<string, string> = { conflict: F.srcConflict, blocked: F.srcBlocked, radar: F.srcRadar, platform: F.srcPlatform };
     const what = codeMap[a.code] || (F.srcPlatform + " \u00b7 " + a.code);
@@ -2517,24 +2496,22 @@ class GraphLeafOverlay {
     const lang = this.getLang();
     const F = getPhase4Strings(lang);
     const inp = this.p4Inputs();
-    const sec = this.jellyPopEl.createDiv({ cls: "t1p-p4-center" });
+    const sec = this.eyePane.createDiv({ cls: "t1p-p4-center" });
 
     if (st.phase4Overview !== false) {
       const ov = buildOverview(inp);
       const strip = sec.createDiv({ cls: "t1p-p4-overview" });
       strip.createDiv({ cls: "t1p-p4-title", text: F.ovTitle });
       const chips = strip.createDiv({ cls: "t1p-p4-chips" });
-      const chip = (text: string, cls = "") => chips.createSpan({ cls: "t1p-p4-chip " + cls, text });
-      chip(F.ovHealth(ov.healthNotes), ov.healthNotes ? "is-warn" : "");
-      chip(F.ovConflicts(ov.conflicts), ov.conflicts ? "is-alert" : "");
-      chip(F.ovActive(ov.activeSessions));
-      if (ov.portsTotal) chip(F.ovPorts(ov.portsUp) + "/" + ov.portsTotal, ov.portsUp < ov.portsTotal ? "is-warn" : "");
-      if (ov.gitDirty !== null) chip(F.ovGit(ov.gitDirty), ov.gitDirty ? "is-warn" : "");
-      if (ov.passRate !== null) chip(F.ovPass(ov.passRate), ov.passRate < 100 ? "is-alert" : "");
-      if (ov.diskFreePct !== null) chip(F.ovDisk(ov.diskFreePct), ov.diskFreePct <= 15 ? "is-warn" : "");
-      if (ov.platformTotal) chip(F.ovPlatform(ov.platformOnline) + "/" + ov.platformTotal);
-      if (st.phase4GotchaRadar !== false) chip(F.ovGotchas(ov.gotchaClusters), ov.gotchaClusters ? "is-warn" : "");
-      if (st.phase4SimilarNotes !== false) chip(F.ovSimilar(ov.similarPairs));
+      const chip = (icon: string, n: number | string, label: string, cls = "") => {
+        const stat = chips.createSpan({cls: "t1p-p4-chip " + cls, attr: {title: label, "aria-label": label, role: "img"}});
+        setIcon(stat.createSpan(), icon);
+        stat.createSpan({text: String(n)});
+      };
+      chip("alert-triangle", ov.conflicts, F.ovConflicts(ov.conflicts), ov.conflicts ? "is-alert" : "");
+      chip("users", ov.activeSessions, F.ovActive(ov.activeSessions));
+      if (st.phase4GotchaRadar !== false) chip("repeat", ov.gotchaClusters, F.ovGotchas(ov.gotchaClusters), ov.gotchaClusters ? "is-warn" : "");
+      if (st.phase4SimilarNotes !== false) chip("copy", ov.similarPairs, F.ovSimilar(ov.similarPairs));
     }
 
     if (st.phase4AlertCenter === false) return;
@@ -2542,32 +2519,33 @@ class GraphLeafOverlay {
     const all = collectAlerts(inp, st, now);
     this.p4Ack.prune(all, now);
     const visible = this.p4ShowHidden ? all : this.p4Ack.visible(all, now);
-    const hidden = this.p4Ack.hiddenCount(all, now);
+    const hidden = this.p4ShowHidden ? this.p4Ack.hiddenCount(all, now) : all.length - visible.length;
     const counts = countBySeverity(visible);
     const worst = worstP4(visible);
 
     const head = sec.createDiv({ cls: "t1p-p4-head" });
     head.createSpan({ cls: "t1p-p4-title", text: F.centerTitle });
-    head.createSpan({ cls: "t1p-p4-pill is-" + worst, text: visible.length ? String(counts.alert) + " / " + String(counts.warn) : F.noAlerts });
-    const rerender = () => {
-      const y = this.jellyPopEl.style.top;
-      void y;
-      this.showJellyfishInspectPopover(this.p4LastMx, this.p4LastMy);
-    };
+    const severity = getPhase1Strings(lang);
+    const totals = severity.sevAlert + " " + counts.alert + " · " + severity.sevWarn + " " + counts.warn + " · " + F.centerTitle + " " + counts.total;
+    head.createSpan({ cls: "t1p-p4-pill is-" + worst, text: String(counts.total), attr: {title: totals, "aria-label": totals} });
+    if (counts.total) this.eyeBar(sec, [[counts.alert, "error"], [counts.warn, "amber"], [counts.info, "read"]], totals);
+    const rerender = () => this.showJellyfishInspectPopover(this.p4LastMx, this.p4LastMy);
     if (visible.length) {
       const list = sec.createDiv({ cls: "t1p-p4-list" });
       for (const a of visible.slice(0, 30)) {
         const row = list.createDiv({ cls: "t1p-p4-row is-" + a.severity, attr: { "data-alert-key": a.key } });
         row.createSpan({ cls: "t1p-p4-dot" });
-        const txt = row.createSpan({ cls: "t1p-p4-text", text: this.p4Label(a, F, lang) + (a.detail && a.source !== "health" ? " \u00b7 " + a.detail : "") });
-        txt.setAttribute("title", a.subject);
+        const txt = row.createSpan({ cls: "t1p-p4-text", text: this.p4Label(a, F, lang) + (a.detail && a.source !== "health" && a.source !== "gotcha" ? " \u00b7 " + a.detail : "") });
+        txt.setAttribute("title", txt.textContent + " · " + a.subject);
         if (a.source === "health" || a.source === "conflict" || a.source === "gotcha" || a.source === "duplicate") {
           row.addClass("is-clickable");
+          txt.setAttribute("role","button");
+          txt.tabIndex = 0;
           row.addEventListener("click", (e) => { e.stopPropagation(); this.manager.openNoteByPath(a.subject); });
         }
-        const ack = row.createSpan({ cls: "t1p-p4-btn", text: "\u2713", attr: { role: "button", tabindex: "0", title: F.ack, "aria-label": F.ack } });
+        const ack = this.eyeButton(row, "check", F.ack, "t1p-p4-btn");
         ack.addEventListener("click", (e) => { e.stopPropagation(); this.p4Ack.acknowledge(a.key); rerender(); });
-        const snz = row.createSpan({ cls: "t1p-p4-btn", text: "\u23f8", attr: { role: "button", tabindex: "0", title: F.snooze, "aria-label": F.snooze } });
+        const snz = this.eyeButton(row, "pause", F.snooze, "t1p-p4-btn");
         snz.addEventListener("click", (e) => { e.stopPropagation(); this.p4Ack.snooze(a.key, st.phase4SnoozeMin ?? 30); rerender(); });
       }
     } else {
@@ -2593,108 +2571,6 @@ class GraphLeafOverlay {
       });
     }
   }
-
-  private renderPhase3RadarSection(): void {
-    const rt = this.manager.phase3;
-    const st = this.manager.getSettings();
-    if (!rt || st.phase3Enabled === false) return;
-    const R = getPhase3Strings(this.getLang());
-    const snap = rt.snapshot;
-    const sec = this.jellyPopEl.createDiv({ cls: "t1p-p3-radar" });
-    const sevText = (v: RadarSeverity) => (v === "ok" ? R.sevOk : v === "warn" ? R.sevWarn : v === "alert" ? R.sevAlert : R.sevUnknown);
-    const head = sec.createDiv({ cls: "t1p-p3-radar-head" });
-    head.createSpan({ cls: "t1p-p3-radar-title", text: R.radarSection });
-    const overall = snap.available ? radarOverall(snap) : "unknown";
-    head.createSpan({ cls: "t1p-p3-pill is-" + overall, text: snap.available ? sevText(overall) : R.unavailable });
-    if (!snap.available) return;
-    const row = (label: string, value: string, sev: RadarSeverity) => {
-      const r = sec.createDiv({ cls: "t1p-p3-row is-" + sev });
-      r.createSpan({ cls: "t1p-p3-row-label", text: label });
-      r.createSpan({ cls: "t1p-p3-row-value", text: value });
-    };
-    if (snap.ports.length) {
-      const down = snap.ports.filter((p) => p.up === false).length;
-      row(R.rPorts, snap.ports.map((p) => p.label + (p.up === null ? " ?" : p.up ? " \u25cf" : " \u25cb")).join("  "), down ? "warn" : "ok");
-    }
-    if (snap.git) row(R.rGit, snap.git.dirty === 0 ? R.gitClean : R.gitDirty(snap.git.dirty) + (snap.git.branch ? " \u00b7 " + snap.git.branch : ""), snap.git.dirty > 0 ? "warn" : "ok");
-    if (snap.tests) {
-      const t = snap.tests;
-      const parts: string[] = [];
-      if (t.passRate !== null) parts.push(R.passRate(t.passRate) + (t.tests !== null ? " (" + (t.pass ?? 0) + "/" + t.tests + ")" : ""));
-      if (t.buildOk !== null) parts.push(R.rBuild + ": " + (t.buildOk ? R.sevOk : R.sevAlert));
-      row(R.rTests, parts.join(" \u00b7 ") || R.sevUnknown, testSeverity(t));
-    }
-    const res = snap.resources;
-    const v = snap.resourceVerdict;
-    if (res.cpuPct !== null) row(R.rCpu, res.cpuPct + "%", v.cpu);
-    if (res.memPct !== null) row(R.rMem, res.memPct + "%", v.mem);
-    if (res.diskFreePct !== null) row(R.rDisk, res.diskFreePct + "%" + (res.diskFreeGb !== null ? " \u00b7 " + res.diskFreeGb + " GB" : ""), v.disk);
-    if (snap.hotChanges.length) row(R.rHot, R.hotCount(snap.hotChanges.length), "ok");
-  }
-
-  private renderPhase1PopoverSection(): void {
-    const p1 = this.manager.phase1;
-    if (!p1) return;
-    const lang = this.getLang();
-    const P = getPhase1Strings(lang);
-    const sec = this.jellyPopEl.createDiv({ cls: "t1p-p1-section" });
-    const agentName = p1.activeAgentName();
-    const agentRow = sec.createDiv({ cls: "t1p-p1-agent" });
-    agentRow.createSpan({ cls: "t1p-p1-agent-label", text: P.activeAgent + ": " });
-    agentRow.createSpan({ cls: "t1p-ip-badge t1p-p1-agent-badge" + (agentName ? " is-read" : ""), text: agentName || P.noAgent });
-
-    sec.createDiv({ cls: "t1p-p1-title", text: P.healthSection });
-    const entries = [...p1.findings.entries()].sort((a, b) => {
-      const sa = a[1].some((f) => f.severity === "alert") ? 0 : 1;
-      const sb = b[1].some((f) => f.severity === "alert") ? 0 : 1;
-      return sa - sb || (a[0] < b[0] ? -1 : 1);
-    });
-    const conflicts = p1.getConflicts();
-    const conflictPaths = Array.from(new Set(conflicts.map((c) => c.path)));
-    if (entries.length === 0 && conflictPaths.length === 0) {
-      sec.createDiv({ cls: "t1p-ip-ok", text: P.noFindings });
-    }
-    const settings = this.manager.getSettings();
-    const agents = this.manager.getAgents();
-    const addDispatch = (parent: HTMLElement, path: string) => {
-      if (settings.synergyDispatch === false || agents.length === 0) return;
-      const wrap = parent.createDiv({ cls: "t1p-p1-dispatch" });
-      const sel = wrap.createEl("select", { cls: "dropdown t1p-p1-bot-select", attr: { "aria-label": P.dispatchTo, title: P.dispatchTo } });
-      for (const a of agents) {
-        const o = sel.createEl("option", { text: a.name || a.id, value: a.id });
-        if (a.id === this.phase1DispatchBot) o.selected = true;
-      }
-      sel.addEventListener("change", (e) => { e.stopPropagation(); this.phase1DispatchBot = sel.value; });
-      sel.addEventListener("click", (e) => e.stopPropagation());
-      const btn = wrap.createDiv({ cls: "t1p-ip-mini t1p-p1-dispatch-btn", text: P.dispatchBtn, attr: { role: "button", tabindex: "0" } });
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const bot = agents.find((a) => a.id === sel.value) || agents[0];
-        void p1.dispatchIssue(bot, path);
-      });
-    };
-    const list = sec.createDiv({ cls: "t1p-p1-list" });
-    for (const [path, fs] of entries.slice(0, 12)) {
-      const alert = fs.some((f) => f.severity === "alert");
-      const row = list.createDiv({ cls: "t1p-p1-row " + (alert ? "is-alert" : "is-warn") });
-      const top = row.createDiv({ cls: "t1p-p1-row-top" });
-      top.createSpan({ cls: "t1p-ip-badge " + (alert ? "is-danger" : "is-warn"), text: alert ? P.sevAlert : P.sevWarn });
-      const link = top.createSpan({ cls: "t1p-ip-link", text: path.split("/").pop() || path, attr: { role: "button", tabindex: "0", title: path } });
-      link.addEventListener("click", (e) => { e.stopPropagation(); this.manager.openNoteByPath(path); });
-      row.createDiv({ cls: "t1p-p1-anoms", text: fs.map((f) => findingLabel(f, lang)).join(" · ") });
-      addDispatch(row, path);
-    }
-    if (conflictPaths.length > 0) {
-      sec.createDiv({ cls: "t1p-p1-title", text: P.conflictsTitle });
-      for (const cp of conflictPaths.slice(-6).reverse()) {
-        const c = conflicts.filter((x) => x.path === cp).slice(-1)[0];
-        const row = sec.createDiv({ cls: "t1p-p1-row is-alert" });
-        row.createDiv({ cls: "t1p-p1-anoms", text: P.conflictToast(cp.split("/").pop() || cp, c.actors.map((a) => a.name).join(" + ")) });
-        addDispatch(row, cp);
-      }
-    }
-  }
-
 
   private renderPhase4InsightMarkers(ctx: CanvasRenderingContext2D, coords: Map<string, { x: number; y: number }>): void {
     const st = this.manager.getSettings();
@@ -2725,65 +2601,83 @@ class GraphLeafOverlay {
     if (!rt || st.phase4Enabled === false) return;
     const F = getPhase4Strings(this.getLang());
     const base = (p: string) => p.split("/").pop()?.replace(/\.md$/i, "") || p;
-    const sec = this.jellyPopEl.createDiv({ cls: "t1p-p4-insights" });
-    const head = sec.createDiv({ cls: "t1p-p4-head" });
-    head.createSpan({ cls: "t1p-p4-title", text: F.insightsTitle });
-    const rs = head.createSpan({ cls: "t1p-p4-action", text: F.rescan, attr: { role: "button", tabindex: "0" } });
+    const sec = this.eyePane.createDiv({ cls: "t1p-p4-insights" });
+    const head = this.eyePane.querySelector<HTMLElement>(".t1p-eye-heading") || sec;
+    const rs = this.eyeButton(head, "refresh-cw", F.rescan, "t1p-p4-action");
     rs.addEventListener("click", (e) => {
       e.stopPropagation();
-      void rt.scan().then(() => this.showJellyfishInspectPopover(this.p4LastMx, this.p4LastMy));
+      if (rt.scanning) return;
+      rs.setAttribute("aria-busy", "true");
+      void rt.scan().then(() => {
+        if (!this.destroyed && rs.isConnected && !this.jellyPopEl.hasClass("is-hidden")) {
+          this.showJellyfishInspectPopover(this.p4LastMx, this.p4LastMy);
+        }
+      }).catch(() => new Notice(coreText(this.getLang(), "scanFailed"))).finally(() => rs.removeAttribute("aria-busy"));
     });
     const link = (parent: HTMLElement, path: string, text: string) => {
-      const el = parent.createSpan({ cls: "t1p-p4-link", text });
+      const el = parent.createSpan({ cls: "t1p-p4-link", text, attr: { role: "button", tabindex: "0" } });
       el.setAttribute("title", path);
       el.addEventListener("click", (e) => { e.stopPropagation(); this.manager.openNoteByPath(path); });
       return el;
     };
+    let opened = false;
+    const group = (icon: string, label: string, count: number) => {
+      const block = sec.createEl("details", {cls:"t1p-eye-group"});
+      const summary = block.createEl("summary");
+      setIcon(summary.createSpan(), icon);
+      summary.createSpan({text: label});
+      summary.createSpan({text: String(count), cls:"t1p-eye-count"});
+      setIcon(summary.createSpan({cls:"t1p-eye-arrow"}), "chevron-down");
+      block.open = !opened && count > 0;
+      opened ||= block.open;
+      return block;
+    };
     if (st.phase4GotchaRadar !== false) {
-      sec.createDiv({ cls: "t1p-p4-sub", text: F.gotchaTitle + " (" + rt.gotchas.length + ")" });
-      if (!rt.gotchas.length) sec.createDiv({ cls: "t1p-p4-empty", text: F.gotchaEmpty });
+      const section = group("repeat", F.gotchaTitle, rt.gotchas.length);
+      if (!rt.gotchas.length) section.createDiv({ cls: "t1p-p4-empty", text: F.gotchaEmpty });
       for (const g of rt.gotchas.slice(0, 12)) {
-        const row = sec.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-gotcha": g.signature } });
+        const row = section.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-gotcha": g.signature } });
         row.createSpan({ cls: "t1p-p4-ins-label", text: g.label + " \u00b7 " + F.gotchaNotes(g.notes.length) });
         const paths = row.createDiv({ cls: "t1p-p4-ins-paths" });
         for (const p of g.notes.slice(0, 6)) link(paths, p, base(p));
       }
     }
     if (st.phase4SimilarNotes !== false) {
-      sec.createDiv({ cls: "t1p-p4-sub", text: F.similarTitle + " (" + rt.similar.length + ")" });
-      sec.createDiv({ cls: "t1p-p4-hint", text: F.mergeHint });
-      if (!rt.similar.length) sec.createDiv({ cls: "t1p-p4-empty", text: F.similarEmpty });
+      const section = group("copy", F.similarTitle, rt.similar.length);
+      section.createDiv({ cls: "t1p-p4-hint", text: F.mergeHint });
+      if (!rt.similar.length) section.createDiv({ cls: "t1p-p4-empty", text: F.similarEmpty });
       for (const m of rt.similar.slice(0, 12)) {
-        const row = sec.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-similar": m.a + "|" + m.b } });
+        const row = section.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-similar": m.a + "|" + m.b } });
         link(row, m.a, base(m.a));
         row.createSpan({ text: " \u2248 " });
         link(row, m.b, base(m.b));
         row.createSpan({ cls: "t1p-p4-score", text: " " + Math.round(m.score * 100) + "%" });
-        this.compareButton(row,m.a,m.b);
+        this.eyeBar(row, [[m.score, "matched"], [1 - m.score, "muted"]], Math.round(m.score * 100) + "%");
         if (m.shared.length) row.createDiv({ cls: "t1p-p4-hint", text: m.shared.join(", ") });
       }
     }
     if (st.phase4ReadingHeat !== false) {
       const top = rt.reading.topHeat(8);
-      sec.createDiv({ cls: "t1p-p4-sub", text: F.heatTitle });
-      if (!top.length) sec.createDiv({ cls: "t1p-p4-empty", text: F.heatEmpty });
+      const heat = group("flame", F.heatTitle, top.length);
+      if (!top.length) heat.createDiv({ cls: "t1p-p4-empty", text: F.heatEmpty });
       for (const h of top) {
-        const row = sec.createDiv({ cls: "t1p-p4-ins-row" });
+        const row = heat.createDiv({ cls: "t1p-p4-ins-row" });
         const dot = row.createSpan({ cls: "t1p-p4-heat-dot" });
-        dot.style.background = heatColor(rt.reading.heatRatio(h.path));
+        const ratio = rt.reading.heatRatio(h.path);
+        dot.style.background = heatColor(ratio);
+        this.eyeBar(row, [[ratio, "read"], [1 - ratio, "muted"]], F.heatReads(h.count));
         link(row, h.path, base(h.path));
         row.createSpan({ cls: "t1p-p4-score", text: " " + F.heatReads(h.count) });
       }
       const co = rt.coRead();
-      sec.createDiv({ cls: "t1p-p4-sub", text: F.linkTitle + " (" + co.length + ")" });
-      if (!co.length) sec.createDiv({ cls: "t1p-p4-empty", text: F.linkEmpty });
+      const related = group("link", F.linkTitle, co.length);
+      if (!co.length) related.createDiv({ cls: "t1p-p4-empty", text: F.linkEmpty });
       for (const c of co.slice(0, 12)) {
-        const row = sec.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-coread": c.a + "|" + c.b } });
+        const row = related.createDiv({ cls: "t1p-p4-ins-row", attr: { "data-coread": c.a + "|" + c.b } });
         link(row, c.a, base(c.a));
         row.createSpan({ text: " \u2194 " });
         link(row, c.b, base(c.b));
         row.createSpan({ cls: "t1p-p4-score", text: " \u00d7" + c.count });
-        this.compareButton(row,c.a,c.b);
         row.createDiv({ cls: "t1p-p4-hint", text: F.suggestLink + ": [[" + base(c.b) + "]]" });
       }
     }
@@ -2792,72 +2686,138 @@ class GraphLeafOverlay {
   private p4LastMx = 0;
   private p4LastMy = 0;
 
-  private showJellyfishInspectPopover(mx: number, my: number): void {
+  private eyeButton(parent: HTMLElement, icon: string, label: string, cls: string, attr: Record<string,string> = {}): HTMLDivElement {
+    const btn = parent.createDiv({cls, attr: {role:"button", tabindex:"0", title:label, "aria-label":label, ...attr}});
+    setIcon(btn.createSpan({cls:"t1p-eye-symbol", attr:{"aria-hidden":"true"}}), icon);
+    return btn;
+  }
+
+  /** Every segment represents a measured value, including an empty track at zero. */
+  private eyeBar(parent: HTMLElement, segments: Array<[number,string]>, label: string): void {
+    const bar = parent.createDiv({cls:"t1p-eye-bar", attr:{role:"img", title:label, "aria-label":label}});
+    for (const [value, tone] of segments) {
+      if (value > 0 && Number.isFinite(value)) bar.createSpan({cls:"is-" + tone}).style.flexGrow = String(value);
+    }
+  }
+
+  private placeEyePanel(): void {
+    const w = this.hostEl.clientWidth, h = this.hostEl.clientHeight;
+    const box = this.jellyPopEl;
+    const left = this.p4LastMx + box.offsetWidth + 30 <= w ? this.p4LastMx + 18 : this.p4LastMx - box.offsetWidth - 18;
+    box.style.left = Math.round(Math.max(12, Math.min(w - box.offsetWidth - 12, left))) + "px";
+    box.style.top = Math.round(Math.max(12, Math.min(h - box.offsetHeight - 12, this.p4LastMy - 24))) + "px";
+  }
+
+  /** The host's 1 Hz clock updates the two live pages. Do not rebuild stationary UI or interrupt input. */
+  public refreshEyePanel(): void {
+    const duty = this.eyeDuty();
+    const observer = this.codexJellyfish.getObserverName();
+    if (this.previousDuty !== duty || this.previousObserver !== observer) {
+      this.previousDuty = duty;
+      this.previousObserver = observer;
+      this.syncGraphStatus();
+    }
+    if (!this.destroyed) this.syncEyeStatus();
+    if (this.destroyed || this.jellyPopEl.hasClass("is-hidden") || this.hostEl.ownerDocument.hidden ||
+        (this.jellyPopTab !== "live" && this.jellyPopTab !== "reconcile") || this.jellyPopEl.matches(":active")) return;
+    const focus = this.jellyPopEl.ownerDocument.activeElement;
+    if (focus && this.jellyPopEl.contains(focus) && focus.matches(":focus-visible") && !focus.hasAttribute("data-eye-tab")) return;
+    this.showJellyfishInspectPopover(this.p4LastMx, this.p4LastMy, true);
+  }
+
+  private showJellyfishInspectPopover(mx: number, my: number, refresh = false): void {
     this.p4LastMx = mx;
     this.p4LastMy = my;
     const snap = this.codexJellyfish.getInspectSnapshot();
-    const diff = computePlanVsActual(
-      this.manager.getActiveSessions(),
-      snap,
-      (raw) => this.manager.resolveVaultPath(raw),
-      this.getLang()
-    );
-    this.botLedgerEl.addClass("is-hidden");
-    this.jellyPopEl.empty();
-
-    const head = this.jellyPopEl.createDiv({ cls: "t1p-ip-head" });
-    const tw = head.createDiv({ cls: "t1p-ip-title-wrap" });
-    tw.createSpan({ cls: "t1p-ip-title", text: getFeatureStrings(this.getLang()).jellySiteTitle });
-    const taskBtn = head.createDiv({cls:"t1p-ip-mini t1p-cx-open",text:codexText(this.getLang(),"history"),attr:{role:"button",tabindex:"0"}});
-    taskBtn.addEventListener("click", e => {
-      e.stopPropagation(); this.jellyPopEl.addClass("is-hidden"); this.manager.showCodexTasks();
-    });
-    if (snap.isTest) {
-      tw.createSpan({ cls: "t1p-ip-badge is-warn", text: getFeatureStrings(this.getLang()).badgeDemo });
+    const lang = this.getLang(), Fv = getFeatureStrings(lang), P = getPhase4Strings(lang);
+    const st = this.manager.getSettings(), eye = this.jellyPopEl;
+    const diff = computePlanVsActual(this.manager.getActiveSessions(), snap, raw => this.manager.resolveVaultPath(raw), lang);
+    const observed = this.observingCodex();
+    const pages: Array<[EyePage, string, string, number?]> = [
+      ["live", "activity", Fv.tabLiveSite, observed ? snap.targets.length : 0],
+    ];
+    if (this.manager.isCodexAvailable() && this.manager.getActiveSessions().size)
+      pages.push(["reconcile", "shield-check", Fv.tabReconcile, diff.collisions.length]);
+    if (st.phase4Enabled !== false) {
+      if (st.phase4AlertCenter !== false || st.phase4Overview !== false) {
+        pages.push(["alerts", st.phase4AlertCenter !== false ? "bell" : "bar-chart-2",
+          st.phase4AlertCenter !== false ? P.centerTitle : P.ovTitle]);
+      }
+      if (this.manager.phase4i && (st.phase4GotchaRadar !== false || st.phase4SimilarNotes !== false || st.phase4ReadingHeat !== false)) {
+        pages.push(["insights", "layers", P.insightsTitle]);
+      }
     }
-    const closeBtn = head.createDiv({ cls: "t1p-ip-close", text: "×", attr: { role: "button", tabindex: "0" } });
-    closeBtn.addEventListener("click", (e) => {
+    if (eye.hasClass("is-hidden") || !pages.some(([id]) => id === this.jellyPopTab)) this.jellyPopTab = "live";
+    const duty = this.eyeDuty();
+    const signature = JSON.stringify([lang, pages, duty, snap.observerName, snap.isTest, snap.stateLabel, snap.contextLoadPct,
+      snap.detail, snap.hasAlert, snap.alertReason, snap.targets, snap.history.length, this.eyeballFollowLocked,
+      this.jellyPopTab === "reconcile" ? diff : null]);
+    if (refresh && signature === this.eyeSignature) return;
+    this.eyeSignature = signature;
+    const active = eye.ownerDocument.activeElement;
+    const focus = !eye.hasClass("is-hidden") && active && eye.contains(active) ? (active as HTMLElement).dataset.eyeTab : null;
+    const scrollTop = !eye.hasClass("is-hidden") && eye.dataset.page === this.jellyPopTab ? this.eyePane.scrollTop : 0;
+    this.botLedgerEl.addClass("is-hidden");
+    eye.empty();
+    eye.dataset.page = this.jellyPopTab;
+    const head = eye.createDiv({ cls: "t1p-ip-head" });
+    const tw = head.createDiv({ cls: "t1p-ip-title-wrap" });
+    setIcon(tw.createSpan({cls:"t1p-eye-agent"}), "eye");
+    const source = observed ? snap.observerName || coreText(lang, "codexActive") : coreText(lang, "eye");
+    tw.createSpan({cls:"t1p-ip-title", text:source, attr:{title:source}});
+    this.eyeButton(head, "heart-pulse", coreText(lang, "results"), "t1p-ip-mini").addEventListener("click", e => {
       e.stopPropagation();
-      this.jellyPopEl.addClass("is-hidden");
+      void this.openHealthResults();
     });
-
-    // Two clean tabs: Live Scene vs Plan/Actual Reconciliation & Risk Guard
-    const tabs = this.jellyPopEl.createDiv({ cls: "t1p-ip-tabs" });
-    const tabLive = tabs.createDiv({
-      cls: `t1p-ip-tab ${this.jellyPopTab === "live" ? "is-active" : ""}`,
-      text: getFeatureStrings(this.getLang()).tabLiveSite,
-      attr: { role: "button", tabindex: "0" },
+    this.eyeButton(head, "x", getStrings(lang).nodeTraceClose, "t1p-ip-close").addEventListener("click", e => {
+      e.stopPropagation(); eye.addClass("is-hidden");
     });
-    const tabRec = tabs.createDiv({
-      cls: `t1p-ip-tab ${this.jellyPopTab === "reconcile" ? "is-active" : ""}`,
-      text: `${getFeatureStrings(this.getLang()).tabReconcile}${diff.collisions.length > 0 ? ` (${diff.collisions.length}⚠)` : ""}`,
-      attr: { role: "button", tabindex: "0" },
-    });
-    tabLive.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.jellyPopTab = "live";
-      this.showJellyfishInspectPopover(mx, my);
-    });
-    tabRec.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.jellyPopTab = "reconcile";
-      this.showJellyfishInspectPopover(mx, my);
-    });
-
-    this.renderPhase1PopoverSection();
-    // v2.4: Phase 3 hardware radar section removed from the eyeball inspector.
-    this.renderPhase4CenterSection();
-    this.renderPhase4InsightsSection();
-    if (this.jellyPopTab === "live") {
-      this.jellyPopEl.createDiv({
-        cls: "t1p-ip-sub",
-        text: snap.contextLoadPct >= 0 ? getFeatureStrings(this.getLang()).contextLoad(snap.stateLabel, snap.contextLoadPct) : snap.stateLabel + " · —",
+    const tabs = eye.createDiv({ cls:"t1p-ip-tabs" });
+    const controls = pages.map(([id, icon, label, count]) => {
+      const selected = this.jellyPopTab === id;
+      const tab = this.eyeButton(tabs, icon, label, "t1p-ip-tab");
+      tab.dataset.eyeTab = id;
+      tab.setAttribute("aria-pressed", String(selected));
+      tab.toggleClass("is-active", selected);
+      if (count) {
+        tab.createSpan({cls:id === "reconcile" ? "is-error" : "", text:String(count)});
+        tab.setAttribute("aria-label", label + " · " + count);
+      }
+      tab.addEventListener("click", e => {
+        e.stopPropagation(); this.jellyPopTab = id; this.showJellyfishInspectPopover(mx, my);
       });
-      if (snap.detail) {
-        this.jellyPopEl.createDiv({ cls: "t1p-ip-detail", text: snap.detail });
+      return tab;
+    });
+    const pane = this.eyePane = eye.createDiv({cls:"t1p-eye-pane"});
+    const title = pages.find(([id]) => id === this.jellyPopTab)![2];
+    if (this.jellyPopTab !== "alerts") {
+      const heading = pane.createDiv({cls:"t1p-eye-heading"});
+      heading.createSpan({text:title});
+      if (this.jellyPopTab === "live") heading.createSpan({text:observed ? snap.stateLabel : duty ? coreText(lang, duty) : getStrings(lang).idle, cls:"t1p-eye-state"});
+    }
+    if (this.jellyPopTab === "alerts") this.renderPhase4CenterSection();
+    else if (this.jellyPopTab === "insights") this.renderPhase4InsightsSection();
+    else if (this.jellyPopTab === "live" && !observed) {
+      const list = pane.createDiv({ cls: "t1p-ip-list" });
+      const paths = snap.isTest ? [...this.demoEyes] : this.patrolInspectNodes;
+      for (const path of paths) {
+        const button = list.createDiv({cls:"t1p-ip-link", text:basenameOf(path), attr:{role:"button", tabindex:"0", title:path}});
+        button.addEventListener("click", () => this.panToNote(path));
+      }
+      if (!paths.length) list.createDiv({cls:"t1p-ip-empty",text:coreText(lang,"readOnly")});
+    } else if (this.jellyPopTab === "live") {
+      if (snap.contextLoadPct >= 0) {
+        const load = Fv.contextLoad(snap.stateLabel, snap.contextLoadPct);
+        const meter = pane.createDiv({cls:"t1p-eye-meter", attr:{title:load}});
+        setIcon(meter.createSpan(), "activity");
+        this.eyeBar(meter, [[snap.contextLoadPct,"read"],[100 - snap.contextLoadPct,"muted"]], load);
+        meter.createSpan({text:"≈" + snap.contextLoadPct + "%"});
+      }
+      if (snap.detail && snap.detail !== snap.stateLabel) {
+        pane.createDiv({ cls: "t1p-ip-detail", text: snap.detail });
       }
       if (snap.hasAlert && snap.alertReason) {
-        const alertBox = this.jellyPopEl.createDiv({ cls: "t1p-ip-alert" });
+        const alertBox = pane.createDiv({ cls: "t1p-ip-alert" });
         alertBox.createDiv({ text: `⚠ ${snap.alertReason}` });
         const cpErr = alertBox.createDiv({
           cls: "t1p-ip-mini",
@@ -2866,20 +2826,17 @@ class GraphLeafOverlay {
         });
         cpErr.addEventListener("click", (e) => {
           e.stopPropagation();
-          const txt = `[Codex Alert] ${snap.alertReason}
-State: ${snap.stateLabel}
-Detail: ${snap.detail}
-Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
-          void navigator.clipboard?.writeText(txt).catch(() => {});
-          new Notice(getFeatureStrings(this.getLang()).copiedDebugNotice, 2600);
+          const txt = [snap.alertReason, snap.stateLabel, snap.detail, ...snap.targets.map(t => t.nodeId)].filter(Boolean).join("\n");
+          void navigator.clipboard?.writeText(txt).then(() => new Notice(Fv.copiedDebugNotice, 2600))
+            .catch(() => new Notice(codexText(this.getLang(), "copyFail")));
         });
       }
 
-      const list = this.jellyPopEl.createDiv({ cls: "t1p-ip-list" });
+      const list = pane.createDiv({ cls: "t1p-ip-list" });
       if (snap.targets.length === 0) {
         list.createDiv({ cls: "t1p-ip-empty", text: getFeatureStrings(this.getLang()).jellyNoActiveTargets });
       } else {
-        for (const t of snap.targets.slice(0, 6)) {
+        for (const t of snap.targets) {
           const row = list.createDiv({ cls: "t1p-ip-row" });
           const bCls =
             t.mode === "write"
@@ -2889,9 +2846,9 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
                 : t.mode === "error"
                   ? "is-danger"
                   : "is-warn";
-          const F = getFeatureStrings(this.getLang());
-          const bTxt = t.mode === "write" ? F.ledgerWrite : t.mode === "read" ? F.ledgerRead : t.mode === "amber" ? F.ledgerExternal : F.ledgerError;
-          row.createSpan({ cls: `t1p-ip-badge ${bCls}`, text: bTxt });
+          const bTxt = t.mode === "write" ? Fv.ledgerWrite : t.mode === "read" ? Fv.ledgerRead : t.mode === "amber" ? Fv.ledgerExternal : Fv.ledgerError;
+          const badge = row.createSpan({ cls: `t1p-ip-badge ${bCls}`, attr:{title:bTxt,"aria-label":bTxt,role:"img"} });
+          setIcon(badge, t.mode === "write" ? "edit-3" : t.mode === "read" ? "book-open" : t.mode === "amber" ? "external-link" : "alert-circle");
           const btn = row.createDiv({
             cls: "t1p-ip-link",
             text: t.label,
@@ -2901,11 +2858,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
             e.stopPropagation();
             this.manager.openNoteByPath(t.nodeId);
           });
-          const fly = row.createDiv({
-            cls: "t1p-ip-mini",
-            text: getFeatureStrings(this.getLang()).btnLocate,
-            attr: { role: "button", tabindex: "0" },
-          });
+          const fly = this.eyeButton(row, "crosshair", Fv.btnLocate, "t1p-ip-mini");
           fly.addEventListener("click", (e) => {
             e.stopPropagation();
             this.panToNote(t.nodeId);
@@ -2914,19 +2867,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
     } else {
       // Reconciliation & Collision Guard Tab
-      const recSummary = this.jellyPopEl.createDiv({ cls: "t1p-ip-sub" });
-      recSummary.setText(
-        getFeatureStrings(this.getLang()).reconcileSummary(diff.matched.length, diff.missed.length, diff.unplanned.length)
-      );
+      const rec = pane.createDiv({cls:"t1p-eye-diff"});
+      const total = Fv.reconcileSummary(diff.matched.length, diff.missed.length, diff.unplanned.length);
+      this.eyeBar(rec, [[diff.matched.length, "matched"], [diff.missed.length, "amber"], [diff.unplanned.length, "error"]], total);
+      const legend = rec.createDiv({cls:"t1p-eye-key"});
+      for (const [label, n, tone] of [[Fv.tagMatched, diff.matched.length, "matched"], [Fv.tagMissed, diff.missed.length, "amber"], [Fv.tagUnplanned, diff.unplanned.length, "error"]] as const) {
+        legend.createSpan({cls:"is-" + tone, text:label + " " + n});
+      }
       if (diff.collisions.length > 0) {
-        const colBox = this.jellyPopEl.createDiv({ cls: "t1p-ip-alert" });
+        const colBox = pane.createDiv({ cls: "t1p-ip-alert" });
         for (const c of diff.collisions) {
           colBox.createDiv({ text: `⚠ ${basenameOf(c.nodeId)}：${c.reason}` });
         }
       } else {
-        this.jellyPopEl.createDiv({ cls: "t1p-ip-ok", text: getFeatureStrings(this.getLang()).reconcileCleanOk });
+        pane.createDiv({ cls: "t1p-ip-ok", text: getFeatureStrings(this.getLang()).reconcileCleanOk });
       }
-      const list = this.jellyPopEl.createDiv({ cls: "t1p-ip-list" });
+      const list = pane.createDiv({ cls: "t1p-ip-list" });
       const rows: Array<{ tag: string; cls: string; path: string }> = [
         ...diff.matched.slice(0, 3).map((p) => ({ tag: getFeatureStrings(this.getLang()).tagMatched, cls: "is-write", path: p })),
         ...diff.missed.slice(0, 3).map((p) => ({ tag: getFeatureStrings(this.getLang()).tagMissed, cls: "is-warn", path: p })),
@@ -2951,78 +2907,55 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
     }
 
-    // Bottom action bar: 5s Construction Replay + One-click Battle Report Note
     const actions = this.jellyPopEl.createDiv({ cls: "t1p-ip-actions" });
-    const replayBtn = actions.createDiv({
-      cls: "t1p-ip-btn is-primary",
-      text: getFeatureStrings(this.getLang()).btnReplay5sCount(snap.history.length),
-      attr: { role: "button", tabindex: "0" },
-    });
-    replayBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (this.codexJellyfish.startReplay()) {
-        this.jellyPopEl.addClass("is-hidden");
-        this.syncCodexReplayBar();
-        this.wakeLoop();
-      } else {
-        new Notice(getFeatureStrings(this.getLang()).replayNoHistory, 2600);
-      }
-    });
+    if (this.manager.isCodexAvailable() && snap.history.length) {
+      const replayBtn = this.eyeButton(actions, "history", Fv.btnReplay5sCount(snap.history.length), "t1p-ip-btn is-primary");
+      replayBtn.createSpan({ text: "5s" });
+      replayBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (this.codexJellyfish.startReplay()) {
+          this.jellyPopEl.addClass("is-hidden");
+          this.syncCodexReplayBar();
+          this.wakeLoop();
+        } else {
+          new Notice(Fv.replayNoHistory, 2600);
+        }
+      });
+    }
 
-    const Fv = getFeatureStrings(this.getLang());
-    actions.addClass("is-wrap");
-    const followBtn = actions.createDiv({
-      cls: "t1p-ip-btn" + (this.eyeballFollowLocked ? " is-primary" : ""),
-      text: this.eyeballFollowLocked ? Fv.menuEyeballFollowOff : Fv.menuEyeballFollowOn,
-      attr: { role: "button", tabindex: "0", "data-v25": "follow" },
-    });
+    const followBtn = this.eyeButton(actions, "focus", this.eyeballFollowLocked ? Fv.menuEyeballFollowOff : Fv.menuEyeballFollowOn, "t1p-ip-btn", { "data-v25": "follow" });
+    followBtn.toggleClass("is-primary", this.eyeballFollowLocked);
+    followBtn.setAttribute("aria-pressed", String(this.eyeballFollowLocked));
     followBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.toggleEyeballFollow();
       this.jellyPopEl.addClass("is-hidden");
     });
-    const undoN = this.repairUndoSnap?.entries.length || 0;
-    if (undoN > 0) {
-      const rounds = Math.min(MAX_UNDO_ROUNDS, Math.max(1, this.repairUndoRounds));
-      const undoBtn = actions.createDiv({
-        cls: "t1p-ip-btn t1p-v25-undo",
-        attr: { role: "button", tabindex: "0", "data-v25": "undo", title: Fv.btnUndo(undoN) + " · " + getRuntimeStrings(this.getLang()).undoStackBadge(rounds) },
-      });
-      setIcon(undoBtn.createSpan({ cls: "t1p-v25-act-ico" }), "rotate-ccw");
-      undoBtn.createSpan({ text: rounds + "/" + MAX_UNDO_ROUNDS });
-      undoBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.jellyPopEl.addClass("is-hidden");
-        void this.handleUndoRepair();
-      });
-    }
-
-    const reportBtn = actions.createDiv({
-      cls: "t1p-ip-btn",
-      text: getFeatureStrings(this.getLang()).btnGenBattleReport,
-      attr: { role: "button", tabindex: "0" },
-    });
-    reportBtn.addEventListener("click", (e) => {
+    this.eyeButton(actions, "file-plus", getExtStrings(lang).ctxReport, "t1p-ip-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       this.jellyPopEl.addClass("is-hidden");
-      void this.manager.generateRoundBattleReport(snap);
+      void this.manager.saveDailyWarReport();
     });
 
-    const hostW = this.hostEl.clientWidth || 900;
-    const hostH = this.hostEl.clientHeight || 600;
-    const left = Math.max(12, Math.min(hostW - 310, mx + 18));
-    this.jellyPopEl.style.left = `${Math.round(left)}px`;
-    this.jellyPopEl.style.maxHeight = `${Math.max(160, hostH - 24)}px`;
     this.jellyPopEl.removeClass("is-hidden");
-    const popH = this.jellyPopEl.offsetHeight || 280;
-    const top = Math.max(12, Math.min(hostH - popH - 12, my - 24));
-    this.jellyPopEl.style.top = `${Math.round(top)}px`;
+    this.placeEyePanel();
+    pane.scrollTop = scrollTop;
+    if (focus) controls.find(c => c.dataset.eyeTab === focus)?.focus({preventScroll:true});
   }
 
   private syncCodexReplayBar(): void {
     const active = this.codexJellyfish.isReplaying();
     this.codexReplayBarEl.toggleClass("is-hidden", !active);
-    if (!active) return;
+    const f = getFeatureStrings(this.getLang());
+    for (const [btn, label] of [[this.codexReplayPauseBtn, f.replayPauseTitle],
+      [this.codexReplayCloseBtn, f.replayExitTitle]] as const) {
+      if (btn.title !== label) btn.title = label;
+      if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+    }
+    if (!active) {
+      if (this.codexReplayLabelEl.textContent !== f.btnReplay5s) this.codexReplayLabelEl.setText(f.btnReplay5s);
+      return;
+    }
     const prog = Math.round(this.codexJellyfish.getReplayProgress() * 100);
     this.codexReplaySliderEl.value = String(prog);
     const loads = this.codexJellyfish.getHistoryLoads();
@@ -3034,73 +2967,15 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       bar.toggleClass("is-played", (i / n) * 100 < prog);
     }
     this.codexReplayPauseBtn.setText(this.codexJellyfish.isReplayPaused() ? "▶" : "⏸");
-    this.codexReplayLabelEl.setText(getFeatureStrings(this.getLang()).replayBarLabel(prog));
-  }
-
-  private updateSelection(): void {
-    const ng=this.noteGraph;
-    if(ng.box)ng.hits(this.lastCoords,this.lastCanvasWidth,this.lastCanvasHeight,id=>this.manager.codexFile(id));
-    const n=(ng.box?.pending||ng.selected).size;
-    if(!ng.box&&!n){this.boxBar?.remove();this.boxBar=undefined;return;}
-    const bar=this.boxBar ||= this.hostEl.createDiv({cls:"t1p-select-bar"});
-    const state=n+(ng.box?"-drag":"-selected");
-    if(bar.dataset.range===state)return;
-    bar.dataset.range=state;
-    bar.empty();
-    const s=(key:Parameters<typeof codexText>[1])=>codexText(this.getLang(),key);
-    bar.createSpan({text:s("selected")+" · "+n,attr:{title:s("box")}});
-    if(ng.box)return;
-    const action=(text:string,click:()=>void,cls="")=>{
-      const btn=bar.createDiv({cls,text,attr:{role:"button",tabindex:"0"}});
-      btn.addEventListener("click",e=>{e.stopPropagation();click();});
-    };
-    if(n===2)for(const mode of ["route","compare"] as const)action(s(mode),()=>{
-      const files=[...ng.selected];
-      this.clearSelection();
-      this.manager.openPair(mode,files);
-    });
-    action(s("send"),()=>this.dispatchSelection(),"mod-cta");
-    action(s("clear"),()=>this.clearSelection());
-  }
-
-  public clearSelection():boolean{
-    if(!this.noteGraph.box&&!this.noteGraph.selected.size)return false;
-    this.noteGraph.box=undefined;this.noteGraph.selected.clear();
-    this.updateSelection();this.wakeLoop();return true;
-  }
-
-  private dispatchSelection(){
-    const files=[...this.noteGraph.selected];
-    if(!files.length)return;
-    if(files.length>64){new Notice(codexText(this.getLang(),"tooMany")+" · "+files.length);return;}
-    this.clearSelection();
-    this.manager.requestCodex(files.map(f=>f.path),true,files);
-  }
-
-  public accentSources(paths:string[],persist?:boolean) {
-    this.noteGraph.accent(paths,persist);
-    this.wakeLoop();
-  }
-
-  public onResultCreated(file:TFile,sources:TFile[],outside:()=>void) {
-    if(!this.hostEl.clientWidth||!this.hostEl.clientHeight)return;
-    this.noteGraph.created(file,sources,outside);
-    this.wakeLoop();
-  }
-
-  private compareButton(row:HTMLElement,a:string,b:string){
-    const left=this.manager.codexFile(a),right=this.manager.codexFile(b);
-    if(!left||!right||left===right)return;
-    const btn=row.createDiv({cls:"t1p-compare-link",text:codexText(this.getLang(),"compare"),
-      attr:{title:a+" ↔ "+b,role:"button",tabindex:"0"}});
-    btn.addEventListener("click",e=>{e.stopPropagation();this.manager.openPair("compare",[left,right]);});
+    this.codexReplayLabelEl.setText(f.replayBarLabel(prog));
   }
 
   private handleHostPointerDown(e: PointerEvent): void {
     if (!this.destroyed && e.button === 2) this.recordContext(e);
     if (this.destroyed || e.button !== 0 || this.lastCoords.size === 0) return;
+    this.blockDragClick = false;
     const target = e.target as HTMLElement | null;
-    if(target?.closest(".t1p-select-bar, .graph-controls, .graph-controls-button, .t1p-repair-panel, input, button, textarea, select"))return;
+    if(target?.closest(".graph-controls, .graph-controls-button, .t1p-repair-panel, input, button, textarea, select"))return;
     if (target && target.closest(`.t1p-dock, .t1p-popover, ${CHROME_EXCLUSION}, .t1p-hover-card, .t1p-codex-replay-bar`)) {
       return;
     }
@@ -3108,184 +2983,115 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    this.plainDrag = undefined;
-    this.dragFile = null;
-    if(e.altKey&&!e.shiftKey&&!this.codexJellyfish.hitTest(x,y)){
-      e.preventDefault();e.stopPropagation();
-      const hit=this.findNearestNodeAt(x,y);
-      this.noteGraph.begin(e.pointerId,{x,y},e.ctrlKey||e.metaKey,hit?this.manager.codexFile(hit):null);
-      this.manualPanStartPt=null;this.gargantuaDownPt=null;
-      this.hideHoverCard();this.updateSelection();this.wakeLoop();return;
-    }
-    // Keep native node dragging intact. A plain release on the eye opens a draft only.
-    if (!e.shiftKey && !this.codexJellyfish.hitTest(x,y)) {
-      const id=this.findNearestNodeAt(x,y);
-      if (id) {
-        this.plainDrag={id,x,y,pointer:e.pointerId};
-        this.dragFile=this.manager.codexFile(id);
+    if (this.plainDrag && this.plainDrag.pointer !== e.pointerId) return;
+    this.endPlainGrab();
+    // Use the actual projected disc, including enlarged hub hit areas.
+    // Do not consume a click, a native shortcut or a pan on empty space.
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !this.codexJellyfish.hitTest(x,y)) {
+      let distance = Infinity;
+      for (const [id, pt] of this.lastCoords) {
+        const dx = pt.x - x, dy = pt.y - y;
+        const d = dx * dx + dy * dy;
+        const radius = Math.max(6, (this.v25Radii.get(id) ?? 6) + 2);
+        if (d > radius * radius || d >= distance) continue;
+        distance = d;
+        this.plainDrag = { id, x, y, pointer: e.pointerId, dx, dy, moving: false };
       }
     }
-    if (e.shiftKey) {
-      const bestId = this.findNearestNodeAt(x, y);
-      if (bestId) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.eyeballFollowLocked) {
-          this.eyeballFollowLocked = false;
-          this.eyeballFollowVelX = 0;
-          this.eyeballFollowVelY = 0;
-          this.codexJellyfish.setFollowLocked(false);
-        }
-        this.dragNodeId = bestId;
-        this.dragFile = this.manager.codexFile(bestId);
-        this.dispatchPointer = e.pointerId;
-        this.dragDropCore = false;
-        this.dragDropBotId = null;
-        this.dragDropEyeball = false;
-        this.dragCursorPt = { x, y };
-        this.manualPanStartPt = null;
-        this.hideHoverCard();
-        this.wakeLoop();
-        return;
-      }
-    }
-
-    this.dragNodeId = null;
-    this.dragDropBotId = null;
-    this.dragDropEyeball = false;
-    this.dragCursorPt = null;
     this.manualPanStartPt = !this.codexJellyfish.hitTest(x, y) ? { x, y } : null;
     this.gargantuaDownPt = { x, y };
   }
 
   private handleHostPointerMove(e: PointerEvent): void {
     if (this.destroyed) return;
-    if(this.noteGraph.box?.pointer===e.pointerId){
-      const bounds=this.hostEl.getBoundingClientRect();
-      e.preventDefault();e.stopPropagation();
-      this.noteGraph.box.b={x:e.clientX-bounds.left,y:e.clientY-bounds.top};
-      this.updateSelection();this.wakeLoop();return;
-    }
-    if (this.plainDrag && e.pointerId === this.plainDrag.pointer && (e.buttons & 1)) {
-      const bounds=this.hostEl.getBoundingClientRect();
-      const x=e.clientX-bounds.left,y=e.clientY-bounds.top;
-      if (Math.hypot(x-this.plainDrag.x,y-this.plainDrag.y)>10 && this.codexJellyfish.hitTest(x,y)) {
-        this.dragNodeId=this.plainDrag.id;
-        this.dispatchPointer=e.pointerId;
-        this.hideHoverCard();
+    if (this.plainDrag) {
+      const drag = this.plainDrag;
+      if (e.pointerId !== drag.pointer) return;
+      if (!(e.buttons & 1)) { this.abortNodeDrag(); return; }
+      const bounds = this.hostEl.getBoundingClientRect();
+      const x = e.clientX - bounds.left, y = e.clientY - bounds.top;
+      const travel = Math.hypot(x - drag.x, y - drag.y);
+      if (travel < 4 && !drag.moving) return;
+      if (drag.moving && !this.nodeFloat.galaxy.grab) { this.abortNodeDrag(); return; }
+      // Invert the same projection used for picking, even if the host is
+      // still easing toward a new zoom or pan.
+      const origin = this.frameOrigin, scale = this.readGraphScale();
+      const pt = origin && scale > 0
+        ? {x: (x + drag.dx - origin.x) / scale, y: (y + drag.dy - origin.y) / scale}
+        : this.screenToGraphWorld({ x: x + drag.dx, y: y + drag.dy });
+      if (pt && this.nodeFloat.galaxy.grabAt(drag.id, pt.x, pt.y)) {
+        if (!drag.moving) {
+          drag.moving = true;
+          this.noteManualViewport();
+          this.manualPanStartPt = null;
+          this.gargantuaDownPt = null;
+          this.hideHoverCard();
+          try { this.nativeGraphCanvas()?.setPointerCapture(e.pointerId); } catch { /* window capture remains active */ }
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        this.wakeLoop();
       }
+      return;
     }
-    if (this.dispatchPointer !== null && e.pointerId!==this.dispatchPointer) return;
-    if (this.manualPanStartPt && this.eyeballFollowLocked) {
+    if (this.manualPanStartPt) {
       const rect = this.hostEl.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       if (Math.hypot(mx - this.manualPanStartPt.x, my - this.manualPanStartPt.y) > 8) {
-        this.eyeballFollowLocked = false;
-        this.eyeballFollowVelX = 0;
-        this.eyeballFollowVelY = 0;
+        this.noteManualViewport();
         this.manualPanStartPt = null;
-        this.codexJellyfish.setFollowLocked(false);
       }
     }
-    if (!this.dragNodeId) return;
-    const rect = this.hostEl.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    this.dragCursorPt = { x: cx, y: cy };
-
-    const elUnder = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    const cardEl = elUnder?.closest<HTMLElement>(".t1p-card[data-bot-id]") || null;
-    const hitBotId = this.plainDrag ? null : cardEl?.getAttribute("data-bot-id") || null;
-    const hitEyeball = !hitBotId && Boolean(this.codexJellyfish.hitTest(cx, cy));
-
-    if (hitBotId !== this.dragDropBotId) {
-      this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach((el) => el.removeClass("is-drop-target"));
-      this.dragDropBotId = hitBotId;
-      if (cardEl) cardEl.addClass("is-drop-target");
-    }
-    this.dragDropEyeball = hitEyeball;
-    const g = this.gargantuaScreen;
-    this.dragDropCore = !this.plainDrag && !hitBotId && !hitEyeball && Boolean(g && hitTestCore(cx, cy, g.sx, g.sy, Math.max(g.hitR, g.horizonR * 1.6)));
-    this.wakeLoop();
   }
 
-  private manualDispatch(bot: AgentProfile, nodeId:string):void {
-    if (this.manager.offerGrok?.(bot,[nodeId])) return;
-    void dispatchNodesToBot(this.manager.getApp(), bot, [nodeId], undefined, this.getLang()).then(delivered=>{
-      if (!delivered || this.destroyed) return;
-      this.crossPulse.push(bot.id,"dispatch",bot.name,3000,"send",nodeId);
-      this.wakeLoop();
-    });
+  private suppressNodeClickForRelease(up: PointerEvent): void {
+    this.restoreNodeClick?.();
+    const renderer = (this.leaf.view as { renderer?: { onNodeClick?: (...args: unknown[]) => unknown } }).renderer;
+    if (typeof renderer?.onNodeClick !== "function") return;
+    const original = renderer.onNodeClick;
+    // Obsidian opens the note during pointerup, before DOM click. Keep its drag cleanup.
+    const filtered = function (this: unknown, ...args: unknown[]) {
+      if (args.some(arg => {
+        const wrapped = arg as { nativeEvent?: Event; originalEvent?: Event } | undefined;
+        return arg === up || wrapped?.nativeEvent === up || wrapped?.originalEvent === up;
+      })) return;
+      return original.apply(this, args);
+    };
+    const restore = () => {
+      if (renderer.onNodeClick === filtered) renderer.onNodeClick = original;
+      if (this.restoreNodeClick === restore) this.restoreNodeClick = undefined;
+    };
+    renderer.onNodeClick = filtered;
+    this.restoreNodeClick = restore;
+    this.scheduleTimeout(restore, 0);
   }
 
-  private abortDispatch = ():void => {
-    if(this.noteGraph.box){this.noteGraph.box=undefined;this.updateSelection();this.wakeLoop();}
-    this.dragFile=null;
-    this.plainDrag=undefined;
-    this.dispatchPointer=null;
-    this.dragNodeId=null;
-    this.dragDropBotId=null;
-    this.dragDropCore=false;
-    this.dragDropEyeball=false;
-    this.dragCursorPt=null;
-    this.hostEl.querySelectorAll(".t1p-card.is-drop-target").forEach(el=>el.removeClass("is-drop-target"));
+  private endPlainGrab(): void {
+    const drag = this.plainDrag;
+    this.plainDrag = undefined;
+    if (!drag?.moving) return;
+    this.blockDragClick = true;
+    this.nodeFloat.galaxy.releaseGrab();
+    const canvas = this.nativeGraphCanvas();
+    if (canvas?.hasPointerCapture?.(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
+  }
+
+  private abortNodeDrag = (event?: Event):void => {
+    const active = this.plainDrag?.pointer;
+    if (active != null && event?.type === "pointercancel" && (event as PointerEvent).pointerId !== active) return;
+    this.endPlainGrab();
+    this.manualPanStartPt = null;
+    this.gargantuaDownPt = null;
   };
 
   private handleHostPointerUp(e: PointerEvent): void {
-    if(this.noteGraph.box?.pointer===e.pointerId){
-      const bounds=this.hostEl.getBoundingClientRect();
-      e.preventDefault();e.stopPropagation();
-      this.noteGraph.box.b={x:e.clientX-bounds.left,y:e.clientY-bounds.top};
-      this.updateSelection();this.noteGraph.finish();this.updateSelection();
-      this.v25SuppressClickUntil=Date.now()+300;this.wakeLoop();return;
-    }
-    if ((this.dispatchPointer!==null && this.dispatchPointer!==e.pointerId) ||
-        (this.plainDrag && this.plainDrag.pointer !== e.pointerId)) return;
-    const plain=this.plainDrag;
-    this.plainDrag=undefined;
-    this.dispatchPointer=null;
+    if (this.plainDrag && this.plainDrag.pointer !== e.pointerId) return;
+    const plain = this.plainDrag;
+    if (plain?.moving) this.suppressNodeClickForRelease(e);
+    if (plain?.moving && !this.nodeFloat.galaxy.grab) { this.abortNodeDrag(); return; }
+    this.endPlainGrab();
     this.manualPanStartPt = null;
-    if (plain && e.pointerId===plain.pointer) {
-      const bounds=this.hostEl.getBoundingClientRect();
-      const x=e.clientX-bounds.left,y=e.clientY-bounds.top;
-      if (Math.hypot(x-plain.x,y-plain.y)>10 && this.codexJellyfish.hitTest(x,y)) {
-        this.dragNodeId=plain.id;this.dragDropEyeball=true;
-      } else {this.abortDispatch();return}
-    }
-    if (!this.dragNodeId) return;
-    const nodeId = this.dragNodeId;
-    const botId = this.dragDropBotId;
-    const droppedOnEyeball = this.dragDropEyeball;
-    const droppedOnCore = this.dragDropCore;
-    const file = this.dragFile;
-    this.abortDispatch();
-
-    if (botId) {
-      const bot = this.manager.getAgents().find((a) => a.id === botId);
-      if (bot) {
-        if(file && this.manager.codexFile(nodeId)!==file){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
-        if(file&&this.noteGraph.selected.has(file)){
-          const selected=[...this.noteGraph.selected];
-          if(selected.some(f=>this.manager.codexFile(f.path)!==f)){new Notice(codexText(this.getLang(),"sourceChanged"));return;}
-          if(this.manager.offerGrok?.(bot,selected.map(f=>f.path))){this.clearSelection();return;}
-        }
-        this.manualDispatch(bot,nodeId);
-      }
-    } else if (droppedOnEyeball) {
-      this.summonEyeballToNode(nodeId);
-      this.v25SuppressClickUntil=Date.now()+400;
-      if(file&&this.noteGraph.selected.has(file))this.dispatchSelection();
-      else this.manager.requestCodex([nodeId],true,file);
-    } else if (droppedOnCore) {
-      this.manager.v25Snooze.snooze(nodeId, Date.now());
-      this.v25CoreAt = 0;
-      this.gargantuaDownPt = null;
-      this.v25SuppressClickUntil = Date.now() + 400;
-      new Notice(getV24Strings(this.v24Lang()).snoozed, 2800);
-      this.warRoom?.sync();
-      this.wakeLoop();
-    }
   }
   private getLang(): LangCode {
     const pref = this.manager.getSettings().language;
@@ -3369,9 +3175,10 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       center: { x: center.x, y: center.y },
       graphScale: zoom,
       hoverBoost: this.gargantuaHover,
+      reduced: !!this.motionPreference?.matches,
       haloAmber: this.v25HaloValue(perfNow),
     });
-    this.syncGargantuaPill(S.recycled + " " + this.manager.v25Recycle.lastHour(Date.now()) + " · " + S.corePill);
+    this.syncGargantuaPill(coreText(this.getLang(), "results"));
   }
 
   private v25Rgb(hex: string): [number, number, number] {
@@ -3385,8 +3192,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const now = Date.now();
     if (now - this.v25CoreAt >= 1000) {
       this.v25CoreAt = now;
-      const wm = this.buildWarRoomModel();
-      this.v25Core = warRoomSummary(wm.items, wm.totalNotes);
+      const statuses = [...this.v25NodeStatuses().values()];
+      this.v25Core = warRoomSummary(statuses, this.healthSource()?.totalNotes ?? 0);
     }
     return this.v25Core;
   }
@@ -3416,7 +3223,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const c = { x: g.sx, y: g.sy };
     const counts = this.v25CoreSummary();
     drawPendingRing(ctx, c, g.horizonR, counts, pal);
-    if (this.gargantuaHover || this.dragDropCore) drawCoreHover(ctx, c, g.horizonR, this.dragDropCore ? pal.warn : pal.read);
+    if (this.gargantuaHover) drawCoreHover(ctx, c, g.horizonR, pal.read);
     const t = performance.now();
     this.v25Particles = this.v25Particles.filter((p) => t - p.at - p.delay < PARTICLE_MS);
     for (const p of this.v25Particles) {
@@ -3459,7 +3266,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       this.nodeSignals.add(p,Action.Heal);
       if (reach >= 0.999) drawHealWrap(ctx, pt, body, eye, dark, a, tnow);
       // Section 22: the touch flash starts once the vessel is fully extended and plays its full 0.32s.
-      if (el < retractStart) drawTouchFlash(ctx, pt, body, el - idx * VESSEL_STAGGER_MS - VESSEL_EXTEND_MS, dark ? "#34d399" : "#059669", a);
+      if (el < retractStart) drawTouchFlash(ctx, pt, body, el - idx * VESSEL_STAGGER_MS - VESSEL_EXTEND_MS, ink("green"), a);
     }
     return true;
   }
@@ -3482,7 +3289,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       const t = performance.now();
       const done = patrolVisualRevealTimes(this.patrolCompletedOrder).filter((x) => x <= t).length;
       const frac = this.patrolPhase === "glide" || this.patrolPhase === "extend" ? 0 : done / total;
-      drawEyeArc(ctx, eye, R, frac, this.v25L2 ? pal.warn : pal.ok, pal, 0.9);
+      drawEyeArc(ctx, eye, R, frac, this.v25L2 ? pal.warn : pal.read, pal, 0.9);
     }
     if (this.v25L2) {
       // Section 18: pending confirmation is shown by the eyeball itself (no vessel).
@@ -3529,12 +3336,16 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
   }
 
   private syncV24Chrome(): void {
+    this.syncGraphStatus();
+  }
+
+  public syncGraphStatus(status = this.manager.getPulseStatus()): void {
     if (this.destroyed || !this.gargantuaLegendEl) return;
     const S = getV24Strings(this.v24Lang());
     const sig = this.v24Lang();
     if (sig !== this.v24LegendSig) {
       this.v24LegendSig = sig;
-      const el = this.gargantuaLegendEl;
+      const el = this.legendKeysEl;
       el.empty();
       const items: Array<[string, string]> = [
         ["is-active", S.legendActive], ["is-healed", S.legendHealed], ["is-stalled", S.legendStalled],
@@ -3544,126 +3355,36 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         const it = el.createSpan({ cls: "t1p-v24-legend-item" });
         it.createSpan({ cls: "t1p-v24-legend-dot " + cls });
         it.createSpan({ text: label });
+        it.title=label;it.setAttribute("aria-label",label);
       }
     }
-    this.warRoom?.sync();
-  }
-
-  private buildWarRoomModel(): WarRoomModel {
-    const settings = this.manager.getSettings();
-    const custom = settings.protectedPaths || [];
-    const items: WarRoomItem[] = [];
-    const seen = new Set<string>();
-    const report = this.repairReport || this.ambientHealth;
-    const byPath = new Map<string, { tier: string; titles: string[] }>();
-    for (const iss of report?.issues || []) {
-      const cur = byPath.get(iss.path) || { tier: iss.tier, titles: [] };
-      if (iss.tier === "blocked") cur.tier = "blocked";
-      else if (iss.tier === "confirm" && cur.tier !== "blocked") cur.tier = "confirm";
-      cur.titles.push(iss.title || iss.code);
-      byPath.set(iss.path, cur);
+    const expanded = !this.manager.getSettings().hideColorLegend;
+    const lang = this.getLang();
+    const actions = getPhase2Strings(lang);
+    const title = (expanded ? actions.collapse : actions.expand)
+      + " · " + getRuntimeStrings(lang).legendTitle + "\n" + status.title;
+    const dot = "t1p-sb-dot " + status.state;
+    if (this.gargantuaLegendEl.getAttribute("aria-expanded") !== String(expanded)) {
+      this.gargantuaLegendEl.setAttribute("aria-expanded", String(expanded));
     }
-    const p1 = this.manager.phase1;
-    if (p1) {
-      for (const [path, fs] of p1.findings.entries()) {
-        const cur = byPath.get(path) || { tier: "auto", titles: [] };
-        if (fs.some((f) => f.severity === "alert")) cur.tier = cur.tier === "auto" ? "confirm" : cur.tier;
-        for (const f of fs) cur.titles.push(f.check);
-        byPath.set(path, cur);
-      }
-      for (const c of p1.getConflicts()) {
-        const cur = byPath.get(c.path) || { tier: "confirm", titles: [] };
-        cur.tier = "confirm";
-        cur.titles.push(getV24Strings(this.v24Lang()).conflict);
-        byPath.set(c.path, cur);
-      }
+    if (this.gargantuaLegendEl.title !== title) this.gargantuaLegendEl.title = title;
+    if (this.legendDotEl.className !== dot) this.legendDotEl.className = dot;
+    const width = this.hostEl.clientWidth;
+    const tight = width < 660;
+    this.gargantuaLegendEl.classList.toggle("is-narrow", tight);
+    const label = tight ? status.short : width < 850 ? status.compact : status.label;
+    if (this.legendStatusEl.title !== status.label) this.legendStatusEl.title = status.label;
+    if (this.legendStatusEl.getAttribute("aria-label") !== status.label) {
+      this.legendStatusEl.setAttribute("aria-label", status.label);
     }
-    const S = getV24Strings(this.v24Lang());
-    for (const [path, v] of byPath) {
-      if (this.manager.v25Snooze.isSnoozed(path, Date.now())) continue;
-      const l3 = isL3UuidProjectPath(path) || isL3Mc04LockedFile(path) || isPathProtected(path, custom);
-      const tier: WarRoomItem["tier"] = l3 ? "l3" : v.tier === "auto" ? "l1" : "l2";
-      seen.add(path);
-      items.push({
-        path,
-        label: (path.split("/").pop() || path).replace(/\.md$/i, ""),
-        tier,
-        badge: tier === "l3" ? S.readOnly : v.titles[0] || (tier === "l1" ? S.l1Short : S.l2Short),
-        score: tier === "l3" ? 0 : scoreForSeverity(v.tier !== "auto"),
-      });
-    }
-    // L3 built-in protected objects present in the Vault (shown as locked, never actionable)
-    let uuidShown = false;
-    let mc04 = 0;
-    try {
-      for (const f of this.manager.getApp().vault.getMarkdownFiles()) {
-        if (seen.has(f.path)) continue;
-        if (!uuidShown && isL3UuidProjectPath(f.path)) {
-          uuidShown = true;
-          items.push({ path: f.path, label: "Vault/…/" + S.l3Uuid, tier: "l3", badge: S.readOnly, score: 0 });
-        } else if (mc04 < 2 && isL3Mc04LockedFile(f.path)) {
-          mc04++;
-          items.push({ path: f.path, label: (f.path.split("/").pop() || f.path).replace(/\.md$/i, ""), tier: "l3", badge: S.readOnly, score: 0 });
-        }
-      }
-    } catch {
-      // ignore
-    }
-    const order = { l2: 0, l1: 1, l3: 2 } as const;
-    items.sort((a, b) => order[a.tier] - order[b.tier]);
-
-    const now = Date.now();
-    const trail = Array.from({ length: 12 }, () => ({ read: 0, write: 0, error: 0 }));
-    let read = 0, write = 0;
-    for (const a of this.manager.getActivityTrail()) {
-      const age = now - a.ts;
-      if (age < 0 || age > 3600_000) continue;
-      const idx = Math.min(11, 11 - Math.floor(age / 300_000));
-      if (a.isError) trail[idx].error++;
-      else if (a.direction === "write") { trail[idx].write++; write++; }
-      else { trail[idx].read++; read++; }
-    }
-    const undo = (this.repairUndoSnap?.entries || []).map((e) => ({ ts: this.repairUndoSnap?.createdAt || now, path: e.path, before: null, after: null }));
-    let totalNotes = report?.totalNotes || 0;
-    try { totalNotes = totalNotes || this.manager.getApp().vault.getMarkdownFiles().length; } catch { /* ignore */ }
-    return {
-      lang: this.v24Lang(),
-      totalNotes,
-      items,
-      trail,
-      undo,
-      canUndo: Boolean(this.repairUndoSnap && this.repairUndoSnap.entries.length > 0),
-      customProtected: custom,
-      daily: { read, write, fix: undo.length },
-    };
-  }
-
-  private async exportV24Diagnostics(): Promise<void> {
-    const m = this.buildWarRoomModel();
-    const payload = {
-      plugin: "bigbboy-agent-pulse-ui",
-      version: this.manager.getVersion(),
-      generatedAt: new Date().toISOString(),
-      totalNotes: m.totalNotes,
-      queue: m.items.map((i) => ({ path: i.path, tier: i.tier })),
-      trail: m.trail,
-      daily: m.daily,
-    };
-    const text = redactExportText(JSON.stringify(payload, null, 2));
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // clipboard unavailable: nothing is written to disk
-    }
-    new Notice(getV24Strings(this.v24Lang()).exportDiag);
+    if (this.legendStatusEl.textContent !== label) this.legendStatusEl.textContent = label;
   }
 
   private async switchLanguageLive(lang: LangCode): Promise<void> {
     const settings = this.manager.getSettings();
     settings.language = lang;
     await this.manager.saveSettings();
-    this.syncDomState();
-    this.syncV24Chrome();
+    this.manager.refreshLanguage();
     if (this.repairModeOpen) {
       this.repairLastSummary = "";
       await this.runRepairScan(false);
@@ -3671,48 +3392,55 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.wakeLoop();
   }
 
-  private pickRepairBotId(kind: "scan" | "heal" | "blocked"): string | null {
-    const agents = this.manager.getAgents();
-    if (agents.length === 0) return null;
-    if (kind === "blocked") {
-      return (agents.find((a) => /A03|复核|风控|A04/i.test(a.id + a.name)) || agents[0]).id;
-    }
-    if (kind === "scan") {
-      return (agents.find((a) => /E03|E04|知识|测试/i.test(a.id + a.name)) || agents[0]).id;
-    }
-    return (agents.find((a) => /E01|A01|工程|总/i.test(a.id + a.name)) || agents[0]).id;
+  private observingCodex(): boolean {
+    if(this.manager.monitor)return !!this.manager.monitor.eye.ongoing.length&&!this.manager.isReplaying()&&!this.codexJellyfish.isReplaying()&&!this.manager.isTestLoopRunning();
+    if (!this.manager.isCodexAvailable() || this.manager.isTestLoopRunning() ||
+      this.manager.isReplaying() || !this.codexJellyfish.hasObservedWork()) return false;
+    const name = this.observerLabel();
+    return this.manager.getHosts().some(h => h.role === "hand" && h.enabled && h.detected &&
+      h.name === name && h.evidence.includes("session"));
   }
 
-  private emitRepairBubbleChoreography(kind: "scan" | "heal" | "blocked", count: number): void {
-    const F = getFeatureStrings(this.getLang());
-    const botId = this.pickRepairBotId(kind);
-    if (!botId) return;
-    this.dock.setRepairPhase(kind, [botId]);
-    if (kind === "scan") {
-      this.crossPulse.push(botId, "scan", F.pulseScan(count));
-    } else if (kind === "heal") {
-      this.crossPulse.push(botId, "heal", F.pulseHeal(count));
-    } else {
-      this.crossPulse.push(botId, "shield", F.pulseRedShield(count));
-    }
+  public observerLabel(): string | undefined {
+    const jobs=this.manager.monitor?.eye.ongoing;
+    if(jobs?.length)return productName(jobs[0].actor);
+    return this.codexJellyfish.getObserverName()?.split(" · ")[0];
   }
 
+  public eyeDuty(): "scanning" | "codexActive" | "demo" | null {
+    if (this.manager.isTestLoopRunning()) return "demo";
+    if (this.observingCodex()) return "codexActive";
+    if (this.scanPulse || this.patrolActive) return "scanning";
+    return null;
+  }
+
+  private syncEyeStatus(): void {
+    const report = this.healthSource();
+    const live = this.observingCodex() ? this.codexJellyfish.getInspectSnapshot() : null;
+    const error = this.scanFailed || live?.state === "error" || !!report?.issues.some(i => i.code.startsWith("broken-link") || i.code === "missing-attachment" || i.code === "secret-risk");
+    const confirm = live?.state === "waiting" || !!report?.counts.confirm;
+    this.dock.setEyeStatus(this.manager.isTestLoopRunning() ? "confirm" : error ? "error" : confirm ? "confirm" : "idle");
+  }
 
   private async toggleRepairMode(): Promise<void> {
-    if (this.repairModeOpen) { this.closeRepairPanel(); return; }
-    this.repairModeOpen = true;
-    this.repairPanelEl.removeClass("is-hidden");
-    this.syncDomState();
+    if (this.repairModeOpen) this.closeRepairPanel();
+    else await this.openHealthResults();
+  }
+
+  private async openHealthResults(): Promise<void> {
+    if (this.destroyed) return;
     this.jellyPopEl.addClass("is-hidden");
     this.botLedgerEl.addClass("is-hidden");
-    this.repairLastSummary = "";
-    await this.v25LoadUndo();
-    if (!this.destroyed && this.repairModeOpen) await this.runRepairScan(true);
+    this.repairModeOpen = true;
+    this.repairPanelEl.removeClass("is-hidden");
+    this.renderRepairPanel();
+    this.syncDomState();
+    if (this.isRepairScanning || this.writingRepair) return;
+    await this.runRepairScan(true);
   }
 
   private closeRepairPanel(): void {
     this.repairModeOpen = false;
-    this.dock.setRepairPhase("idle");
     this.repairPanelEl.addClass("is-hidden");
     const settings = this.manager.getSettings();
     if (settings.showHealthAudit) {
@@ -3720,90 +3448,140 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       void this.manager.saveSettings();
     }
     this.syncDomState();
-    this.wakeLoop();
   }
 
-  private async runRepairScan(triggerJellySweep = false, manual = false): Promise<void> {
-    if (this.isRepairScanning) {
-      await this.repairScanPromise;
-      // Reuse the scan on rapid panel re-entry. Post-write validation stays fresh.
-      if (triggerJellySweep || this.destroyed || !this.repairModeOpen || this.isRepairScanning) return;
-    }
+  public async scanNow(): Promise<void> {
+    if (this.destroyed || this.writingRepair || this.isRepairScanning) return;
+    this.manager.prepareScan();
+    this.codexJellyfish.stopReplay();
+    this.hideHoverCard();
+    this.hideInteractivePopovers();
+    this.dock.closeAllChrome();
+    const wasOpen = this.repairModeOpen;
+    this.repairModeOpen = true;
+    this.repairFilter = "all";
+    this.repairLastSummary = "";
+    this.repairPanelEl.toggleClass("is-hidden", !wasOpen);
+    await this.runRepairScan(false, true);
+  }
+
+  private async runRepairScan(reuse = false, manual = false): Promise<void> {
+    if (this.destroyed || this.isRepairScanning) return;
     this.isRepairScanning = true;
-    const job = this.performRepairScan(triggerJellySweep, manual);
-    this.repairScanPromise = job;
-    await job;
-  }
-
-  private async performRepairScan(triggerJellySweep: boolean, manual: boolean): Promise<void> {
+    this.scanFailed = false;
     const lang = this.getLang();
-    const F = getFeatureStrings(lang);
     try {
-      this.dock.setRepairPhase("scan");
+      this.dock.setScanRunning(true);
       this.renderRepairPanel();
-      if (manual) {
-        // Let the scanning state paint before the scan work starts.
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
-      }
-      if (this.destroyed || !this.repairModeOpen) return;
-      const shared = triggerJellySweep && !manual ? await this.manager.observeHealth(lang) : null;
-      if (this.destroyed || !this.repairModeOpen) return;
-      const report = shared ?? await scanVaultForRepair(this.manager.getApp(), this.manager.getSettings().protectedPaths || [], lang);
-      if (this.destroyed || !this.repairModeOpen) return;
+      const read = this.manager.observeHealth(lang, !reuse);
+      const [report] = await Promise.all([read, this.v25LoadUndo(), manual ? this.scanVisibleNodes(read) : undefined]);
+      if (this.destroyed) return;
+      if (!report) throw new Error(coreText(lang,"scanFailed"));
       this.repairReport = report;
       this.ambientHealth = report;
+      this.manager.monitor?.health(report.issues);
       this.ambientHealthScannedAt = Date.now();
-      this.healthCacheAt = 0;
-
-      if (manual) {
-        this.repairLastSummary = ix(lang, "rescanDone", report.totalNotes, report.counts.confirm, formatHms(Date.now()));
-        new Notice(this.repairLastSummary, 3200);
-      }
-
-      if (triggerJellySweep && report.issues.length > 0) {
-        this.emitRepairBubbleChoreography("scan", report.counts.total);
-        const topPaths = Array.from(report.nodeSeverity.keys()).slice(0, 6);
-        if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
-      observerName: "Obsidian",
-          state: "reading",
-          targets: topPaths.map((path) => ({ query: path, mode: "read" as const })),
-          label: F.jellyScanLabel(report.counts.total, report.counts.auto, report.counts.confirm, report.counts.blocked),
-          isTest: false,
-        });
-        if (report.counts.blocked > 0) {
-          this.scheduleTimeout(() => {
-            if (!this.repairModeOpen) return;
-            this.emitRepairBubbleChoreography("blocked", report.counts.blocked);
-            this.wakeLoop();
-          }, 1150);
-        }
-      } else if (report.counts.blocked > 0) {
-        this.dock.setRepairPhase("blocked");
-      } else {
-        this.dock.setRepairPhase("idle");
-      }
-    } catch (err) {
-      const msg = ix(lang, "actionFailed", err instanceof Error ? err.message : String(err));
-      this.repairLastSummary = msg;
-      new Notice(msg, 4000);
-      if (!this.destroyed) this.dock.setRepairPhase("idle");
+      this.ambientHealthDirty = false;
+      this.healthCacheAt = this.v25CoreAt = 0;
+      if (manual) this.repairLastSummary = report.totalNotes
+        ? coreText(lang,"results") + " · " + formatHms(report.scannedAt)
+        : coreText(lang,"noNotes");
+    } catch {
+      if (this.destroyed) return;
+      this.scanFailed = true;
+      this.repairReport = null;
+      this.repairLastSummary = coreText(lang,"scanFailed");
     } finally {
       this.isRepairScanning = false;
-      this.repairScanPromise = null;
       if (!this.destroyed) {
-        if (!this.repairModeOpen) this.dock.setRepairPhase("idle");
-        try {
+        this.dock.setScanRunning(false);
+        this.syncEyeStatus();
+        if (this.repairModeOpen) {
+          this.repairPanelEl.removeClass("is-hidden");
           this.renderRepairPanel();
-        } catch {
-          // keep the guard released even if the panel cannot be redrawn
         }
         this.wakeLoop();
       }
     }
   }
 
+  // Manual scans animate eligible nodes immediately, even when idle patrol is off.
+  private async scanVisibleNodes(read: Promise<RepairScanReport | null>): Promise<void> {
+    const coords = this.lastCoords.size ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
+    const visible = new Map<string, ScreenPoint>();
+    for (const [id, p] of coords) {
+      if (p.x >= 0 && p.y >= 0 && p.x <= this.hostEl.clientWidth && p.y <= this.hostEl.clientHeight) visible.set(id, p);
+    }
+    this.patrolInspectGen++;
+    this.patrolInspectNodes = [];
+    this.patrolInspectAnchor = "";
+    this.patrolYield = null;
+    this.v25L2 = null;
+    this.beginPatrolBatch(visible);
+    const nodes = this.patrolInspectNodes;
+    if (!nodes.length) return;
+    const wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+    const stagger = (nodes.length - 1) * VESSEL_STAGGER_MS;
+    this.scanPulse = true;
+    this.patrolActive = true;
+    this.codexJellyfish.setIdlePatrolHold(true);
+    this.patrolPhase = "extend";
+    this.patrolExtendDur = this.patrolPhaseDur = VESSEL_EXTEND_MS + stagger;
+    this.patrolPhaseAt = Date.now();
+    this.codexJellyfish.pinIdlePatrolSpot(nodes[0], "inspect");
+    this.syncGraphStatus();
+    this.wakeLoop();
+    try {
+      await wait(this.patrolExtendDur);
+      if (this.destroyed) return;
+      this.patrolPhase = "check";
+      this.patrolInspectStartedAt = this.patrolPhaseAt = Date.now();
+      const report = await read;
+      if (this.destroyed || !report) return;
+      this.ambientHealth = report;
+      this.manager.monitor?.health(report.issues);
+      this.repairReport = report;
+      await this.inspectNodesAtStop(nodes);
+      if (this.destroyed) return;
+      await wait(350);
+      if (this.destroyed) return;
+      this.patrolPhase = "retract";
+      this.patrolPhaseAt = Date.now();
+      this.patrolPhaseDur = VESSEL_RETRACT_MS + stagger;
+      await wait(this.patrolPhaseDur);
+    } finally {
+      this.scanPulse = false;
+      this.patrolActive = false;
+      this.patrolInspectBusy = false;
+      this.patrolInspectAnchor = "";
+      this.patrolInspectNodes = [];
+      this.patrolPhase = "glide";
+      this.patrolStation = null;
+      if (!this.destroyed) {
+        this.codexJellyfish.pinIdlePatrolSpot(null);
+        this.codexJellyfish.setIdlePatrolStation(null);
+        this.codexJellyfish.setIdlePatrolHold(false);
+        this.syncGraphStatus();
+      }
+    }
+  }
+
+  private async userRepair(action: () => Promise<void>): Promise<void> {
+    if (this.destroyed || this.isRepairScanning || this.writingRepair || !this.repairModeOpen) return;
+    this.writingRepair = true;
+    try {
+      await action();
+    } catch (err) {
+      this.scanFailed = true;
+      if (!this.destroyed) new Notice(ix(this.getLang(), "actionFailed", err instanceof Error ? err.message : String(err)));
+    } finally {
+      this.writingRepair = false;
+      if (!this.destroyed) this.syncEyeStatus();
+    }
+  }
+
   private vaultStamps(): VaultFileStamp[] {
-    return this.manager.getApp().vault.getMarkdownFiles().map((f) => ({ path: f.path, mtime: f.stat.mtime }));
+    return healthFiles(this.manager.getApp()).map((f) => ({ path: f.path, mtime: f.stat.mtime }));
   }
 
   private getHealthOverlays(force = false): { heat: Map<string, number>; missing: MissingOverlay; orphans: Set<string> } {
@@ -3813,10 +3591,12 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       this.healthCacheAt = now;
       this.healthCacheReport = report;
       this.healthHeat = buildHeatOverlay(this.manager.getNodeHeatMap(), this.vaultStamps(), now).heat;
+      const { excludes } = healthScope(this.manager.getApp());
       this.healthMissing = buildMissingOverlay(
         this.manager.getMissingLinkCandidates(),
         report,
-        this.manager.getApp().metadataCache.unresolvedLinks
+        this.manager.getApp().metadataCache.unresolvedLinks,
+        excludes
       );
       this.healthOrphans = buildOrphanOverlay(this.manager.getOrphanNodeIds(), report);
     }
@@ -3886,7 +3666,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const beforeIssues = this.repairReport.issues.slice();
     const beforeScores = this.v25Scores(beforeIssues.map((i) => i.path));
     const settings = this.manager.getSettings();
-    this.dock.setRepairPhase("heal");
     const res = await applyAutoFixes(
       this.manager.getApp(),
       this.repairReport,
@@ -3894,7 +3673,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     );
 
     if (res.historyError) {
-      this.dock.setRepairPhase("blocked");
       this.repairLastSummary = codexText(lang, res.historyError);
       new Notice(this.repairLastSummary, 6500);
       if (res.historyError === "undoPending") await this.v25LoadUndo();
@@ -3907,7 +3685,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     }
     if (res.fixedCount === 0) {
       this.repairLastSummary = F.noAutoLeftMsg;
-      this.dock.setRepairPhase(this.repairReport.counts.blocked > 0 ? "blocked" : "idle");
       this.renderRepairPanel();
       return;
     }
@@ -3915,19 +3692,11 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.repairUndoSnap = res.undoSnapshot;
     await this.v25LoadUndo();
 
-    this.emitRepairBubbleChoreography("heal", res.fixedCount);
-    if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
-      observerName: "Obsidian",
-      state: "writing",
-      targets: res.fixedPaths.slice(0, 6).map((path) => ({ query: path, mode: "write" as const })),
-      label: F.jellyHealLabel(res.fixedCount, res.fixedPaths.length),
-      isTest: false,
-    });
-
     // Mandatory post-fix re-scan verification (anti-fake-PASS closure)
     const afterReport = await scanVaultForRepair(this.manager.getApp(), settings.protectedPaths || [], lang);
     this.repairReport = afterReport;
     this.ambientHealth = afterReport;
+    this.manager.monitor?.health(afterReport.issues);
     this.ambientHealthScannedAt = Date.now();
     await this.verifyRepairs(res.fixedPaths, beforeIssues, afterReport, beforeScores);
     const remUnauto = afterReport.counts.confirm + afterReport.counts.blocked;
@@ -3935,10 +3704,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     if (remUnauto > 0 && afterReport.counts.auto === 0 && this.repairFilter === "auto") {
       this.repairFilter = "all";
     }
-    this.scheduleTimeout(() => {
-      if (!this.repairModeOpen) return;
-      this.dock.setRepairPhase(afterReport.counts.blocked > 0 ? "blocked" : "idle");
-    }, 1500);
     this.renderRepairPanel();
     this.wakeLoop();
   }
@@ -3972,18 +3737,11 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     }
     this.repairUndoSnap = res.undoSnapshot;
     await this.v25LoadUndo();
-    this.emitRepairBubbleChoreography("heal", 1);
-    if(!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&!this.codexJellyfish.hasWork())this.codexJellyfish.ingestSignal({
-      observerName: "Obsidian",
-      state: "writing",
-      targets: [{ query: issue.path, mode: "write" }],
-      label: F.jellySingleFixLabel(`${issue.title} (${cand.label})`),
-      isTest: false,
-    });
     const before = this.repairReport?.counts.total ?? 0;
     const afterReport = await scanVaultForRepair(this.manager.getApp(), settings.protectedPaths || [], lang);
     this.repairReport = afterReport;
     this.ambientHealth = afterReport;
+    this.manager.monitor?.health(afterReport.issues);
     this.ambientHealthScannedAt = Date.now();
     await this.verifyRepairs([issue.path], beforeIssues, afterReport, beforeScores);
     this.repairLastSummary = F.yellowFixResult(issue.title, before, afterReport.counts.total);
@@ -4017,8 +3775,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const paths = result.restored;
     for (const p of paths) {
       this.manager.v25Recurrence.forget(p);
-      // An undone repair is not re-applied automatically in this session.
-      this.manager.v25L1Tried.add(p);
     }
     this.repairUndoSnap = null;
     await this.v25LoadUndo();
@@ -4044,78 +3800,19 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.wakeLoop();
   }
 
-  /** Opt-in L1 auto-repair: only existing mechanical fixes, through the repair engine and its undo stack. */
-  public async runV25L1Auto(): Promise<void> {
-    const settings = this.manager.getSettings();
-    const m = this.manager;
-    if (settings.enableL1AutoRepair !== true || this.destroyed || m.v25L1Busy || this.repairModeOpen) return;
-    if (m.isTestLoopRunning() || m.isReplaying() || m.isFrozen()) return;
-    const now = Date.now();
-    const gap = this.ambientHealthDirty || this.v25L1Pending ? 15000 : 120000;
-    if (now - m.v25L1At < gap) return;
-    this.v25L1Pending = false;
-    m.v25L1At = now;
-    m.v25L1Busy = true;
-    try {
-      const app = m.getApp();
-      const prot = settings.protectedPaths || [];
-      const report = await scanVaultForRepair(app, prot, this.getLang());
-      if (this.destroyed || m.getSettings().enableL1AutoRepair !== true) return;
-      m.v25Recurrence.observe(report.issues);
-      const conflicts = new Set(m.phase1?.activeConflictPaths() || []);
-      const busy = new Set<string>(this.codexJellyfish.getActiveWriteNodeIds());
-      for (const s of m.getRealSessions().values()) for (const id of this.resolveTargetNodeIds(s, this.lastCoords)) busy.add(id);
-      const focus = m.getHumanFocusPath();
-      if (focus) busy.add(focus);
-      const issues = l1AutoCandidates(report.issues, {
-        enabled: m.getSettings().enableL1AutoRepair === true,
-        isProtected: (p) => isPathProtected(p, prot) || /(^|\/)brain\//i.test(normalizePathSlash(p)) || /(^|\/)anu(\/|$)/i.test(normalizePathSlash(p)),
-        blocked: (p) => m.v25L1Tried.has(p) || conflicts.has(p) || busy.has(p) || m.v25Snooze.isSnoozed(p, now) || this.v25Recur(p) > 0,
-      });
-      if (issues.length === 0) return;
-      for (const i of issues) m.v25L1Tried.add(i.path);
-      this.v25L1Pending = true;
-      const before = report.issues.slice();
-      this.ambientHealth = report;
-      this.ambientHealthScannedAt = Date.now();
-      const scores = this.v25Scores(issues.map((i) => i.path));
-      const res = await applyAutoFixes(app, { ...report, issues }, () => m.getSettings().protectedPaths || []);
-      if (res.historyError) {
-        if (!this.destroyed) new Notice(codexText(this.getLang(),res.historyError),6500);
-        return;
-      }
-      if (res.fixedCount === 0) return;
-      this.repairUndoSnap = res.undoSnapshot;
-      await this.v25LoadUndo();
-      const after = await scanVaultForRepair(app, prot, this.getLang());
-      if (this.destroyed) return;
-      this.ambientHealth = after;
-      if (this.repairReport) this.repairReport = after;
-      this.ambientHealthScannedAt = Date.now();
-      await this.verifyRepairs(res.fixedPaths, before, after, scores);
-      const ok = res.fixedPaths.filter((p) => this.healedFlashes.has(p));
-      if (ok.length) this.v25Heal = { paths: ok, at: Date.now() };
-      this.wakeLoop();
-    } catch {
-      // leave the vault as is; the next window retries other notes
-    } finally {
-      m.v25L1Busy = false;
-    }
-  }
-
-
-  /** Lightweight read-only health scan shared with Repair Mode (same engine, same 3 tiers). */
   private async refreshAmbientHealth(force = false): Promise<void> {
-    if (this.destroyed || this.ambientHealthScanning) return;
+    if (this.destroyed || this.ambientHealthScanning || this.isRepairScanning || this.writingRepair) return;
     const now = Date.now();
     if (!force && !this.ambientHealthDirty && now - this.ambientHealthScannedAt < 45000) return;
     this.ambientHealthScanning = true;
     try {
       const report = await this.manager.observeHealth(this.getLang());
-      if (this.destroyed || !report) return;
+      if (this.destroyed || !report || this.isRepairScanning || this.writingRepair) return;
       this.ambientHealth = report;
+      this.manager.monitor?.health(report.issues);
       this.ambientHealthScannedAt = Date.now();
       this.ambientHealthDirty = false;
+      this.syncEyeStatus();
       this.wakeLoop();
     } catch {
       // stay silent: markers simply keep the previous cache
@@ -4131,74 +3828,14 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return this.ambientHealth;
   }
 
-  // One surface, one owner. A previous agent must not appear to run local checks.
-  private eyeCaptionBox?: {x1:number;y1:number;x2:number;y2:number};
-  private eyeCaptionWidth = 0;
-  private updateEyeCaption(snap: CodexJellyfishInspectSnapshot | null, now: number): void {
-    const el = this.phase1AgentBadgeEl;
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const pt = snap?.brainPt, w = this.lastCanvasWidth, h = this.lastCanvasHeight;
-    let text = "", mode = "agent";
-    if (pt && snap && pt.x >= 0 && pt.x <= w && pt.y >= 0 && pt.y <= h && w > 40 && h > 26) {
-      const follow = this.codexJellyfish.followCaption(now);
-      if (follow) {
-        text = follow;
-        mode = "follow";
-      } else if (snap.replaying || snap.isTest) {
-        const s = getStrings(this.getLang());
-        text = snap.replaying ? s.replay : s.demoBadge + (this.demoEyes.size ? " · " + this.demoEyes.size : "");
-        mode = "preview";
-      } else if (this.patrolActive) {
-        if (this.patrolVesselReach(now) > 0.2) {
-          const patrolLabel = this.formatPatrolHealthLabel();
-          text = patrolLabel;
-          mode = "patrol";
-        }
-      } else {
-        if (snap.observerName) text = snap.observerName + " · " + snap.stateLabel;
-      }
-    }
-    if (!text || !pt) {
-      if (!el.hasClass("is-hidden")) el.addClass("is-hidden");
-      this.eyeCaptionBox = undefined;
-      return;
-    }
-    if (el.hasClass("is-hidden")) el.removeClass("is-hidden");
-    if (el.dataset.mode !== mode) el.dataset.mode = mode;
-    if (el.textContent !== text) {
-      el.setText(text);
-      // Measure only on a label change. No forced DOM layout during motion.
-      ctx.save();
-      ctx.font = "600 10px system-ui, sans-serif";
-      this.eyeCaptionWidth = Math.ceil(ctx.measureText(text).width) + 18;
-      ctx.restore();
-    }
-    const half = Math.min(116, this.eyeCaptionWidth / 2, w / 2 - 5);
-    const r = this.codexJellyfish.getEyeballScreenRadius() + 8;
-    const x = Math.max(half + 5, Math.min(w - half - 5,pt.x));
-    const y = Math.max(4, Math.min(h - 21, pt.y + r + 21 > h ? pt.y - r - 17 : pt.y + r));
-    el.style.transform = "translate3d(" + x.toFixed(1) + "px," + y.toFixed(1) + "px,0) translateX(-50%)";
-    this.eyeCaptionBox = {x1:x-half-3, x2:x+half+3, y1:y-3, y2:y+20};
-  }
-
   /** Phase 1: deep-inspection markers (amber warn / crimson alert) and concurrent-write collision pulses. Healthy nodes stay clean. */
   private labelPillBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
 
-  /**
-   * Dark-theme detection with a luminance fallback: when a custom theme skin (or another skin)
-   * paints a dark canvas without Obsidian's theme-dark / data-lg-theme markers, judge by the
-   * actual graph background luminance (bgLuma < 0.45 => dark high-contrast rendering).
-   */
   private detectDarkTheme(): boolean {
     if (this.frameDark !== undefined) return this.frameDark;
-    if (
-      document.body.classList.contains("theme-dark") ||
-      document.body.dataset.lgTheme === "dark" ||
-      document.documentElement.dataset.lgTheme === "dark"
-    ) {
-      return true;
-    }
+    const body = this.hostEl?.ownerDocument?.body ?? document.body;
+    if (body.classList.contains("theme-light")) return false;
+    if (body.classList.contains("theme-dark") || body.dataset.lgTheme === "dark") return true;
     const luma = this.readGraphBackgroundLuma();
     return luma !== null && luma < 0.45;
   }
@@ -4348,12 +3985,12 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           ctx.arcTo(x1, y1 + h, x1, y1, rr);
           ctx.arcTo(x1, y1, x1 + w, y1, rr);
           ctx.closePath();
-          ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+          ctx.fillStyle = ink("background", 0.88);
           ctx.fill();
           ctx.lineWidth = 1;
           ctx.strokeStyle = style.color;
           ctx.stroke();
-          ctx.fillStyle = "#f8fafc";
+          ctx.fillStyle = ink("normal");
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(text, spot.x, spot.y + 0.5);
@@ -4401,7 +4038,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       el.addClass("is-hidden");
       return;
     }
-    const agent = this.manager.getAgents().find((a) => a.id === botId);
+    const agent = this.manager.getActiveAgents().find((a) => a.id === botId);
     const content = JSON.stringify([this.p2CapsuleKey,language,agent?.name,details.map(d=>[d.label,d.phase])]);
     if (content === this.p2CapsuleContent) return;
     this.p2CapsuleContent = content;
@@ -4710,9 +4347,11 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     const resolved = app.metadataCache.resolvedLinks || {};
     const nodes: Array<PatrolNodeInput & { x: number; y: number }> = [];
     const links = new Map<string, string[]>();
+    const protectedPaths = this.manager.getSettings().protectedPaths || [];
+    const { excludes } = healthScope(app);
     for (const [id, pt] of coords) {
       const f = this.manager.getVaultFileByPath(id);
-      if (!f) continue;
+      if (!f || f.extension !== "md" || excludes(f.path) || isPathProtected(f.path, protectedPaths)) continue;
       const cache = app.metadataCache.getFileCache(f);
       const tags: string[] = [];
       for (const t of cache?.tags || []) tags.push(String(t.tag || "").replace(/^#/, "").toLowerCase());
@@ -4723,7 +4362,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       for (const e of this.manager.getNodeTouchHistory(id)) botTouchedAt = Math.max(botTouchedAt, e.ts || 0);
       nodes.push({ id, mtime: f.stat?.mtime || 0, folder: folderOf(id), tags, botTouchedAt, x: pt.x, y: pt.y });
       const outs = resolved[id];
-      if (outs) links.set(id, Object.keys(outs).filter((k) => outs[k] > 0));
+      if (outs) links.set(id, Object.keys(outs).filter((k) => outs[k] > 0 && !excludes(k)));
     }
     return { nodes, links, now: Date.now() };
   }
@@ -4889,19 +4528,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     this.patrolCompletedOrder = [];
     try {
       const app = this.manager.getApp();
-      const targets = [...new Set(paths)].slice(0, 5);
+      const scope = healthScope(app);
+      const candidates = [...new Set(paths)].filter(path => !scope.excludes(path)).slice(0, 5);
       const state = scanState(app), revision = state.revision;
       const orphans = this.manager.getOrphanNodeIds();
-      const stale = () => this.destroyed || gen !== this.patrolInspectGen || !this.patrolActive || revision !== state.revision;
+      const stale = () => this.destroyed || gen !== this.patrolInspectGen || !this.patrolActive ||
+        this.manager.isTestLoopRunning() || this.manager.isReplaying() || revision !== state.revision || scope !== healthScope(app);
+      if (stale()) return out;
 
       // Each of the 5 notes is inspected independently and asynchronously; whichever real check
       // finishes first is appended to completedOrder first (callback order, never re-sorted).
       await Promise.all(
-        targets.map(async (p) => {
+        candidates.map(async (p) => {
           const startedAt = performance.now();
           const f = app.vault.getAbstractFileByPath(p);
-          if (!(f instanceof TFile)) return;
-          if(isPathProtected(f.path,this.manager.getSettings?.()?.protectedPaths||[]))return;
+          if (!(f instanceof TFile) || f.extension !== "md") return;
+          if (isPathProtected(f.path, this.manager.getSettings().protectedPaths || [])) return;
           const content = await observeNote(app,f).catch(() => null);
           if (stale() || app.vault.getAbstractFileByPath(p) !== f) return;
           const src = this.healthSource();
@@ -4910,14 +4552,17 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           const local = this.manager.phase1?.findings.get(p) ?? [];
           const unresolved = Object.values(app.metadataCache.unresolvedLinks?.[p] || {}).some(n => n > 0);
           const blocked = tier === "blocked" || issues.some(it => it.tier === "blocked" || it.code.startsWith("broken-link"));
+          const format = content === null ? null : patrolFormatIssue(content);
           const flag = kernel().patrol_status(+(content !== null), +unresolved, +(blocked || (content !== null && detectSecretRisk(content))),
-            +orphans.has(p), +(!!issues.length || !!local.length || !!tier || !content?.trim()));
+            +(!format && orphans.has(p)), +(!!issues.length || !!local.length || !!tier || !!format));
           const status = (["issue","broken","orphan","healthy"] as const)[flag];
           const kind = status === "healthy" ? "green" : status === "broken" ? "red" : "yellow";
           const finishedAt = performance.now();
           out[p] = status;
           this.patrolCompletedOrder.push({
             nodeId: p,
+            rule: unresolved ? issues.find(it => it.code.startsWith("broken-link"))?.code ?? "broken-wikilink"
+              : format ?? issues[0]?.code ?? local[0]?.rule,
             startedAt,
             finishedAt,
             completedAtMs: finishedAt,
@@ -4938,6 +4583,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         })
       );
       if (stale()) return out;
+      const targets = candidates.filter(path => Object.prototype.hasOwnProperty.call(out, path));
+      if (!targets.length) return out;
       const now = Date.now();
       let healthy = 0, orphan = 0, broken = 0, other = 0;
       for (const p of targets) {
@@ -4955,8 +4602,9 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
       this.patrolLabelSpec = { kind: "summary", n: targets.length, healthy, orphan, broken, other };
       this.patrolHealthLabel = getFeatureStrings(this.getLang()).patrolInspectSummary(targets.length, healthy, orphan, broken, other);
-      this.patrolInspectLog.push({ anchor: this.patrolInspectAnchor, nodes: [...targets], results: { ...out }, at: now });
-      if (this.patrolInspectLog.length > 50) this.patrolInspectLog.shift();
+      this.patrolInspectLog.push({ anchor: targets[0], nodes: targets, results: { ...out }, at: now });
+    if (this.patrolInspectLog.length > 50) this.patrolInspectLog.shift();
+      this.syncEyeStatus();
       if (this.repairModeOpen) this.renderRepairPanel();
       this.dock.syncDomState?.();
       this.wakeLoop();
@@ -4975,6 +4623,10 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     nowMs: number,
     isDark: boolean
   ): boolean {
+    if (this.scanPulse) {
+      if (!this.codexJellyfish.hasWork()) this.updatePatrolStation(coords);
+      return true;
+    }
     const settings = this.manager.getSettings();
     const enabled = settings.enableIdlePatrol !== false;
     const realBusy =
@@ -5052,7 +4704,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     // Fine 1px cool-silver dashed patrol lines (alpha 0.30), never write lightning
     ctx.save();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = isDark ? "#cbd5e1" : "#64748b";
+    ctx.strokeStyle = ink("cyan");
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 5]);
     ctx.lineDashOffset = -(perfNow * 0.012);
@@ -5081,7 +4733,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         ctx.save();
         ctx.shadowBlur = 0;
         ctx.setLineDash([]);
-        ctx.strokeStyle = isDark ? "#a5f3fc" : "#0891b2";
+        ctx.strokeStyle = ink("cyan");
         ctx.globalAlpha = 0.28;
         ctx.lineWidth = 1.3;
         ctx.beginPath();
@@ -5091,14 +4743,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
     }
     return true;
-  }
-
-  private formatPatrolHealthLabel(): string {
-    const spec = this.patrolLabelSpec;
-    if (!spec) return this.patrolHealthLabel;
-    const F = getFeatureStrings(this.getLang());
-    if (spec.kind === "scan") return F.patrolInspectScanning(spec.n);
-    return F.patrolInspectSummary(spec.n, spec.healthy, spec.orphan, spec.broken, spec.other);
   }
 
   private drawEyeballPatrolBeams(
@@ -5185,14 +4829,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
         const bodyR = this.v25BodyR(id);
         const p3 = { x: pt.x - ux * (bodyR + 2), y: pt.y - uy * (bodyR + 2) };
         const pts = vesselCurve(p0, p3, "patrol", perfNow, i, Math.max(0.02, ease));
-        const res = this.patrolNodeResult.get(id);
+        const result = this.patrolNodeResult.get(id);
+        const res = result && this.patrolInspectStartedAt && result.at >= this.patrolInspectStartedAt ? result : null;
+        const problem = !!res && res.kind !== "green";
         const flashAge = res ? now - res.at : Infinity;
-        const flashDur = res && res.kind === "green" ? 350 : 450;
-        const flashing = !!res && flashAge < flashDur && res.at >= this.patrolInspectStartedAt;
-        const flashCol = res ? (res.kind === "green" ? "#38d9a9" : res.kind === "yellow" ? "#f5b942" : "#ff5c77") : "";
+        const flashDur = problem ? 450 : 350;
+        const flashing = !!res && flashAge < flashDur;
         const flashK = flashing ? 1 - flashAge / flashDur : 0;
-        const tube = isDark ? "148, 38, 56" : "138, 34, 52";
-        drawVessel(ctx, {
+        if(this.manager?.monitor&&!this.scanPulse&&!this.manager.isTestLoopRunning()){
+          // The automatic health sweep has no AI executor. Preserve its
+          // gaze, progress, contact glow and result colour at the note.
+          const a=perfNow*.002+i;
+          ctx.save();ctx.globalAlpha=vAlpha*ease;
+          ctx.strokeStyle=ink(problem?"red":"cyan");ctx.lineWidth=1.7;
+          ctx.beginPath();ctx.arc(pt.x,pt.y,bodyR+6+(1-ease)*8,a,a+Math.PI*1.65);ctx.stroke();
+          ctx.restore();
+        }else drawVessel(ctx, {
           pts,
           style: "patrol",
           dark: isDark,
@@ -5201,29 +4853,26 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           now: perfNow,
           seed: i,
           reach: Math.max(0.02, ease),
-          core: flashing ? flashCol : undefined,
+          palette: problem ? vesselPalette("error", isDark) : undefined,
           concurrent: nV,
         });
         if (ease >= 0.999 && yieldMs < 0 && (this.patrolPhase === "extend" || this.patrolPhase === "check")) {
           // Section 22: the touch flash plays its full 0.32s, continuing into the check phase.
           const extDur = VESSEL_EXTEND_MS + i * VESSEL_STAGGER_MS;
           const since = this.patrolPhase === "extend" ? now - this.patrolPhaseAt - extDur : now - this.patrolPhaseAt + (this.patrolExtendDur - extDur);
-          drawTouchFlash(ctx, pt, Math.max(9, bodyR + 3), since, isDark ? "#56e4d6" : "#22c7b8", vAlpha);
+          drawTouchFlash(ctx, pt, Math.max(9, bodyR + 3), since, ink(problem ? "red" : "cyan"), vAlpha);
         }
         // Docking ring lights only once the vessel tip has just reached the node (ease > 0.82).
         // Healthy nodes show it only for the brief result flash; problem nodes keep it while docked.
-        const tip = pts[pts.length - 1];
         const healthyDone = !!res && res.kind === "green" && !flashing;
         if (ease > 0.82 && !healthyDone) {
-          const baseCol = res ? (res.kind === "green" ? "#38d9a9" : res.kind === "yellow" ? "#f5b942" : "#ff5c77") : `rgba(${tube}, 0.6)`;
-          ctx.strokeStyle = baseCol;
+          ctx.strokeStyle = ink(problem ? "red" : "cyan");
           ctx.lineWidth = flashing ? 1.4 + 1.4 * flashK : 1.1;
           ctx.globalAlpha = (flashing ? 0.6 + 0.4 * flashK : 0.7) * vAlpha;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, Math.max(9, bodyR + 3) + (flashing ? flashK * 4 : 0), 0, Math.PI * 2);
           ctx.stroke();
         }
-        void tip;
       });
     }
     ctx.restore();
@@ -5291,6 +4940,8 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       const gone = before.filter((i) => i.path === p && !left.has(i.code)).map((i) => i.code);
       if (gone.length) this.manager.v25Recurrence.noteRepaired(p, gone);
     }
+    if (ok.length > 0) this.v25Heal = { paths: ok.slice(0, 5), at: Date.now() };
+    this.syncEyeStatus();
     this.v25NodeStatuses(true);
     const now = performance.now();
     for (const p of ok) {
@@ -5307,6 +4958,33 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     return out;
   }
 
+  private panelReport(report: RepairScanReport, lang: LangCode): RepairScanReport {
+    const findings = this.manager.phase1?.findings;
+    if (!findings?.size) return report;
+    const known = new Set(report.issues.map(i => i.path + "\0" + repairCodeToIssue(i.code)));
+    const extra: RepairIssue[] = [];
+    const counts = { ...report.counts };
+    const { excludes } = healthScope(this.manager.getApp());
+    for (const [path, rows] of findings) {
+      if (excludes(path)) continue;
+      for (const row of rows) {
+        const id = path + "\0" + row.check;
+        if (known.has(id)) continue;
+        known.add(id);
+        const tier = row.severity === "alert" || this.v25Protected(path) ? "blocked" : "confirm";
+        extra.push({
+          id: "health:" + path + ":" + row.check, path, title: basenameOf(path),
+          category: row.check === "secrets" || row.check === "protectedGuard" ? "security" : "structure",
+          tier, code: row.rule, summary: findingLabel(row, lang),
+          whyCannotAutoFix: "", suggestedNextStep: "",
+        });
+        counts[tier]++;
+        counts.total++;
+      }
+    }
+    return extra.length ? { ...report, counts, issues: report.issues.concat(extra) } : report;
+  }
+
   private renderRepairPanel(): void {
     const el = this.repairPanelEl;
     el.empty();
@@ -5317,21 +4995,22 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
 
     const head = el.createDiv({ cls: "t1p-ip-head" });
     const titleWrap = head.createDiv({ cls: "t1p-ip-title-wrap" });
-    titleWrap.createSpan({ cls: "t1p-ip-title", text: F.repairTitle });
-
+    titleWrap.createSpan({ cls: "t1p-ip-title", text: coreText(lang, this.isRepairScanning ? "scanning" : "results") });
     const headRight = head.createDiv({ cls: "t1p-rp-head-right" });
+    el.createDiv({cls:"t1p-rp-readonly",text:coreText(lang,"readOnly")});
+
     const closeBtn = headRight.createDiv({ cls: "t1p-ip-close", text: "×", attr: { role: "button", tabindex: "0" } });
     closeBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.closeRepairPanel();
     });
 
-    if (!this.repairReport) {
+    if (!this.repairReport || this.isRepairScanning) {
       el.createDiv({ cls: "t1p-ip-empty", text: this.isRepairScanning || !this.repairLastSummary ? F.repairScanning : this.repairLastSummary });
       return;
     }
 
-    const r = this.repairReport;
+    const r = this.panelReport(this.repairReport, lang);
     const rtHealth = getRuntimeStrings(lang);
     const view = this.activeHealthView();
     this.healthViewSig = this.currentHealthSig();
@@ -5430,7 +5109,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     autoBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (r.counts.auto === 0 || this.isRepairScanning) return;
-      void this.handleRunAutoFix();
+      void this.userRepair(() => this.handleRunAutoFix());
     });
 
     const scanning = this.isRepairScanning;
@@ -5442,7 +5121,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
     rescanBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.isRepairScanning) return;
-      void this.runRepairScan(true, true);
+      void this.scanNow();
     });
 
     if (this.repairUndoSnap && this.repairUndoSnap.entries.length > 0) {
@@ -5459,7 +5138,7 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       undoBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (this.isRepairScanning) return;
-        void this.handleUndoRepair();
+        void this.userRepair(() => this.handleUndoRepair());
       });
     }
 
@@ -5532,12 +5211,6 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
       }
 
       const foot = card.createDiv({ cls: "t1p-rp-foot" });
-      if(it.code==="duplicate-basename"||it.code==="duplicate-record-id"){
-        const peer=r.issues.find(v=>v.code===it.code&&v.path!==it.path&&
-          (it.code==="duplicate-basename" ? basenameOf(v.path).toLowerCase()===basenameOf(it.path).toLowerCase()
-            : v.id.slice(0,-v.path.length)===it.id.slice(0,-it.path.length)));
-        if(peer)this.compareButton(foot,it.path,peer.path);
-      }
       if (it.candidates && it.candidates.length > 0) {
         for (const cand of it.candidates) {
           const cb = foot.createDiv({
@@ -5547,27 +5220,9 @@ Nodes: ${snap.targets.map((t) => t.nodeId).join(", ")}`;
           });
           cb.addEventListener("click", (e) => {
             e.stopPropagation();
-            void this.handleApplyYellowCandidate(it, cand);
+            void this.userRepair(() => this.handleApplyYellowCandidate(it, cand));
           });
         }
-      }
-      if (it.tier !== "auto") {
-        const copyBtn = foot.createDiv({
-          cls: "t1p-ip-mini",
-          text: F.btnCopyToBot,
-          attr: { role: "button", tabindex: "0" },
-        });
-        copyBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const txt = `${F.copyPromptHeader}
-- ${F.copyPromptPath}: ${it.path}
-- ${F.copyPromptIssue}: ${it.summary}
-- ${F.copyPromptWhy}: ${it.whyCannotAutoFix}
-- ${F.copyPromptHint}: ${it.suggestedNextStep}`;
-          void navigator.clipboard?.writeText(txt);
-          copyBtn.setText(F.btnCopied);
-          this.scheduleTimeout(() => copyBtn.setText(F.btnCopyToBot), 1500);
-        });
       }
     }
     if (filtered.length > 60) {
@@ -5582,18 +5237,12 @@ export class NativeGraphOverlayManager {
   public v25Recurrence = new RecurrenceTracker();
   public v25Snooze = new SnoozeStore();
   public v25Recycle = new RecycleLog();
-  public v25L1Tried = new Set<string>();
-  public v25L1Busy = false;
-  public v25L1At = 0;
   public getOfflineBotIds(): Set<string> {
     return this.store.getOfflineBotIds();
   }
-  public phase3!: Phase3Runtime;
   public phase4i!: Phase4InsightsRuntime;
   private app: App;
   public changes?: ChangedNotes;
-  public monitor(id?:string){this.cb.onMonitor?.(id)}
-  public offerGrok(bot:AgentProfile,paths:string[]){return this.cb.onGrokDrop?.(bot,paths)??false}
   public changedNote(file:TFile|null,old?:string){
     if(!this.changes && this.cb.getSettings().enableIdlePatrol===false)return;
     this.changes ??= new ChangedNotes(this.app,()=>this.cb.getSettings());
@@ -5611,10 +5260,11 @@ export class NativeGraphOverlayManager {
   private frozen = false;
   private presentationMode = false;
   private mutedBotIds = new Set<string>();
-  private streamListener: ((payload: Record<string, unknown>) => void) | null = null;
   private keydownHandler: (e: KeyboardEvent) => void;
   private sweepTimer: number | null = null;
   private managerDestroyed = false;
+  private sweptHosts = false;
+  private seenHosts = new Map<string, {directory: string; detectedAt: number}>();
 
   constructor(app: App, cb: OverlayManagerCallbacks) {
     this.app = app;
@@ -5625,8 +5275,7 @@ export class NativeGraphOverlayManager {
       () => this.cb.getSettings(),
       () => {
         for (const ov of this.overlays.values()) ov.wakeLoop();
-      },
-      (pulse) => this.dispatchTelemetryPulse(pulse)
+      }, undefined, this.cb.monitor ? (file,body)=>this.cb.monitor?.baseline(file,body):undefined
     );
     this.telemetry.init();
     this.phase1 = new Phase1Runtime(app, {
@@ -5635,13 +5284,7 @@ export class NativeGraphOverlayManager {
       wake: () => { for (const ov of this.overlays.values()) ov.wakeLoop(); },
       isSnoozed: (p) => this.v25Snooze.isSnoozed(p, Date.now()),
     });
-    this.phase1.setAgentSignalSink((sig) => this.handleCodexSignal(sig, true));
     this.phase1.start();
-    this.phase3 = new Phase3Runtime(() => this.cb.getSettings(), () => {
-      for (const ov of this.overlays.values()) ov.wakeLoop();
-      this.broadcastDomSync();
-    });
-    // v2.4: Phase 3 local hardware radar removed — runtime never started (no port/CPU/disk probes).
     this.phase4i = new Phase4InsightsRuntime(app, () => this.cb.getSettings(), () => {
       for (const ov of this.overlays.values()) ov.wakeLoop();
     });
@@ -5702,7 +5345,6 @@ export class NativeGraphOverlayManager {
       }
       if (e.key === "Escape") {
         if(e.defaultPrevented || target?.closest?.(".modal-container"))return;
-        for(const ov of this.overlays.values())if(ov.clearSelection()){e.preventDefault();return;}
         for (const ov of this.overlays.values()) {
           if (ov.dismissOpenPopover()) {
             e.preventDefault();
@@ -5733,6 +5375,7 @@ export class NativeGraphOverlayManager {
     window.addEventListener("keydown", this.keydownHandler);
 
     this.sweepTimer = window.setInterval(() => {
+      this.cb.onHostTick?.();
       const now25 = Date.now();
       const expired = this.v25Recycle.take(this.store.getRealTrail(), now25);
       if (expired.length) {
@@ -5740,11 +5383,8 @@ export class NativeGraphOverlayManager {
         this.v25Recycle.add(expired.filter((r) => !r.notePath || !isPathProtected(r.notePath, prot)).length, now25);
         for (const ov of this.overlays.values()) ov.addV25Recycle(expired);
       }
-      if (this.cb.getSettings().enableL1AutoRepair === true) {
-        const first = this.overlays.values().next().value;
-        if (first) void first.runV25L1Auto();
-      }
       const res = this.store.sweepExpiredSessions();
+      for (const ov of this.overlays.values()) ov.refreshEyePanel();
       if (res.expired || res.stalledChanged || (this.store.isReplaying() && !this.store.isReplayPaused())) {
         this.broadcastDomSync();
         this.cb.onActivityChange();
@@ -5752,6 +5392,54 @@ export class NativeGraphOverlayManager {
         for (const ov of this.overlays.values()) ov.updateLiveTimersInPlace();
       }
     }, 1000);
+  }
+
+  get monitor(){return this.cb?.monitor}
+  private armSignature="";
+  private pulseHeat=new Map<string,number>();
+  private pulseHeatAt=0;
+  public monitorChanged(changes:Operation[],force=false){
+    const monitor=this.monitor;
+    if(!monitor||this.managerDestroyed)return;
+    const {ongoing,completed,until}=monitor.eye;
+    const recent=completed&&Date.now()<until?completed:undefined;
+    for(const r of changes){
+      if(r.past||r.joined||!r.path)continue;
+      const real=r.state==="success"&&["direct","correlated"].includes(r.evidence);
+      if(r.applied&&isWrite(r.op)){
+        this.telemetry.setEvidence(r.path,!real?"external":r.actor==="human"?"human":"bot",r.at);
+      }
+      if(real&&(r.op==="read"||isWrite(r.op)||r.op==="image")){
+        const kind=isWrite(r.op)?"write":"read";
+        if(kind==="write"&&r.applied&&r.actor!=="human"){
+          this.phase1?.noteWrite(r.path,{actorId:r.actor,actorName:productName(r.actor),kind:"avatar",ts:r.at});
+        }
+        this.physicalFeedback.trigger(r.path,kind,Date.now());
+        if(r.handoff&&r.delegator)for(const ov of this.overlays.values())ov.triggerCrossPulse(r.delegator,"handoff",productName(r.delegator)+" → "+productName(r.actor));
+      }
+    }
+    if(changes.length)this.pulseHeatAt=0;
+    const signature=ongoing.map(r=>r.id+"-"+r.state+"-"+r.path).join(",")+(recent?.id??"");
+    if(!this.isReplaying()&&!this.isTestLoopRunning()&&(force||signature!==this.armSignature)){
+      const lead=ongoing[0]??recent;
+      if(lead){
+        const items=ongoing.length?ongoing:[lead];
+        const goal=items.flatMap(j=>j.path&&this.app.vault.getAbstractFileByPath(j.path)?
+          [{query:j.path,mode:"amber" as const,dashed:true,label:productName(j.actor)+" · "+basenameOf(j.path)}]:[]);
+        const sig:CodexJellyfishSignal={taskId:lead.id,threadId:lead.session,observerName:productName(lead.actor),targets:goal,
+          state:!ongoing.length?"complete":lead.state==="waiting"?"waiting":isWrite(lead.op)?"writing":lead.op==="read"?"reading":lead.op==="command"?"command":"thinking",
+          label:productName(lead.actor)+" · "+monitor.label(lead.op)+" · "+monitor.label(lead.state),
+          terminal:!ongoing.length,isTest:false,ttlMs:ongoing.length?1800000:1400};
+        for(const ov of this.overlays.values())ov.ingestCodexSignal(sig);
+      }else if(this.armSignature){
+        for(const ov of this.overlays.values())ov.ingestCodexSignal({state:"complete",targets:[],terminal:true,isTest:false,activityOnly:true,ttlMs:5});
+      }
+      this.armSignature=signature;
+      this.cb.onActivityChange();
+    }
+    if(changes.some(r=>r.ambiguous||r.limited||r.state==="failed"||r.state==="waiting"||r.op==="risk")){
+      for(const ov of this.overlays.values())ov.syncDomState();
+    }
   }
 
   public getVersion(): string {
@@ -5766,21 +5454,42 @@ export class NativeGraphOverlayManager {
     return this.cb.getSettings();
   }
 
-  public getAgents(): AgentProfile[] {
-    return this.cb.getSettings().agents;
+  public getActiveAgents(): AgentProfile[] {
+    return this.store.getActiveAgents();
   }
 
-  /** Phase 2: top-level vault folders for non-AI domain avatars (read-only listing). */
-  public getDomainFolders(): string[] {
-    try {
-      const root = this.app.vault.getRoot();
-      return (root.children || [])
-        .filter((c) => !("extension" in c) && !c.name.startsWith("."))
-        .map((c) => c.name)
-        .sort();
-    } catch {
-      return [];
+  public getHosts(): readonly HostSnapshot[] {
+    return this.cb?.getHosts?.() ?? [];
+  }
+
+  public hostsChanged(): void {
+    if (this.managerDestroyed) return;
+    const views = [...this.overlays.values()];
+    if (!views.length) return;
+    const hosts = this.getHosts();
+    const sweep = !this.sweptHosts && hosts.some(h => h.enabled && h.startedAt > 0);
+    this.sweptHosts ||= sweep;
+    const hands: HostSnapshot[] = [];
+    for (const h of hosts) {
+      if (h.role !== "hand") continue;
+      if (!h.enabled || h.status === "missing" || h.status === "disabled") {
+        this.seenHosts.delete(h.id);
+        continue;
+      }
+      if (!h.detected) continue;
+      const stamp = h.detectedAt ?? h.startedAt;
+      const prior = this.seenHosts.get(h.id);
+      if (prior && (prior.directory === h.directory || prior.detectedAt > stamp)) continue;
+      this.seenHosts.set(h.id, {directory:h.directory, detectedAt:stamp});
+      hands.push(h);
     }
+    const recent = this.app.workspace.getMostRecentLeaf?.();
+    const lead = (recent && this.overlays.get(recent)) || views[0];
+    for (const view of views) view.presentHosts(hosts, sweep && view === lead, view === lead ? hands : []);
+  }
+
+  public isCodexAvailable(): boolean {
+    return this.cb.isCodexAvailable?.() ?? false;
   }
 
   public getActiveSessions(): Map<string, BotSession> {
@@ -5943,16 +5652,6 @@ export class NativeGraphOverlayManager {
     this.broadcastDomSync();
   }
 
-  public triggerTestPulse(): void {
-    this.store.stopReplay();
-    this.unfreeze();
-    this.cb.onTriggerTest();
-  }
-
-  public reconnectServer(): void {
-    this.cb.onReconnectServer();
-  }
-
   public applyPreset(preset: GraphLayoutPreset | "restore"): void {
     this.cb.onApplyPreset(preset);
   }
@@ -5982,17 +5681,24 @@ export class NativeGraphOverlayManager {
     for (const ov of this.overlays.values()) ov.wakeLoop();
   }
 
+  public prepareScan(): void {
+    if (this.isTestLoopRunning()) this.cb.onStopDemo?.();
+    if (this.isReplaying()) this.stopReplay();
+    this.unfreeze();
+  }
+
   private observedHealth?: {key: string; at: number; work: Promise<RepairScanReport | null>};
   /** All leaves of this vault share the read-only report. Explicit repairs bypass it. */
-  public observeHealth(lang: LangCode): Promise<RepairScanReport | null> {
+  public observeHealth(lang: LangCode, fresh = false): Promise<RepairScanReport | null> {
     const app = this.app, st = this.cb.getSettings();
     const state = scanState(app), rev = state.revision;
     const paths = st.protectedPaths || [];
-    const key = JSON.stringify([rev,lang,paths]);
+    const scope = healthScope(app);
+    const key = JSON.stringify([rev,lang,paths,scope.folder]);
     const old = this.observedHealth;
-    if (old?.key === key && Date.now() - old.at < 45000) return old.work;
-    const work = scanVaultForRepair(app,paths,lang,f=>observeNote(app,f))
-      .then(v=>state === scanState(app) && rev === state.revision ? v : null)
+    if (!fresh && old?.key === key && Date.now() - old.at < 45000) return old.work;
+    const work: Promise<RepairScanReport | null> = scanVaultForRepair(app,paths,lang, fresh ? undefined : f=>observeNote(app,f))
+      .then(v=>this.observedHealth?.work === work && state === scanState(app) && rev === state.revision && healthScope(app) === scope ? v : null)
       .catch(() => {
         if (this.observedHealth?.work === work) this.observedHealth = undefined;
         return null;
@@ -6011,38 +5717,34 @@ export class NativeGraphOverlayManager {
     void this.cb.saveSettings();
   }
 
-  public getHealthInfo(): HealthInfo {
-    const srv = this.cb.getServerStatus();
-    return {
-      listening: srv.listening,
-      port: srv.port,
-      error: srv.error,
-      lastPacketAt: srv.lastPacketAt,
-      jsonlEnabled: srv.jsonlEnabled,
-      jsonlPath: srv.jsonlPath,
-      realActive: this.store.getRealSessions().size,
-      testActive: this.store.getTestSessions().size,
-      stalledCount: this.store.getStalledCount(),
-    };
+  public setToolbarPosition(position: ToolbarPosition): void {
+    const settings = this.cb.getSettings();
+    if (settings.toolbarPosition?.edge === position.edge && settings.toolbarPosition.offset === position.offset) return;
+    settings.toolbarPosition = position;
+    void this.cb.saveSettings();
+    this.broadcastDomSync();
   }
 
   public getNodeHeatMap(): Map<string, number> {
-    return this.store.getNodeHeatMap();
+    if(!this.monitor)return this.store.getNodeHeatMap();
+    if(Date.now()-this.pulseHeatAt>3000){
+      this.pulseHeatAt=Date.now();
+      this.pulseHeat.clear();
+      for(const e of this.monitor.book.list()){
+        if(!e.path||e.state!=="success"||!["correlated","direct"].includes(e.evidence)||!(isWrite(e.op)||["read","open","image","search"].includes(e.op)))continue;
+        this.pulseHeat.set(e.path,(this.pulseHeat.get(e.path)??0)+1);
+      }
+    }
+    return this.pulseHeat;
   }
 
   public getMissingLinkCandidates() {
-    return this.store.getMissingLinkCandidates();
+    const { excludes } = healthScope(this.app);
+    return this.store.getMissingLinkCandidates().filter(c => !excludes(c.fromPath) && !excludes(c.toPath));
   }
 
-  public dismissMissingLink(key: string): void {
-    this.store.dismissMissingLink(key);
-  }
 
-  public async appendMissingLink(fromPath: string, toPath: string): Promise<boolean> {
-    return this.store.appendMissingLink(fromPath, toPath);
-  }
-
-  private orphanCache?: { revision:number; links:App["metadataCache"]["resolvedLinks"]; ids:Set<string> };
+  private orphanCache?: { revision:number; folder:string; links:App["metadataCache"]["resolvedLinks"]; ids:Set<string> };
   public linksResolved(): void {
     this.orphanCache = undefined;
     this.markAmbientHealthDirty();
@@ -6050,12 +5752,13 @@ export class NativeGraphOverlayManager {
   public getOrphanNodeIds(): Set<string> {
     const links=this.app.metadataCache.resolvedLinks;
     const revision=scanState(this.app).revision, last=this.orphanCache;
-    if(last && last.links===links && last.revision===revision) return last.ids;
-    const files=this.app.vault.getMarkdownFiles();
-    const {incoming,outgoing}=linkDegrees(links,files);
+    const { folder, excludes } = healthScope(this.app);
+    if(last && last.links===links && last.revision===revision && last.folder===folder) return last.ids;
+    const files=healthFiles(this.app);
+    const {incoming,outgoing}=linkDegrees(links,files,excludes);
     const ids=new Set<string>();
     for(const f of files) if (!incoming.has(f.path) && !outgoing.has(f.path)) ids.add(f.path);
-    this.orphanCache={revision,links,ids};
+    this.orphanCache={revision,folder,links,ids};
     return ids;
   }
 
@@ -6079,41 +5782,9 @@ export class NativeGraphOverlayManager {
     return this.app;
   }
 
-  public codexFile(node: string): TFile | null {
+  public markdownFile(node: string): TFile | null {
     const file = this.app.vault.getAbstractFileByPath(node) || this.app.vault.getAbstractFileByPath(node + ".md");
     return file instanceof TFile && file.extension.toLowerCase() === "md" ? file : null;
-  }
-
-  public openPair(mode:"compare"|"route",files:TFile[]) { this.cb.onPair?.(mode,files); }
-
-  public highlightSources(paths:string[],persist?:boolean){
-    for(const ov of this.overlays.values())ov.accentSources(paths,persist);
-  }
-
-  public resultCreated(file:TFile,sources:TFile[]){
-    let warned=false;
-    const outside=()=>{
-      if(!warned)new Notice(codexText(this.cb.getSettings().language||"auto","savedOutside"));
-      warned=true;
-    };
-    for(const ov of this.overlays.values())ov.onResultCreated(file,sources,outside);
-  }
-
-  public requestCodex(paths: string[], fromGraph: boolean, captured?: TFile | TFile[] | null): void {
-    const files = captured === undefined ? paths.map(p => this.codexFile(p)) : Array.isArray(captured)?captured:[captured];
-    if (files.some(f => !f || this.codexFile(f.path) !== f)) {
-      new Notice(codexText(this.cb.getSettings().language || "auto", "sourceChanged"));
-      return;
-    }
-    const selected = files.filter((f): f is TFile => !!f);
-    this.cb.onCodexDrop?.(selected.map(f => f.path), fromGraph, selected);
-  }
-
-  public showCodexTasks(node?: string, origin?: TFile | null): void {
-    if (!node) { this.cb.onCodexTasks?.(); return; }
-    const file = origin === undefined ? this.codexFile(node) : origin;
-    if (!file || this.codexFile(file.path) !== file) { new Notice(codexText(this.cb.getSettings().language, "sourceChanged")); return; }
-    this.cb.onCodexTasks?.(file.path, file);
   }
 
   public extendFileMenu(menu: Menu, path: string): void {
@@ -6147,10 +5818,10 @@ export class NativeGraphOverlayManager {
       lang
     );
     const md = buildRoundBattleReportMarkdown({
-      agents: this.getAgents(),
+      agents: this.getActiveAgents(),
       sessions: this.store.getActiveSessions(),
       trail: this.store.getActivityTrail(),
-      codexSnap: snap,
+      codexSnap: this.isCodexAvailable() ? snap : null,
       diff,
       language: lang,
       allVaultPaths: this.app.vault.getMarkdownFiles().map((f) => f.path),
@@ -6171,18 +5842,49 @@ export class NativeGraphOverlayManager {
     }
   }
 
-  public setStreamListener(fn: ((payload: Record<string, unknown>) => void) | null): void {
-    this.streamListener = fn;
-    this.telemetry.onStreamEvent = fn || undefined;
-  }
-
   public getGraphContext(nodePath: string): unknown {
     const resolved = this.store.resolveVaultPath(nodePath);
     return this.telemetry.getGraphContext(resolved);
   }
 
-  public async dismissColorLegend(): Promise<void> {
-    this.cb.getSettings().hideColorLegend = true;
+  public getPulseStatus() {
+    const settings = this.cb.getSettings();
+    const str = getStrings(settings.language);
+    const events = this.getLiveAgentCount();
+    const duties = new Set<string>();
+    let shortDuty = "";
+    for (const ov of this.overlays.values()) {
+      const key = ov.eyeDuty();
+      if (!key) continue;
+      const host = key === "codexActive" ? ov.observerLabel() : undefined;
+      if (host) shortDuty = host;
+      else if (!shortDuty) shortDuty = coreText(settings.language, key === "demo" ? "demoShort" : "scanShort");
+      duties.add(host && host !== "Codex"
+        ? host + " · " + hostText(settings.language, "working")
+        : coreText(settings.language, key));
+    }
+    const activity = [events ? str.statusBarActive(events) : "", ...duties];
+    const label = activity.filter(Boolean).join(" · ") || str.idle;
+    // The full status remains in the tooltip and the Obsidian status bar.
+    const short = shortDuty || (events ? "× " + events : str.idle);
+    const compact = duties.size > 1 || (events && duties.size) ? short : events ? "× " + events : label;
+    return { state: activity.some(Boolean) ? "is-active" : "is-ok", label, short, compact, title: label };
+  }
+
+  public syncGraphStatus() {
+    const status = this.getPulseStatus();
+    for (const ov of this.overlays.values()) ov.syncGraphStatus(status);
+    return status;
+  }
+
+  public hasGraphStatus(leaf: WorkspaceLeaf): boolean {
+    return this.overlays.has(leaf);
+  }
+
+  public async toggleColorLegend(): Promise<void> {
+    const settings = this.cb.getSettings();
+    settings.hideColorLegend = !settings.hideColorLegend;
+    this.syncGraphStatus();
     await this.cb.saveSettings();
   }
 
@@ -6233,7 +5935,7 @@ export class NativeGraphOverlayManager {
   }
 
   public async copyDailyWarReport(): Promise<void> {
-    const md = redactExportText(this.telemetry.generateDailyWarReport());
+    const md = redactExportText(this.monitor?activityReport(this.monitor):this.telemetry.generateDailyWarReport());
     const ext = getExtStrings(this.cb.getSettings().language);
     try {
       await navigator.clipboard.writeText(md);
@@ -6247,13 +5949,9 @@ export class NativeGraphOverlayManager {
     const s = this.cb.getSettings(), d = new Date();
     const pad = (i:number)=>String(i).padStart(2,"0");
     const stem = `BigBBoy-War-Report-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-    const created = await createFreshReport(this.app, this.telemetry.generateDailyWarReport(), stem,
+    const created = await createFreshReport(this.app, this.monitor?activityReport(this.monitor):this.telemetry.generateDailyWarReport(), stem,
       s.reportFolder, s.language, s.protectedPaths);
     if (created) new Notice(`${getExtStrings(s.language).reportSaved}: ${created.path}`);
-  }
-
-  public async syncAgents(incoming: AgentProfile[], replace: boolean): Promise<void> {
-    await this.store.syncAgents(incoming, replace);
   }
 
   public handleEvent(event: ConstellationEvent, fromReplay = false): void {
@@ -6261,9 +5959,6 @@ export class NativeGraphOverlayManager {
     if (evBotId && this.mutedBotIds.has(evBotId)) return;
     const norm=normalizeEvent(event);
     if (!this.store.handleEvent(event, fromReplay, false, norm)) return;
-    if (!fromReplay && !event.is_test && this.streamListener) {
-      this.streamListener({ type: "bot_event", bot_id: evBotId, state: event.state, target_path: event.target_path || event.output_path || event.input_path, ts: Date.now() });
-    }
     if (fromReplay || event.is_test || isOfflineEvent(event)) return;
     if(norm.state==="unknown")return;
     this.recordPhase2(event);
@@ -6272,13 +5967,14 @@ export class NativeGraphOverlayManager {
     const uniquePaths=Array.from(new Set([...reads,...writes])).filter(Boolean);
     if(!uniquePaths.length)return;
     const botId=norm.botId;
-    const agent=this.getAgents().find(a=>a.id===botId);
+    const agent=this.getActiveAgents().find(a=>a.id===botId);
     const botName=event.bot_name||agent?.name||botId;
-    const color=event.color||agent?.color||"#0284c7";
+    const color=agent?.color||ink("cyan");
     const nowMs = Date.now();
     for (const resolved of uniquePaths) {
       const action=norm.isError?"error":writes.has(resolved)?"write":
         norm.state==="thinking"||norm.state==="coding"?"think":"read";
+      if(this.monitor)continue;
       if(action==="write"&&botId!=="local-edit"&&!event.is_local_edit){
         this.phase1.noteWrite(resolved,{actorId:"avatar:"+botId,actorName:botName,kind:"avatar",ts:nowMs});
       }
@@ -6289,7 +5985,8 @@ export class NativeGraphOverlayManager {
       if (rel) {
         const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
         for (const ov of this.overlays.values()) {
-          ov.triggerCrossPulse(botId, "handoff", F.relayCodexToBot(botName));
+          const host = ov.observerLabel();
+          ov.triggerCrossPulse(botId, "handoff", host && host !== "Codex" ? host + " + " + botName : F.relayCodexToBot(botName));
         }
       }
     }
@@ -6335,40 +6032,6 @@ export class NativeGraphOverlayManager {
     for (const ov of this.overlays.values()) ov.wakeLoop();
   }
 
-  private pickBotForRole(hint: MonitorRoleHint): AgentProfile | null {
-    const agents = this.getAgents();
-    if (agents.length === 0) return null;
-    const matchers: Record<MonitorRoleHint, RegExp> = {
-      lead: /a01|总控|总经理|lead|coord|orchestr/i,
-      exec: /e01|工程|执行|codex|dev|exec|build/i,
-      knowledge: /e03|知识|图谱|obsidian|brain|wiki|doc/i,
-      qa: /e04|e02|测试|质检|qa|test|verify/i,
-      guard: /a04|a03|风控|复核|安全|guard|audit|risk|review/i,
-    };
-    const re = matchers[hint];
-    const found = agents.find((a) => re.test(`${a.id} ${a.name} ${a.duty}`));
-    return found || agents[0];
-  }
-
-  private dispatchTelemetryPulse(pulse: TelemetryMonitorPulse): void {
-    if (!this.cb.getSettings().watchVaultWrites) return;
-    const bot = this.pickBotForRole(pulse.roleHint);
-    if (!bot) return;
-    this.store.handleEvent(
-      {
-        bot_id: bot.id,
-        bot_name: bot.name,
-        state: pulse.state,
-        direction: pulse.direction,
-        target_path: pulse.nodePath,
-        process_label: pulse.label,
-        ttl_ms: pulse.ttlMs || 12000,
-        is_local_edit: true,
-      },
-      false
-    );
-  }
-
   public getNodeTelemetry(nodeId: string): NodeTelemetrySnapshot | null {
     return this.telemetry.getSnapshot(nodeId);
   }
@@ -6393,9 +6056,7 @@ export class NativeGraphOverlayManager {
     };
   }
 
-  public handleCodexSignal(signal: CodexJellyfishSignal, fromAgentWatcher = false): void {
-    // Other assistants already have their own activity and conflict records.
-    if (fromAgentWatcher) return;
+  public handleCodexSignal(signal: CodexJellyfishSignal): void {
     if (signal.activityOnly || signal.replayOnly) {
       for (const ov of this.overlays.values()) ov.ingestCodexSignal(signal);
       return;
@@ -6407,12 +6068,13 @@ export class NativeGraphOverlayManager {
       if (!resolved) continue;
       const fbKind = signal.state === "error" || signal.protectedHit || t.mode === "error" ? "error" : t.mode;
       this.physicalFeedback.trigger(resolved, fbKind, nowMs);
-      if (signal.isTest || t.dashed) continue;
+      if (this.monitor || signal.isTest || t.dashed) continue;
       const rel = this.relayTracker.recordCodexTouch(resolved, t.mode, nowMs, signal.taskId);
       if (rel) {
         const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
         for (const ov of this.overlays.values()) {
-          ov.triggerCrossPulse(rel.botId, "handoff", F.relayBotToCodex(rel.botName));
+          const host = signal.observerName?.split(" · ")[0];
+          ov.triggerCrossPulse(rel.botId, "handoff", host && host !== "Codex" ? rel.botName + " + " + host : F.relayBotToCodex(rel.botName));
         }
       }
     }
@@ -6427,27 +6089,18 @@ export class NativeGraphOverlayManager {
     }
   }
 
-  public demoHarvest(count:number): void {
-    for (const ov of this.overlays.values()) ov.demoHarvest(count);
-  }
-
-  public pickRandomVisibleDemoNodes(count = 4): string[] {
-    for (const ov of this.overlays.values()) {
-      const nodes = ov.pickRandomVisibleNodes(count);
-      if (nodes.length > 0) return nodes;
-    }
-    return [];
+  public demoHarvest(count: number): number {
+    let size = 0;
+    for (const ov of this.overlays.values()) size = Math.max(size, ov.demoHarvest(count));
+    return size;
   }
 
   public async setDockSide(side: "left" | "right"): Promise<void> {
     const settings = this.cb.getSettings();
     if (settings.dockSide === side) return;
     settings.dockSide = side;
-    await this.cb.saveSettings();
     this.broadcastDomSync();
-    for (const ov of this.overlays.values()) {
-      ov.wakeLoop();
-    }
+    await this.cb.saveSettings();
   }
 
   public clearTestBucketAndVisuals(): void {
@@ -6465,10 +6118,11 @@ export class NativeGraphOverlayManager {
       this.stopReplay();
       return;
     }
+    if (this.isTestLoopRunning()) this.cb.onStopDemo?.();
     this.frozen = false;
     const botRecords = this.store.getReplayBufferSnapshot(taskId);
     let codexHistory: CodexJellyfishInspectSnapshot["history"] = [];
-    for (const ov of this.overlays.values()) {
+    if (this.isCodexAvailable()) for (const ov of this.overlays.values()) {
       codexHistory = ov.getCodexInspectSnapshot().history || [];
       break;
     }
@@ -6495,7 +6149,9 @@ export class NativeGraphOverlayManager {
     }
 
     const F = getFeatureStrings((this.cb.getSettings().language as LangCode) || "zh");
-    new Notice(F.unifiedReplayNotice(unified.length, botCount, codexCount), 3800);
+    const names = new Set(unified.flatMap(e => e.codexEntry?.observerName ? [e.codexEntry.observerName.split(" · ")[0]] : []));
+    const work = names.size === 1 ? [...names][0] : hostText(this.cb.getSettings().language, "hand");
+    new Notice(F.unifiedReplayNotice(unified.length, botCount, codexCount).replace("Codex", () => work), 3800);
 
     const totalMs = Math.min(10000, Math.max(2600, unified.length * 380));
     this.store.playTimeline(unified, totalMs, (idx, silent, seekEnd) => {
@@ -6510,7 +6166,7 @@ export class NativeGraphOverlayManager {
         // telemetry, relay detection, the action journal or a model client.
         if (!silent || !unified.slice(idx + 1, seekEnd).some(u => u.codexEntry)) {
           this.handleCodexSignal({
-            replayOnly: true, taskId: ce.taskId, isTest: ce.isTest,
+            replayOnly: true, taskId: ce.taskId, isTest: ce.isTest, observerName: ce.observerName,
             state: ce.state, label: ce.label, alertReason: ce.alertReason,
             protectedHit: ce.protectedHit, cwd: ce.cwd, contextLoad: ce.contextLoad,
             targets: ce.targets.map(t => ({ ...t, query: t.nodeId || t.query })),
@@ -6548,11 +6204,15 @@ export class NativeGraphOverlayManager {
       }
     }
 
+    let attached = false;
     for (const leaf of leaves) {
       if (!this.overlays.has(leaf)) {
         this.overlays.set(leaf, new GraphLeafOverlay(leaf, this));
+        attached = true;
       }
     }
+    if (attached && this.cb?.getHosts) this.hostsChanged();
+    if(attached&&this.monitor)this.monitorChanged([],true);
   }
 
   public expandAllDocks(): void {
@@ -6582,6 +6242,11 @@ export class NativeGraphOverlayManager {
     for (const ov of this.overlays.values()) ov.triggerNativeRendererRedraw();
   }
 
+  public refreshLanguage(): void {
+    this.broadcastDomSync();
+    this.cb.onActivityChange();
+  }
+
   public broadcastDomSync(): void {
     for (const ov of this.overlays.values()) ov.syncDomState();
   }
@@ -6592,7 +6257,6 @@ export class NativeGraphOverlayManager {
     nativeNodesCount: number;
     activeAgents: string[];
     coordTier: string;
-    jsonlPath: string;
   } {
     let nativeNodesCount = 0;
     let coordTier = "none";
@@ -6609,7 +6273,6 @@ export class NativeGraphOverlayManager {
       nativeNodesCount,
       activeAgents: this.getLiveAgentIds(),
       coordTier,
-      jsonlPath: this.cb.getSettings().jsonlPath || "",
     };
   }
 
@@ -6629,7 +6292,6 @@ export class NativeGraphOverlayManager {
       this.sweepTimer = null;
     }
     this.phase1?.destroy();
-    this.phase3?.stop();
     this.phase4i?.stop();
     this.telemetry.destroy();
     this.store.destroy();

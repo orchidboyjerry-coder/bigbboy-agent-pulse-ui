@@ -58,19 +58,19 @@ test("1. getUnifiedVisualStyle returns solid/dashed/alert single-source styles",
   const wr = getUnifiedVisualStyle("writing", "write");
   assert.equal(wr.dashed, false);
   assert.equal(wr.particleDir, "out");
-  assert.equal(wr.color, "#059669");
+  assert.equal(wr.color, "var(--color-blue)");
 
   const rd = getUnifiedVisualStyle("reading", "read");
   assert.equal(rd.dashed, false);
   assert.equal(rd.particleDir, "in");
-  assert.equal(rd.color, "#0284c7");
+  assert.equal(rd.color, "var(--color-cyan)");
 
   const th = getUnifiedVisualStyle("thinking", "read");
   assert.equal(th.dashed, true);
   assert.equal(th.particleDir, "pulse");
 
   const err = getUnifiedVisualStyle("error", "write");
-  assert.equal(err.color, "#dc2626");
+  assert.equal(err.color, "var(--color-red)");
   assert.equal(err.particleDir, "alert");
 });
 
@@ -79,7 +79,7 @@ test("2. detectSecretRisk whitelists SHA-256/UUID/code blocks while catching rea
   const { detectSecretRisk } = await loadTsModule("src/nodeTelemetry.ts");
   const safeNote = [
     "SHA-256: bad71b816c9c0d3c6869014cd345930754285bad8b27392bd5ce5a04dac01ea7",
-    "UUID: 84752bc9-dccf-41a5-82a6-6330e0faf733",
+    "UUID: 00000000-0000-4000-8000-000000000002",
     "```bash",
     "export API_KEY=sk-proj-1234567890abcdef1234567890abcdef",
     "```",
@@ -158,7 +158,7 @@ test("6. 8-language parity gate: SUPPORTED_LANGS strictly matches 8 READMEs (no 
 test("7. Full-repo zero hardcoded CJK gate across all runtime src/*.ts files", () => {
   const srcDir = path.join(root, "src");
   const tsFiles = fs.readdirSync(srcDir).filter((f) => f.endsWith(".ts"));
-  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts", "v24I18n.ts", "codexI18n.ts", "monitorI18n.ts", "knowledgeI18n.ts"]);
+  const skipFiles = new Set(["i18n.ts", "featureI18n.ts", "interactionI18n.ts", "v24I18n.ts", "codexI18n.ts", "coreI18n.ts", "hostI18n.ts", "operationI18n.ts"]);
   const violations = [];
 
   for (const f of tsFiles) {
@@ -518,24 +518,24 @@ test("23. evalIdleGazeStep eases smoothly with C1-like cubic curve and zero abru
 });
 
 // 24. Artery (SEND/WRITE outward) vs Vein (RECEIVE/READ inward) flow mapping
-test("24. getVesselFlowSpec strictly maps write->artery outward coral-red and read->vein inward cyan-blue", async () => {
+test("24. getVesselFlowSpec strictly maps write->artery outward theme blue and read->vein inward theme cyan", async () => {
   const { getVesselFlowSpec } = await loadTsModule("src/jellyfishPhysics.ts");
   const artDark = getVesselFlowSpec("write", true);
   assert.equal(artDark.kind, "artery");
   assert.equal(artDark.direction, "outward");
-  assert.equal(artDark.color, "#E05252");
-  assert.equal(artDark.core, "#FB7185");
+  assert.equal(artDark.color, "var(--color-blue)");
+  assert.equal(artDark.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
 
   const veinDark = getVesselFlowSpec("read", true);
   assert.equal(veinDark.kind, "vein");
   assert.equal(veinDark.direction, "inward");
-  assert.equal(veinDark.color, "#4895C9");
-  assert.equal(veinDark.core, "#38BDF8");
+  assert.equal(veinDark.color, "var(--color-cyan)");
+  assert.equal(veinDark.core, "color-mix(in srgb, var(--color-cyan), var(--color-base-00) 40%)");
 
   const veinLight = getVesselFlowSpec("read", false);
   assert.equal(veinLight.kind, "vein");
   assert.equal(veinLight.direction, "inward");
-  assert.equal(veinLight.color, "#0284C7");
+  assert.equal(veinLight.color, "var(--color-cyan)");
 });
 
 // 25. Peristaltic blood-vessel wall swelling (1.0x..1.45x) & delayed capillary filling
@@ -588,12 +588,12 @@ test("26. zero trailing vessels, 1.35x eyeball radius, and blood droplets route 
   const send = resolveBloodDropletRoute("send", tips, brain, bot);
   assert.deepEqual(send.from, tips.arteryTip, "send starts at artery tip");
   assert.deepEqual(send.to, bot, "send ends at bot port");
-  assert.equal(send.wall, "#E05252");
-  assert.equal(send.core, "#FB7185");
+  assert.equal(send.wall, "var(--color-blue)");
+  assert.equal(send.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
   const suck = resolveBloodDropletRoute("suck", tips, brain, bot);
   assert.deepEqual(suck.from, bot, "receive starts at bot port");
   assert.deepEqual(suck.to, tips.veinTip, "receive ends at vein tip");
-  assert.equal(suck.core, "#38BDF8");
+  assert.equal(suck.core, "color-mix(in srgb, var(--color-cyan), var(--color-base-00) 40%)");
 
   const bridgeSrc = fs.readFileSync(path.join(root, "src/interactiveBridge.ts"), "utf8");
   assert.ok(/resolveBloodDropletRoute\(p\.behavior/.test(bridgeSrc), "bridge routes droplets by send/suck behavior");
@@ -647,7 +647,7 @@ test("27. PCB outer buses get non-overlapping lanes per Y interval, distinct por
   assert.ok(/allocateInnermostPcbLane\(/.test(beamSrc) && /allocatePortSlot\(/.test(beamSrc), "renderer uses fixed innermost lane + port slot routing");
   assert.ok(/Same unordered Bot pair already has an active PCB trace/.test(beamSrc), "same bot pair reuses active trace");
   const css = fs.readFileSync(path.join(root, "styles.css"), "utf8");
-  assert.ok(/\.t1p-dock\.is-right \{\s*right: 36px;/.test(css) && /\.t1p-dock\.is-left \{\s*left: 36px;/.test(css), "dock outer corridor widened to 36px");
+  assert.ok(/\.t1p-dock\.is-right \{\s*right: 16px;/.test(css) && /\.t1p-dock\.is-left \{\s*left: 16px;/.test(css), "host rail is inset by 16px on either side");
 });
 
 // 28. Pupil dilation by workload
@@ -747,7 +747,7 @@ test("31. Zero hardcoded English UI strings in dockPanel.ts/settings.ts and requ
   assert.ok(!/"Quick Copy"/.test(setSrc), "settings.ts must not hardcode Quick Copy");
   assert.ok(!/"Advanced Visual Effects"/.test(setSrc), "settings.ts must not hardcode Advanced Visual Effects");
   assert.ok(!/\bfetch\s*\(/.test(setSrc), "settings.ts must use Obsidian requestUrl instead of native fetch()");
-  assert.ok(/\brequestUrl\s*\(/.test(setSrc), "settings.ts must call requestUrl()");
+  assert.doesNotMatch(setSrc,/requestUrl|[.]checkLoopback|[.]configureJsonlTail/, "settings never dispatch a network test");
 });
 
 // 32. Obsidian Community Store & repo hygiene gate
@@ -768,7 +768,7 @@ test("33. Render architecture & lifecycle regression gate (step/draw split, mapS
   const cwSrc = fs.readFileSync(path.join(root, "src/codexWatcher.ts"), "utf8");
   const css = fs.readFileSync(path.join(root, "styles.css"), "utf8");
 
-  assert.ok(/documentElement\.dataset\.lgTheme === "dark"/.test(ngoSrc), "html[data-lg-theme=dark] detection must exist");
+  assert.ok(ngoSrc.includes('body.classList.contains("theme-light")') && ngoSrc.includes('body.classList.contains("theme-dark")'));
   assert.ok(/\[data-lg-theme="dark"\]/.test(css), "CSS [data-lg-theme=dark] selectors must exist");
 
   const stepPos = ngoSrc.indexOf("this.codexJellyfish.step(");
@@ -782,7 +782,7 @@ test("33. Render architecture & lifecycle regression gate (step/draw split, mapS
 
   assert.ok(!/Math\.max\(0\.55, Math\.min\(1\.65, mapScale\)\)/.test(ibSrc), "tight [0.55, 1.65] droplet clamp removed");
   assert.ok(!/\bshowcase\b/i.test(dockSrc), "zero showcase remnants in dockPanel.ts");
-  assert.ok(/this\.healthPopoverEl = this\.orbPanelEl\.createDiv/.test(dockSrc), "healthPopoverEl inside orbPanelEl");
+  assert.ok(!dockSrc.includes("healthPopoverEl") && ngoSrc.includes("t1p-health-panel"), "one health result surface");
   assert.ok(/this\.trailPopoverEl = this\.orbPanelEl\.createDiv/.test(dockSrc), "trailPopoverEl inside orbPanelEl");
   assert.ok(/closeAllConnections/.test(evSrc), "eventServer closes active connections on stop");
   assert.ok(!/startJsonlTailer/.test(evSrc), "dead startJsonlTailer removed from eventServer");
@@ -1015,15 +1015,11 @@ test("41. Wave 1: computePlanVsActual uses current-round targets only and catche
   assert.ok(diff.collisions[0].reason.includes("E01") && diff.collisions[0].reason.includes("E03"));
 });
 
-// 42. Wave 1: appendCappedJsonl enforces 200-entry rolling cap
-test("42. Wave 1: appendCappedJsonl caps dispatch-queue.jsonl at newest 200 entries", async () => {
-  const { appendCappedJsonl } = await loadTsModule("src/interactiveBridge.ts");
-  const prev = Array.from({ length: 205 }, (_, i) => JSON.stringify({ seq: i })).join("\n") + "\n";
-  const out = appendCappedJsonl(prev, JSON.stringify({ seq: 205 }), 200);
-  const lines = out.trim().split("\n");
-  assert.equal(lines.length, 200);
-  assert.equal(JSON.parse(lines[0]).seq, 6);
-  assert.equal(JSON.parse(lines[199]).seq, 205);
+test("42. A display-only extension cannot queue or issue jobs", () => {
+  for (const n of ["interactiveBridge", "nativeGraphOverlay", "eventServer", "sessionStore"]) {
+    const code=fs.readFileSync(path.join(root,"src",n+".ts"),"utf8");
+    assert.doesNotMatch(code, /dispatch-queue|dispatchNodesToBot|appendCappedJsonl|onGrokDrop|onCodexDrop/);
+  }
 });
 
 // 43. Wave 1: hitTestTentacleCurve hits curved vessel points and clamps t <= 0.90
@@ -1055,7 +1051,7 @@ test("44. Wave 1: new 8-language interactive strings are localized across all 8 
     const rt = getRuntimeStrings(lang);
     assert.ok(f.menuEyeballInspect.length > 0);
     assert.ok(f.menuNodeSummonEyeball.length > 0);
-    assert.ok(f.hcBtnDispatch.length > 0);
+    assert.equal(f.hcBtnDispatch, undefined);
     assert.ok(f.summonEyeballNotice("Test", 3).includes("Test"));
     inspectTitles.add(f.menuEyeballInspect);
     botCollisions.add(rt.botCollisionReason("A", "B"));

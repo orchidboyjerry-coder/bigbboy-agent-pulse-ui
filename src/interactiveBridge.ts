@@ -1,3 +1,5 @@
+import { hostText } from "./hostI18n";
+import { ink, tint, channels } from "./theme";
 import { kernel, words, floats, plan, putText, eraseText } from "./pulseKernel";
 import { drawVessel, vesselCurve, vesselWidth, trimEnds, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VesselStyle } from "./livingVessel";
 import { redactExportText } from "./v24Guard";
@@ -63,12 +65,9 @@ export class CrossEnginePulseLayer {
     behavior?: BubbleBehavior,
     nodeId?: string
   ): void {
-    const palette =
-      kind === "dispatch"
-        ? { color: "#0284c7", rgb: "2, 132, 199" }
-        : kind === "handoff"
-          ? { color: "#059669", rgb: "5, 150, 105" }
-          : { color: "#dc2626", rgb: "220, 38, 38" };
+    const hue = kind === "conflict" || kind === "shield" ? "red" : kind === "heal" ? "green" :
+      kind === "handoff" ? "blue" : "cyan";
+    const palette = { color: ink(hue), rgb: channels(hue) };
     // Avoid spamming identical pulse within 700ms
     const now = Date.now();
     const dup = this.pulses.find(
@@ -264,13 +263,13 @@ export class CrossEnginePulseLayer {
         const breathR = (7.5 + pulseWave * 3.5) * mapScale;
         ctx.beginPath();
         ctx.arc(from.x, from.y, breathR, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${dropRgb}, ${((0.42 + pulseWave * 0.24) * fade).toFixed(3)})`;
+        ctx.strokeStyle = tint(dropRgb, ((0.42 + pulseWave * 0.24) * fade).toFixed(3));
         ctx.lineWidth = Math.max(0.75, 1.0 * Math.min(1.4, mapScale));
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(to.x, to.y, breathR * 1.08, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${dropRgb}, ${((0.46 + pulseWave * 0.24) * fade).toFixed(3)})`;
+        ctx.strokeStyle = tint(dropRgb, ((0.46 + pulseWave * 0.24) * fade).toFixed(3));
         ctx.lineWidth = Math.max(0.75, 1.0 * Math.min(1.4, mapScale));
         ctx.stroke();
 
@@ -278,9 +277,9 @@ export class CrossEnginePulseLayer {
         if (!isFromJelly) {
           const srcGlowR = (12 + pulseWave * 4) * mapScale;
           const srcGrad = ctx.createRadialGradient(from.x, from.y, 1.2 * mapScale, from.x, from.y, srcGlowR);
-          srcGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.72 * fade).toFixed(3)})`);
-          srcGrad.addColorStop(0.42, `rgba(${dropRgb}, ${(0.45 * fade).toFixed(3)})`);
-          srcGrad.addColorStop(1, `rgba(${dropRgb}, 0)`);
+          srcGrad.addColorStop(0, ink("bright", (0.72 * fade).toFixed(3)));
+          srcGrad.addColorStop(0.42, tint(dropRgb, (0.45 * fade).toFixed(3)));
+          srcGrad.addColorStop(1, tint(dropRgb, 0));
           ctx.beginPath();
           ctx.arc(from.x, from.y, srcGlowR, 0, Math.PI * 2);
           ctx.arc(from.x, from.y, srcGlowR * 0.6, 0, Math.PI * 2, true);
@@ -290,7 +289,7 @@ export class CrossEnginePulseLayer {
           const emitRingPhase = (perfNow * 0.0018) % 1;
           ctx.beginPath();
           ctx.arc(from.x, from.y, (4 + emitRingPhase * 11) * mapScale, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(${dropRgb}, ${((1 - emitRingPhase) * 0.52 * fade).toFixed(3)})`;
+          ctx.strokeStyle = tint(dropRgb, ((1 - emitRingPhase) * 0.52 * fade).toFixed(3));
           ctx.lineWidth = Math.max(0.8, 1.25 * mapScale);
           ctx.stroke();
         }
@@ -299,9 +298,9 @@ export class CrossEnginePulseLayer {
         if (!isSuck) {
           const dstGlowR = (12 + pulseWave * 4) * mapScale;
           const dstGrad = ctx.createRadialGradient(to.x, to.y, 1.2 * mapScale, to.x, to.y, dstGlowR);
-          dstGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.62 * fade).toFixed(3)})`);
-          dstGrad.addColorStop(0.45, `rgba(${dropRgb}, ${(0.38 * fade).toFixed(3)})`);
-          dstGrad.addColorStop(1, `rgba(${dropRgb}, 0)`);
+          dstGrad.addColorStop(0, ink("bright", (0.62 * fade).toFixed(3)));
+          dstGrad.addColorStop(0.45, tint(dropRgb, (0.38 * fade).toFixed(3)));
+          dstGrad.addColorStop(1, tint(dropRgb, 0));
           ctx.beginPath();
           ctx.arc(to.x, to.y, dstGlowR, 0, Math.PI * 2);
           ctx.arc(to.x, to.y, dstGlowR * 0.6, 0, Math.PI * 2, true);
@@ -311,7 +310,7 @@ export class CrossEnginePulseLayer {
           const recvRingPhase = (perfNow * 0.0022) % 1;
           ctx.beginPath();
           ctx.arc(to.x, to.y, (5 + recvRingPhase * 10) * mapScale, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(${dropRgb}, ${((1 - recvRingPhase) * 0.55 * fade).toFixed(3)})`;
+          ctx.strokeStyle = tint(dropRgb, ((1 - recvRingPhase) * 0.55 * fade).toFixed(3));
           ctx.lineWidth = Math.max(0.8, 1.15 * mapScale);
           ctx.stroke();
         }
@@ -417,9 +416,9 @@ export class CrossEnginePulseLayer {
 
           // Soft luminous halo hugging the droplet (radial gradient, ZERO shadowBlur)
           const glow = ctx.createRadialGradient(headR * 0.3, 0, headR * 0.2, headR * 0.1, 0, tailLen * 1.15);
-          glow.addColorStop(0, `rgba(${dropRgb}, ${(0.40 * bAlpha).toFixed(3)})`);
-          glow.addColorStop(0.55, `rgba(${dropRgb}, ${(0.14 * bAlpha).toFixed(3)})`);
-          glow.addColorStop(1, `rgba(${dropRgb}, 0)`);
+          glow.addColorStop(0, tint(dropRgb, (0.40 * bAlpha).toFixed(3)));
+          glow.addColorStop(0.55, tint(dropRgb, (0.14 * bAlpha).toFixed(3)));
+          glow.addColorStop(1, tint(dropRgb, 0));
           ctx.beginPath();
           ctx.ellipse(-tailLen * 0.15, 0, tailLen * 1.2, headR * 1.9, 0, 0, Math.PI * 2);
           ctx.fillStyle = glow;
@@ -444,7 +443,7 @@ export class CrossEnginePulseLayer {
 
           // Crisp inner liquid highlight near the leading head
           ctx.globalAlpha = 0.92 * bAlpha;
-          ctx.fillStyle = "#FFFFFF";
+          ctx.fillStyle = ink("bright");
           ctx.beginPath();
           ctx.ellipse(headR * 0.42, -headR * 0.34, Math.max(0.6, headR * 0.3), Math.max(0.4, headR * 0.17), -0.5, 0, Math.PI * 2);
           ctx.fill();
@@ -460,22 +459,22 @@ export class CrossEnginePulseLayer {
           if (!isSuck) {
             ctx.beginPath();
             ctx.arc(to.x, to.y, (5 + rt * 18) * mapScale, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(${dropRgb}, ${((1 - rt) * 0.65 * fade).toFixed(3)})`;
+            ctx.strokeStyle = tint(dropRgb, ((1 - rt) * 0.65 * fade).toFixed(3));
             ctx.lineWidth = Math.max(0.75, 1.5 * (1 - rt * 0.5) * mapScale);
             ctx.stroke();
           } else {
             const inR = Math.max(1.5, (1 - rt) * 20 * mapScale);
             ctx.beginPath();
             ctx.arc(to.x, to.y, inR, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(${dropRgb}, ${(Math.sin(rt * Math.PI) * 0.78 * fade).toFixed(3)})`;
+            ctx.strokeStyle = tint(dropRgb, (Math.sin(rt * Math.PI) * 0.78 * fade).toFixed(3));
             ctx.lineWidth = Math.max(0.8, 1.8 * mapScale);
             ctx.stroke();
             const flashAlpha = Math.sin(rt * Math.PI) * 0.62 * fade;
             const flashR = 12 * mapScale;
             const fg = ctx.createRadialGradient(to.x, to.y, 0.5 * mapScale, to.x, to.y, flashR);
-            fg.addColorStop(0, `rgba(255, 255, 255, ${(flashAlpha * 0.95).toFixed(3)})`);
-            fg.addColorStop(0.5, `rgba(${dropRgb}, ${(flashAlpha * 0.62).toFixed(3)})`);
-            fg.addColorStop(1, `rgba(${dropRgb}, 0)`);
+            fg.addColorStop(0, ink("bright", (flashAlpha * 0.95).toFixed(3)));
+            fg.addColorStop(0.5, tint(dropRgb, (flashAlpha * 0.62).toFixed(3)));
+            fg.addColorStop(1, tint(dropRgb, 0));
             ctx.beginPath();
             ctx.arc(to.x, to.y, flashR, 0, Math.PI * 2);
             ctx.arc(to.x, to.y, flashR * 0.6, 0, Math.PI * 2, true);
@@ -505,14 +504,14 @@ export class CrossEnginePulseLayer {
             avoid.push({ x1: lx - pw / 2, y1: ly - ph / 2, x2: lx + pw / 2, y2: ly + ph / 2 });
           }
           ctx.globalAlpha = 0.92 * fade;
-          ctx.fillStyle = isDarkTheme ? "rgba(12, 18, 30, 0.88)" : "rgba(255, 255, 255, 0.92)";
+          ctx.fillStyle = ink("background", isDarkTheme ? 0.88 : 0.92);
           ctx.strokeStyle = route.wall;
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.roundRect(lx - pw / 2, ly - ph / 2, pw, ph, 10);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = isDarkTheme ? "#f1f5f9" : "#0f172a";
+          ctx.fillStyle = ink("muted");
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(p.label, lx, ly + 0.5);
@@ -534,7 +533,7 @@ export class CrossEnginePulseLayer {
         const r1 = 12.5 + pulse * 3.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(220, 38, 38, ${(0.62 + pulse * 0.34).toFixed(2)})`;
+        ctx.strokeStyle = ink("red", (0.62 + pulse * 0.34).toFixed(2));
         ctx.lineWidth = 2.1;
         ctx.setLineDash([]);
         ctx.stroke();
@@ -542,13 +541,13 @@ export class CrossEnginePulseLayer {
 
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 9.2, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(245, 158, 11, 0.94)";
+        ctx.strokeStyle = ink("orange", 0.94);
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
         // Crisp left/right shield brackets
         const br = r1 + 2.5;
-        ctx.strokeStyle = "rgba(220, 38, 38, 0.95)";
+        ctx.strokeStyle = ink("red", 0.95);
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, br, -Math.PI * 0.28, Math.PI * 0.28);
@@ -565,11 +564,11 @@ export class CrossEnginePulseLayer {
         const ph = 18;
         const tx = pt.x;
         const ty = pt.y - 24;
-        ctx.fillStyle = "rgba(220, 38, 38, 0.92)";
+        ctx.fillStyle = ink("red", 0.92);
         ctx.beginPath();
         ctx.roundRect(tx - pw / 2, ty - ph / 2, pw, ph, 9);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = ink("bright");
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(tag, tx, ty + 0.5);
@@ -653,7 +652,8 @@ export function computePlanVsActual(
     }
     if (mode & 4 && flags[i] & 4) {
       protectedHits.push(path);
-      collisions.push({ nodeId: path, botId: "codex", botName: "Codex", reason: rt.protectedHitReason });
+      const owner = codexSnap?.observerName?.split(" · ")[0] || "Codex";
+      collisions.push({ nodeId: path, botId: owner.toLowerCase(), botName: owner, reason: rt.protectedHitReason });
       flags[i] &= ~4;
     }
   }
@@ -689,69 +689,6 @@ export function formatReportLink(filePath: string, dupBasenames: Set<string>): s
   return plan<string>("report-link", [base, clean, dupBasenames.has(base.toLowerCase())]);
 }
 
-export function appendCappedJsonl(prev: string, line: string, maxLines = 200): string {
-  const next = line.trim();
-  const keep = Math.min(prev.length, Math.max(0, Math.floor(maxLines) - (next ? 1 : 0)));
-  const data: string[] = [];
-  if (keep) {
-    words(2 * keep); putText(prev);
-    try {
-      const n = kernel().queue_rows(prev.length, keep);
-      const offsets = words(2 * keep);
-      for (let i = n - 1; i >= 0; i--)data.push(prev.slice(offsets[2 * i], offsets[2 * i + 1]));
-    } finally { eraseText(prev.length); }
-  }
-  if (next && maxLines > 0) data.push(next);
-  return data.length ? data.join("\n") + "\n" : "";
-}
-
-export async function dispatchNodesToBot(
-  app: App,
-  bot: AgentProfile,
-  nodePaths: string[],
-  actionHint?: string,
-  language?: string
-): Promise<string | null> {
-  const rt = getRuntimeStrings(language);
-  const hint = actionHint || rt.defaultActionHint;
-  const unique = Array.from(new Set(nodePaths.filter(Boolean)));
-  const payloadText = plan<string>("dispatch-text", [rt.dispatchPrompt(bot.name, bot.id, hint),
-  unique.map(p => [basenameOf(p), p])]);
-
-  let copied = false;
-  let queued = false;
-  try {
-    await navigator.clipboard.writeText(payloadText);
-    copied = true;
-  } catch {
-    // clipboard may fail in restricted context; still write queue
-  }
-
-  try {
-    const queuePath = `${app.vault.configDir}/plugins/bigbboy-agent-pulse-ui/dispatch-queue.jsonl`;
-    const line =
-      JSON.stringify({
-        ts: Date.now(),
-        bot_id: bot.id,
-        bot_name: bot.name,
-        action: hint,
-        paths: unique,
-        text: payloadText,
-      }) + "\n";
-    const adapter = app.vault.adapter;
-    const exists = await adapter.exists(queuePath);
-    const prev = exists ? await adapter.read(queuePath) : "";
-    await adapter.write(queuePath, appendCappedJsonl(prev, line, 200));
-    queued = true;
-  } catch {
-    // best-effort local queue
-  }
-
-  new Notice([bot.name, cx(language, copied ? "copied" : "copyFail"),
-    cx(language, queued ? "queued" : "queueFail")].join(" · "), 4200);
-  return copied || queued ? payloadText : null;
-}
-
 export function buildRoundBattleReportMarkdown(opts: {
   agents: AgentProfile[];
   sessions: Map<string, BotSession>;
@@ -785,7 +722,7 @@ export function buildRoundBattleReportMarkdown(opts: {
     "tags: [agent-pulse/report]",
     `generated_at: "${stamp}"`,
     `bots_active: ${sessions.size}`,
-    `codex_history_steps: ${codexSnap?.history.length || 0}`,
+    ...(codexSnap ? [`session_history_steps: ${codexSnap.history.length}`] : []),
     `collisions: ${diff.collisions.length}`,
     "---",
     "",
@@ -822,10 +759,9 @@ export function buildRoundBattleReportMarkdown(opts: {
     }
   }
 
-  lines.push("", rt.reportSecCodex);
-  if (!codexSnap || codexSnap.history.length === 0) {
-    lines.push(rt.reportNoCodex);
-  } else {
+  if (codexSnap?.history.length) {
+    const names = new Set(codexSnap.history.map(h=>h.observerName?.split(" · ")[0] || "Codex"));
+    lines.push("", names.size === 1 && names.has("Codex") ? rt.reportSecCodex : "## 2. " + hostText(language ?? "auto","hand"));
     const recentHist: CodexHistoryEntry[] = codexSnap.history.slice(-12);
     for (const h of recentHist) {
       const d = new Date(h.ts);
@@ -843,7 +779,7 @@ export function buildRoundBattleReportMarkdown(opts: {
           return `${mLabel} ${linkOf(t.nodeId || t.query)}`;
         })
         .join(sep);
-      lines.push(`- \`${tStr}\` [${h.state}] ${h.label || rt.reportActionDefault}${tList ? ` → ${tList}` : ""}`);
+      lines.push(`- \`${tStr}\` [${h.state}] ${h.observerName ? h.observerName.split(" · ")[0] + " · " : ""}${h.label || rt.reportActionDefault}${tList ? ` → ${tList}` : ""}`);
       if (h.alertReason) {
         lines.push(rt.reportAlertPrefix(h.alertReason));
       }
@@ -1068,13 +1004,13 @@ export class TriPartyRelayTracker {
 
       // Dual-tone compact relay ring (emerald Bot + cyan Codex, zero blurry halo)
       ctx.globalAlpha = 0.88 * fade;
-      ctx.strokeStyle = isDarkTheme ? "#34d399" : "#059669";
+      ctx.strokeStyle = ink("green");
       ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, rOuter, spin, spin + Math.PI * 0.85);
       ctx.stroke();
 
-      ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
+      ctx.strokeStyle = ink("cyan");
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, rOuter, spin + Math.PI, spin + Math.PI * 1.85);
       ctx.stroke();
@@ -1087,7 +1023,7 @@ export class TriPartyRelayTracker {
         const y1 = pt.y + Math.sin(ang) * rInner;
         const x2 = pt.x + Math.cos(ang) * (rOuter + 3.2);
         const y2 = pt.y + Math.sin(ang) * (rOuter + 3.2);
-        ctx.strokeStyle = k % 2 === 0 ? (isDarkTheme ? "#6ee7b7" : "#059669") : (isDarkTheme ? "#7dd3fc" : "#0284c7");
+        ctx.strokeStyle = k % 2 === 0 ? (ink("green")) : (ink("cyan"));
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
@@ -1163,7 +1099,7 @@ export class NodePhysicalFeedbackLayer {
         // Gentle subtle read pulse: thin rotating dashed cyan current ring
         const r = 9.0 + Math.sin(t * Math.PI) * 3.0;
         ctx.globalAlpha = 0.58 * fade;
-        ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
+        ctx.strokeStyle = ink("cyan");
         ctx.lineWidth = 1.1;
         ctx.setLineDash([]);
         ctx.beginPath();
@@ -1176,7 +1112,7 @@ export class NodePhysicalFeedbackLayer {
         const bounce = Math.sin(t * Math.PI * 2.5) * Math.exp(-t * 3.2);
         const r = 9.5 + Math.abs(bounce) * 5.5 + t * 3.5;
         ctx.globalAlpha = 0.85 * fade;
-        ctx.strokeStyle = isDarkTheme ? "#34d399" : "#059669";
+        ctx.strokeStyle = ink("green");
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
@@ -1193,7 +1129,7 @@ export class NodePhysicalFeedbackLayer {
         const flash = 0.5 + 0.5 * Math.cos(t * Math.PI * 4);
         const r = 10.5 + t * 4.5;
         ctx.globalAlpha = (0.45 + 0.5 * flash) * fade;
-        ctx.strokeStyle = "#dc2626";
+        ctx.strokeStyle = ink("red");
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);

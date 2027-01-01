@@ -22,12 +22,12 @@ const issue = (p, code, tier = "auto") => ({ id: p + code, path: p, code, tier, 
 const finding = (p, check, extra = {}) => ({ path: p, check, rule: check, severity: "warn", ...extra });
 
 test("v25 palette matches the spec in both themes", () => {
-  assert.equal(M.v25Palette(true).read, "#22d3ee");
-  assert.equal(M.v25Palette(true).write, "#38bdf8");
-  assert.equal(M.v25Palette(false).read, "#0891b2");
-  assert.equal(M.v25Palette(false).write, "#2563eb");
-  assert.equal(M.V25_DARK.haloAmber, "#8a5a14");
-  assert.equal(M.V25_LIGHT.haloAmber, "#b7791f");
+  assert.equal(M.v25Palette(true).read, "var(--color-cyan)");
+  assert.equal(M.v25Palette(true).write, "var(--color-blue)");
+  assert.equal(M.v25Palette(false).read, "var(--color-cyan)");
+  assert.equal(M.v25Palette(false).write, "var(--color-blue)");
+  assert.match(M.V25_DARK.haloAmber, /--color-orange/);
+  assert.match(M.V25_LIGHT.haloAmber, /--color-orange/);
 });
 
 test("node status merges health, repair and conflicts; protected nodes are L3", () => {
@@ -55,11 +55,11 @@ test("radar regroups the existing checks into six dimensions", () => {
   assert.equal(M.nodeScore(new Map()), 100);
 });
 
-test("black hole halo and pending ring share the war room summary", () => {
+test("black hole halo and pending ring share the core health report", () => {
   const s = M.warRoomSummary([{ tier: "l1" }, { tier: "l2" }, { tier: "l3" }], 10);
   assert.deepEqual(s, { l1: 1, l2: 1, l3: 1, health: 80 });
-  assert.ok(rd("src/v24WarRoom.ts").includes("warRoomSummary(m.items, m.totalNotes)"));
-  assert.ok(ov.includes("warRoomSummary(wm.items, wm.totalNotes)"));
+  assert.ok(!ov.includes("v24WarRoom"));
+  assert.ok(ov.includes("warRoomSummary(statuses, this.healthSource()?.totalNotes ?? 0)"));
   assert.ok(!ov.includes("pendingCounts("));
 });
 
@@ -147,13 +147,12 @@ test("avatar activity bars and offline events use real data", () => {
   assert.ok(ov.includes("getOfflineBotIds: () => this.manager.getOfflineBotIds()"));
 });
 
-test("L1 auto-repair is off by default and skips protected, blocked and non-L1 work", () => {
-  assert.equal(T.DEFAULT_SETTINGS.enableL1AutoRepair, false);
-  const list = [issue("a.md", "yaml-tabs"), issue("p.md", "yaml-tabs"), issue("r.md", "yaml-tabs"), issue("c.md", "orphan-node", "confirm")];
-  const opts = { isProtected: (p) => p === "p.md", blocked: (p) => p === "r.md" };
-  assert.deepEqual(M.l1AutoCandidates(list, { ...opts, enabled: false }), []);
-  assert.deepEqual(M.l1AutoCandidates(list, { ...opts, enabled: true }).map((i) => i.path), ["a.md"]);
-  assert.ok(ov.includes("settings.enableL1AutoRepair !== true"));
+test("R18 scanning only reads. Repairs require a user action and offer undo", () => {
+  assert.equal("enableL1AutoRepair" in T.DEFAULT_SETTINGS, false);
+  assert.equal(M.l1AutoCandidates, undefined);
+  assert.doesNotMatch(ov,/enableL1AutoRepair|runL1Auto|l1AutoCandidates/);
+  assert.match(ov,/undoLastRepair\(/);
+  assert.deepEqual(T.DEFAULT_SETTINGS.protectedPaths, []);
 });
 
 test("hover card placement avoids the black hole", () => {
@@ -165,16 +164,16 @@ test("hover card placement avoids the black hole", () => {
 test("v25 wiring keeps native node colors and removes the duplicate war room button", () => {
   const css = rd("styles.css");
   assert.ok(!/canvas:not\(\.t1p-overlay-canvas\)[^{]*\{[^}]*opacity: 0\.05/.test(css));
-  assert.ok(!rd("src/v24WarRoom.ts").includes("t1p-v24-war-launch"));
+  assert.ok(!ov.includes("t1p-v24-war-launch"));
   assert.ok(!css.includes("t1p-v24-war-launch"));
   assert.ok(ov.includes("applyNativeNodeDimming(this.leaf, solo, this.nodesDimmed, 0.2)"));
-  assert.ok(ov.includes("dispatchNodesToBot(this.manager.getApp(), bot, [nodeId]"));
+  assert.doesNotMatch(ov, /dispatchNodesToBot|manualDispatch|dispatchPointer/);
   assert.ok(ov.includes('"data-v25": "follow"'));
   assert.ok(ov.includes("const R = 44;"));
 });
 
 test("new v25 strings exist in all eight languages", () => {
-  const keys = ["dimLinks", "dimContent", "dimRelation", "dimFresh", "dimConsistent", "dimSafe", "recentTouch", "snoozed", "dragSnooze", "recycled", "offline", "l1Auto", "idlePatrolCtl"];
+  const keys = ["dimLinks", "dimContent", "dimRelation", "dimFresh", "dimConsistent", "dimSafe", "recentTouch", "snoozed", "dragSnooze", "recycled", "offline", "idlePatrolCtl"];
   assert.deepEqual(Object.keys(I.V24_STRINGS).sort(), ["de", "en", "es", "fr", "ja", "ko", "pt", "zh"]);
   for (const [lang, S] of Object.entries(I.V24_STRINGS)) {
     for (const k of keys) {
@@ -217,7 +216,7 @@ test("avatar-to-avatar links use one 45° PCB trace on the outer anchor", async 
   assert.ok(css.includes(".t1p-card.is-idle.is-handoff {"));
   for (const side of ["right", "left"]) {
     const m = css.match(new RegExp("\\.t1p-graph-host \\.t1p-dock\\.t1p-dock-frameless\\.is-" + side + " \\{ " + side + ": (\\d+)px; \\}"));
-    assert.ok(m && Number(m[1]) >= 32, side + " dock leaves room for traces");
+    assert.ok(m && Number(m[1]) === 16, side + " host rail uses the native 16px inset");
   }
 });
 

@@ -1,12 +1,13 @@
+import {hostPalette} from "./fixtures/test-theme.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const bundle = await build({
-  stdin: { contents: 'export {NativeNodeAmbientFloat} from "./src/graphLayout"; export {drawContactLight} from "./src/livingVessel"; export {CodexJellyfishRenderer} from "./src/codexJellyfish";', resolveDir: process.cwd() },
+  stdin: { contents: 'export {refreshTheme} from "./src/theme"; export {NativeNodeAmbientFloat} from "./src/graphLayout"; export {drawContactLight} from "./src/livingVessel"; export {CodexJellyfishRenderer} from "./src/codexJellyfish";', resolveDir: process.cwd() },
   loader: {".png":"dataurl"}, bundle: true, write: false, platform: "node", format: "esm"
 });
-const { NativeNodeAmbientFloat, drawContactLight, CodexJellyfishRenderer } = await import("data:text/javascript;base64," +
+const { refreshTheme, NativeNodeAmbientFloat, drawContactLight, CodexJellyfishRenderer } = await import("data:text/javascript;base64," +
   Buffer.from(bundle.outputFiles[0].text + "\n//# sourceURL=galaxies.mjs").toString("base64"));
 
 function sky(counts) {
@@ -42,6 +43,7 @@ test("R16 the filmed spiral, layered cluster and small orbit coexist on real not
   assert.equal(g.isHub("removed"), false);
   assert.equal(g.model[g.index.get(lone.id) + 3], -2);
   for (const dark of [false, true]) {
+    hostPalette(refreshTheme,dark);
     const colors = systems.map(({ hub }) => g.accent(hub, dark));
     assert.equal(new Set(colors).size, 7);
     assert.ok(colors.every(Boolean));
@@ -166,4 +168,59 @@ test("R16 Codex contact and halo follow a resized hub instead of crossing its ce
     assert.ok(Math.abs(Math.hypot(880-tip.x,325-tip.y)-r-1.5)<0.01);
     assert.ok(arcs.length>=2 && arcs.every(a=>a>r));
   }
+});
+
+test("R17 equal populations have distinct orbital silhouettes and avoid body overlap", () => {
+  for (const n of [8, 18, 28, 53, 80, 120]) {
+    const {g, systems, step} = sky([n,n,n]);
+    const m=g.model;
+    if (n===8) assert.deepEqual(systems.map(group=>new Set(group.members.map(s=>m[g.index.get(s.id)+1])).size).sort(),[1,2,4]);
+    for(let time=0; time<90;time+=3){
+      m[5]=time;
+      for(const p of g.index.values())m[p+4]=m[p+5]=NaN;
+      step();
+      const ratios=systems.map(({hub,members})=>{
+        const pt=node=>{const i=g.index.get(node.id); return [m[i+4],m[i+5],node.getSize()]};
+        const [cx,cy]=pt(hub),pts=[pt(hub),...members.map(pt)];
+        let xx=0,xy=0,yy=0;
+        for(let i=1;i<pts.length;i++){
+          const [x,y,r]=pts[i];
+          for(let j=0;j<i;j++) {
+            const [u,v,s]=pts[j];
+            assert.ok(Math.hypot(u-x,v-y)>r+s, [n,time,hub.id,i,j,Math.hypot(u-x,v-y),r+s].join('/'));
+          }
+          xx+=(x-cx)**2;xy+=(x-cx)*(y-cy);yy+=(y-cy)**2;
+        }
+        const d=Math.hypot(xx-yy,2*xy);
+        return Math.sqrt((xx+yy-d)/(xx+yy+d));
+      });
+      assert.ok(Math.min(...ratios)+0.19 < Math.max(...ratios), ratios.join('/'));
+    }
+  }
+});
+
+test("R17 a grabbed sun carries its own system, a leaf moves alone and an old drag cannot bind to a replacement", () => {
+  const {scene,g,systems,r,step}=sky([28,19,8]);
+  const tick=()=>{step();scene.updateNodes(r,false,0,33)};
+  for(let i=0;i<50;i++)tick();
+  const [{hub,members:[a]},{hub:other}]=systems;
+  const distance=(n,p)=>Math.hypot(n.x-p.x,n.y-p.y);
+  const [p,q,o]=[hub,a,other].map(n=>({x:n.x,y:n.y}));
+  assert.ok(g.grabAt(hub.id,p.x+140,p.y-65));
+  tick();
+  assert.ok(distance(hub,{x:p.x+140,y:p.y-65})<1e-6);
+  assert.ok(distance(a,{x:q.x+140,y:q.y-65})<5);
+  assert.ok(distance(other,o)<5);
+  g.releaseGrab();
+  tick();
+  assert.ok(distance(hub,{x:p.x+140,y:p.y-65})<6);
+  const after={...hub};
+  a.x=a.y=0;
+  assert.ok(g.grabAt(a.id,q.x+350,q.y-85));tick();
+  assert.ok(distance(a,{x:q.x+350,y:q.y-85})<1e-6);
+  assert.ok(distance(hub,after)<6);
+  r.nodes[r.nodes.indexOf(a)]={...a};tick();
+  assert.equal(g.grab,null);
+  assert.equal(g.grabAt(hub.id,Infinity,10),false);
+  assert.equal(g.grabAt("missing",10,10),false);
 });

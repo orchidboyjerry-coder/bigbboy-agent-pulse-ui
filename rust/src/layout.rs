@@ -564,21 +564,48 @@ pub extern "C" fn halo(size: usize, r: f64, red: f64, green: f64, blue: f64) {
     })
 }
 
-/// One strike, no periodic modulation or secondary strobe. Two intensities
-/// drive the hot core and the slower blue afterglow of the same path.
+/// One 760 ms event. Keep the same thin path for both exposures, with
+/// an actual dip in between. Reduced motion has no second peak.
 #[no_mangle]
 pub extern "C" fn constellation_flash(ms: f64, reduced: bool) -> bool {
-    if !(0.0..760.0).contains(&ms) {
-        return false;
-    }
-    // Settle on a readable plateau before a single smooth falloff.
-    let fade = unit((ms - 390.) / 370.);
-    let hold = 1. - fade*fade*(3. - 2.*fade);
-    let onset = (1. - ms/70.).max(0.).powi(2);
+    if !(0.0..760.0).contains(&ms) { return false; }
+    let smooth = |x: f64| { let u = unit(x); u*u*(3. - 2.*u) };
     if reduced {
-        out(&[0.16 * hold, 0.0]);
+        out(&[0.16 * (1. - smooth((ms - 390.) / 370.)), 0.]);
     } else {
-        out(&[(0.65 + 0.17*onset) * hold, (0.075 + 0.035*onset)*hold]);
+        let white = 1. - 0.28 * smooth(ms / 105.);
+        let main = white * (1. - smooth((ms - 212.) / 115.));
+        let echo = 0.60 * smooth((ms - 351.) / 52.) * (1. - smooth((ms - 453.) / 307.));
+        let light = main + echo;
+        out(&[light, 0.09 * light]);
     }
     true
+}
+
+/// Screen-space streamlets approaching the event horizon. Fixed small
+/// batch, independent of note count. No particles or per-frame history.
+#[no_mangle]
+pub extern "C" fn horizon_light(t: f64, radius: f64) -> usize {
+    if !t.is_finite() || !radius.is_finite() || radius < 5. { return 0; }
+    let count = if radius < 20. { 8 } else { 14 };
+    floats(|buf| {
+        for (i, row) in buf[..count*7].chunks_exact_mut(7).enumerate() {
+            let seed = i as f64;
+            let lap = 3.2 + (seed * 0.754_877_666).fract() * 2.6;
+            let u = (t / lap + 0.618_033_989 * seed).rem_euclid(1.);
+            let phase = 2.399_963_23 * seed + 0.16 * t;
+            let intensity = (PI * u).sin().powi(2);
+            row[6] = intensity * (0.10 + 0.17 * u);
+            // A quadratic follows the local tangent. Its leading point
+            // accelerates toward the rim and fades before crossing it.
+            for k in 0..3 {
+                let f = (u - (2-k) as f64 * (0.009 + u * 0.020)).max(0.);
+                let r = radius * (1.075 + (1. - f*f) * (1.1 + (seed * 0.37).fract()));
+                let (s, c) = (phase + 0.55*f + 1.78*f*f*f).sin_cos();
+                row[k*2] = r*c;
+                row[k*2+1] = r*s;
+            }
+        }
+    });
+    count
 }

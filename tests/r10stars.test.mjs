@@ -1,9 +1,10 @@
+import {hostPalette} from "./fixtures/test-theme.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
-const out = await build({ entryPoints: ["src/graphLayout.ts"], bundle: true, platform: "node", format: "esm", write: false });
-const { GalaxyMotion, NativeNodeLabels, applyNativeNodeDimming } =
+const out = await build({ stdin:{contents:'export * from "./src/graphLayout";export {refreshTheme} from "./src/theme"',resolveDir:process.cwd()}, bundle: true, platform: "node", format: "esm", write: false });
+const { refreshTheme, GalaxyMotion, NativeNodeLabels, applyNativeNodeDimming } =
   await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
 
 function graph(groups, singles = 0, scale = 1) {
@@ -31,10 +32,12 @@ test("R10 system colour follows real ownership and leaves assigned or hidden fil
   const { galaxy, nodes } = graph([10, 8, 5], 10);
   const [hub, note] = nodes;
   const other = nodes.find(n => n.id === "star1");
+  hostPalette(refreshTheme,true);
   const night = galaxy.accent(hub, true);
   assert.ok(night);
   assert.equal(galaxy.accent(note, true), night);
   assert.notEqual(galaxy.accent(other, true), night);
+  hostPalette(refreshTheme,false);
   assert.notEqual(galaxy.accent(hub, false), night);
   for (const color of [0, 0x888888, { rgb: 0xeeeeee }]) {
     assert.equal(galaxy.accent({ ...note, color }, true), 0);

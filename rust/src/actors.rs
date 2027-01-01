@@ -69,7 +69,7 @@ pub extern "C" fn actor_source(id_length: usize, total: usize, explicit: i32) ->
             h.split(|c: char| c.is_whitespace() || matches!(c, ':' | '_' | '-'))
                 .any(|p| list.contains(&p))
         };
-        if token(&["self", "me", "jerry", "focus"]) {
+        if token(&["self", "me", "focus"]) {
             11
         } else if token(&["human", "person", "collaborator", "teammate", "user"]) {
             10

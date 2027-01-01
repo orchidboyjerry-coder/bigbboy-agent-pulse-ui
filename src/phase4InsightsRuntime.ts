@@ -1,8 +1,10 @@
+import { isPathProtected } from "./types";
 /**
  * Phase 4 runtime — read-only knowledge evolution scan over the vault (Obsidian APIs only)
- * plus in-memory reading-heat tracking. Never writes vault notes; never touches protected UUID dirs.
+ * plus in-memory reading-heat tracking. Never writes vault notes; skips configured protected paths.
  */
 import { observeNote, scanState } from "./scanReads";
+import { healthFiles, healthScope } from "./healthScope";
 import type { App, EventRef, TFile } from "obsidian";
 import {
   ReadingTracker,
@@ -24,6 +26,7 @@ export interface Phase4InsightsSettingsLike {
   phase4ReadingHeat?: boolean;
   phase4CoReadMin?: number;
   exemptFolders?: string[];
+  protectedPaths?: string[];
 }
 
 export class Phase4InsightsRuntime {
@@ -78,7 +81,7 @@ export class Phase4InsightsRuntime {
 
   public recordOpen(path: string | null): void {
     const s = this.getSettings();
-    if (!path || s.phase4Enabled === false || s.phase4ReadingHeat === false) return;
+    if (!path || isPathProtected(path, s.protectedPaths || []) || healthScope(this.app).excludes(path) || s.phase4Enabled === false || s.phase4ReadingHeat === false) return;
     this.reading.recordOpen(path);
   }
 
@@ -94,26 +97,27 @@ export class Phase4InsightsRuntime {
       return;
     }
     const state = scanState(this.app), revision = state.revision;
+    const scope = healthScope(this.app);
     // Every five minutes the scheduler may reuse the last successful result.
     // Manual requests always refresh. A failed read must not suppress a retry.
     const signature = JSON.stringify([revision, this.linkRevision, s.phase4GotchaRadar, s.phase4GotchaMinNotes,
-      s.phase4SimilarNotes, s.phase4SimilarThreshold, s.exemptFolders]);
+      s.phase4SimilarNotes, s.phase4SimilarThreshold, s.exemptFolders, s.protectedPaths, scope.folder]);
     if (scheduled && signature === this.completedScan) return;
     this.completedScan = undefined;
     this.scanning = true;
     try {
       let allRead = true;
-      const files = this.app.vault.getMarkdownFiles();
+      const files = healthFiles(this.app);
       const mc = this.app.metadataCache;
       const notes: InsightNote[] = [];
       const similar = s.phase4SimilarNotes === false ? null : new SimilarityScan({ threshold: s.phase4SimilarThreshold ?? 0.72 });
       let i = 0;
       for (const f of files as TFile[]) {
-        if (isExemptPath(f.path, s.exemptFolders)) continue;
+        if (isPathProtected(f.path, s.protectedPaths || []) || isExemptPath(f.path, s.exemptFolders)) continue;
         let content = "";
         try { content = await observeNote(this.app,f); } catch { allRead = false; }
         if (this.destroyed || revision !== state.revision) return;
-        const out = Object.keys(mc.resolvedLinks?.[f.path] || {});
+        const out = Object.keys(mc.resolvedLinks?.[f.path] || {}).filter(p => !scope.excludes(p));
         const tags = (mc.getFileCache?.(f)?.tags || []).map((t) => t.tag.replace(/^#/, ""));
         const note = { path: f.path, basename: f.basename, content, links: out, tags };
         similar?.add(note);
@@ -121,7 +125,7 @@ export class Phase4InsightsRuntime {
         if (++i % 25 === 0) await new Promise((r) => window.setTimeout(r, 0));
       }
       if (this.destroyed) return;
-      if (revision !== state.revision) return;
+      if (revision !== state.revision || scope !== healthScope(this.app)) return;
       this.noteCount = i;
       this.gotchas = s.phase4GotchaRadar === false ? [] : findRecurringGotchas(notes, s.phase4GotchaMinNotes ?? 2, s.exemptFolders);
       this.similar = similar?.results() ?? [];

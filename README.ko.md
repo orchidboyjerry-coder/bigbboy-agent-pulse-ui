@@ -1,63 +1,65 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI 공식 로고" width="112" />
-</p>
+# BigBBoy Agent Pulse UI
 
-<h1 align="center">BigBBoy Agent Pulse UI</h1>
+[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **한국어** · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-<p align="center">
-  <strong>Obsidian 그래프에서 노트 간 연결과 AI 작업을 한눈에 확인하세요 · <code>0.16.2</code> (R16)</strong>
-</p>
+**0.19.0 · 로컬 후보 버전**
 
-<p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md"><strong>한국어</strong></a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
-</p>
+## 핵심 기능
 
-그래프 뷰를 열면 노트가 실제 링크를 따라 은하를 이룹니다. 중심별과 주변의 작은 별 하나하나가 직접 열어 볼 수 있는 노트입니다. 플러그인에 내장된 Rust / WebAssembly가 별의 위치와 궤도를 계산합니다. 그래프와 데모는 AI 계정이나 개발 도구 없이 사용할 수 있습니다.
+그래프와 검사는 외부 AI 없이 동작합니다. 세 파일을 같은 플러그인 폴더에 둡니다. 업데이트 전에 플러그인과 설정을 백업하고 이 후보는 일상 보관함과 분리하세요.
 
-![예제 보관함에서 확인한 은하와 Codex 및 Bot 활동](./assets/r16-galaxies.png)
+`.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-*예제 노트 257개와 링크 236개에 테스트 이벤트를 표시한 화면입니다. 보관함의 링크, 필터, 그룹 색상에 따라 실제 화면은 달라집니다.*
+그래프에서 눈 아이콘을 눌러 패널을 엽니다. 스캔을 누르면 바로 검사하고 완료 후 결과를 한 곳에 표시합니다. 청록은 순찰, 파랑은 쓰기, 초록은 복구, 빨강은 문제를 뜻합니다.
 
-## 설치하고 처음 사용하기
+검사는 읽기 전용입니다. 선택한 복구만 노트를 수정하며 각 복구를 취소할 수 있습니다. 기본 보호 경로는 비어 있습니다. 설정에서 파일이나 폴더를 한 줄에 하나씩 추가하세요.
 
-1. 데스크톱용 Obsidian 1.7.2 이상에서 설정 → 커뮤니티 플러그인 → 탐색을 열고 [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui)를 검색해 설치한 뒤 활성화하세요. 이미 설치했다면 업데이트를 확인하세요.
-2. 플러그인 설정이 중국어로 표시되면 ‘界面语言’에서 ‘한국어’를 선택하세요. 그래프 뷰를 열어 화면 가장자리의 제어 버튼을 펼치고 ‘그래프 전체 보기’를 누르세요. 버튼이 보이지 않으면 왼쪽 리본에 있는 궤도 모양 아이콘으로 그래프를 여세요.
-3. ‘데모’를 누르면 이 기기에서 예시 활동을 계속 재생합니다. 화면에 노트가 충분하면 눈이 한 번에 3~5개를 살핍니다. ‘중지’를 누르면 실시간 보기로 돌아갑니다. 데모는 모델에 작업을 보내거나 이용 한도를 소모하지 않습니다.
+패널에서 활동 기록을 재생하거나 일일 보고서를 생성합니다. 설정의 데모는 한 번만 실행하며 재시작하면 꺼집니다.
 
-**수동 설치**는 [0.16.2 릴리스](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2)의 Assets에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. Obsidian을 종료하고 보관함 안의 `.obsidian/plugins/bigbboy-agent-pulse-ui/` 폴더에 세 파일을 바로 넣으세요. 업데이트할 때는 기존 `data.json`을 그대로 두세요. Obsidian을 다시 열고 플러그인을 활성화하세요.
+## 호스트 및 개인정보
 
-### 예제 보관함으로 체험하기
+데스크톱에서는 처음 열 때 로컬 앱을 찾습니다. 대화 앱은 아바타로 표시되고, 코딩 도구는 그래프의 눈 하나를 공유합니다. 실선은 연결, 회전하는 점선은 검색, 회색은 감지된 오프라인 앱을 나타냅니다. 앱 감지는 대화 읽기를 뜻하지 않습니다.
 
-[예제 보관함](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)을 받아 압축을 푼 뒤 `Vault` 폴더를 Obsidian에서 별도 보관함으로 여세요. 이 보관함에도 플러그인을 설치하고 활성화하세요. 중국어 예제 노트 257개에 링크 236개가 있으며 노트 14개는 연결이 없습니다. 그래프 필터를 해제하고 고립된 노트도 표시한 다음 ‘데모’를 누르면 여러 형태의 은하와 혜성을 볼 수 있습니다.
+- ChatGPT · Claude · Grok / Grok Bot
+- Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-수동 설치용 파일 세 개는 [플러그인 ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip)으로 한 번에 받을 수도 있습니다. 압축을 풀어 위의 플러그인 폴더에 복사하세요.
+그래프의 눈은 하나입니다. 진행 중인 코딩 작업마다 호스트 이름이 표시된 혈관을 그리고 경로가 확실한 노트만 연결합니다. 눈 패널의 활동에서 실행자, 노트, 시간으로 필터링하세요. 노트를 오른쪽 클릭하면 이전 경로도 보입니다. 확인된 작업만 집계하고 서명은 따로 표시합니다. 녹화는 클릭한 뒤 재생 화면만 저장합니다.
 
-## 그래프 읽기
+데스크톱은 보관소 외부의 설치 정보, 프로세스, 코딩 도구 작업 기록, 스킬과 플러그인 목록을 읽습니다. Codex 목표 상태는 읽기 전용입니다. 대화 앱의 채팅, 브라우저 캐시, 로그인 정보는 읽지 않습니다. 모바일에서는 호스트 탐색, 훅, 수신기를 끕니다. 기기의 IndexedDB에 최근 7일간 최대 5만 건의 작업 메타데이터를 보관하고 시작할 때와 실행 중 정리합니다. 외부 분석 서비스로 전송하지 않습니다.
 
-현재 그래프에서 보이는 노트의 연결 관계를 바탕으로 중심별을 최대 7개까지 고릅니다. 표의 노트 수는 은하마다 중심별을 제외한 개수입니다.
+설정에서 호스트를 끄거나 폴더를 지정할 수 있습니다. 명시적으로 허용해야 아래 사용자 훅을 추가합니다. 기존 Node.js와 로컬 Rust 모듈로 입력을 필터링합니다. Claude Code 및 Gemini CLI의 선택적 원격 분석은 이 컴퓨터에만 전송하며 프롬프트와 불필요한 본문은 제외합니다. 기존 설정을 유지합니다. 신뢰 확인은 각 앱에서 진행합니다. 권한 해제나 정상 종료 시 추가한 항목만 제거합니다.
 
-| 노트 수 | 보이는 형태 |
-| --- | --- |
-| 1~12개 | 하나의 궤도 |
-| 13~27개 | 여러 층으로 이루어진 성단 |
-| 28개 이상 | 6~9개의 나선팔. 밀도가 높아지면 바깥 궤도도 생깁니다 |
+`~/.codex/hooks.json` · `~/.claude/settings.json` · `~/.cursor/hooks.json` · `~/.gemini/settings.json`
 
-- 링크가 없는 노트는 혜성처럼 꼬리를 남기며 이동합니다. 연결된 노트가 적으면 은하도 적게 나타납니다.
-- ‘그래프 연결선 점멸’을 켜면 그래프 전체 보기로 전환할 때 실제 링크가 잠시 빛납니다. 눈이 살피는 노트를 잇는 가느다란 직선은 현재 작업 범위를 표시하며, 노트에 링크를 추가하지 않습니다.
-- 노트 가장자리에서 안쪽으로 흐르는 파란색은 읽기, 바깥으로 퍼지는 빨간색은 쓰기, 청록색은 검토, 호박색은 대기, 빨간 분할 고리는 경고를 뜻합니다. 보호 대상에만 점선 보호 고리가 표시됩니다. 직접 지정한 그룹 색상과 마우스를 올릴 때의 강조 표시가 우선합니다.
-- 심전도 아이콘을 누르면 ‘작업 모니터’가 열립니다. Bot 카드를 펼치고 조준점 아이콘을 누르면 작업 중인 노트를 따라갑니다. ‘노트 검토’에서 고립된 노트와 이름이 같은 노트를 확인할 수 있습니다.
+자격 증명은 보관소와 호출자별로 구분하고 아래 사용자 폴더에 필터와 함께 저장합니다. 보고 경로만 식별합니다. 자동 연결과 외부 보고는 기본적으로 꺼져 있으며 로컬 포트를 공유합니다. 복구하려면 먼저 연결을 해제하고 플러그인 파일 세 개와 설정을 백업에서 복원하세요.
 
-## AI에 실제 작업 보내기
+`~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-**Codex**를 나타내는 눈은 대기 중에도 로컬에서 노트를 살핍니다. 작업을 보내려면 이 컴퓨터에서 호환되는 Codex에 ChatGPT 계정으로 로그인하세요. Shift 키를 누른 채 노트를 눈으로 끌어 놓고 보낼 범위와 지시를 미리 확인한 뒤 전송하세요. ‘작업 모니터’에서 진행 상황을, ‘Codex 작업 및 결과’에서 답변을 확인할 수 있습니다. 기존 데스크톱 세션을 관찰하려면 해당 로컬 로그를 읽을 수 있어야 합니다.
+Grok Bot 데스크톱은 로컬 프로세스, 설치 위치 및 앱 데이터로 감지합니다. 설정 → 호스트 → Grok Bot 또는 아바타 도움말에서 현재 봇 이름을 확인하세요. 현재 데스크톱 선택과 일치하는 목록만 읽고 그룹과 제거되거나 숨긴 항목은 제외합니다. 확인하지 못하면 안내를 표시하며 아바타 캐시로 추측하거나 이름을 노트와 설정에 저장하지 않습니다.
 
-**Grok Bot**에 직접 작업을 보내려면 Obsidian 1.11.4 이상의 SecretStorage가 필요합니다. ‘작업 모니터’ → ‘Grok Bot 연결’에서 지침을 복사한 뒤 공식 클라이언트에서 대상 Bot 전용 Webhook 루틴을 만드세요. HTTPS 주소와 Bearer 키를 입력하고 해당 아바타에 연결하세요. 노트를 그 아바타에 끌어 놓고 내용을 확인한 후 보내세요. 같은 컴퓨터가 연결되어 있고 로컬 실행과 결과 전송이 허용되어 있어야 합니다. HTTP 200은 전달 성공을 의미합니다. 진행 상황과 완료 여부는 Bot이 보낸 알림을 받아 표시합니다.
+[Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-## 데이터 및 이용 조건
+## 선택적 로컬 이벤트
 
-- 전송을 확정하면 선택한 본문과 지시가 해당 AI 서비스로 전송됩니다. 해당 계정의 이용 한도와 승인 정책이 적용됩니다. 외부로 보낼 수 없는 자료는 제외하세요.
-- 이벤트 수신 주소는 기본적으로 `http://127.0.0.1:18923/event`입니다. 인증 토큰은 기본값이 비어 있습니다. 공용 기기에서는 설정을 확인하세요. Grok 연결 정보는 Obsidian의 비밀 저장소에, 작업 결과는 이 기기의 보관함별 로컬 저장소에 보관됩니다.
+로컬 수신은 기본적으로 꺼져 있습니다. 설정에서 켜고 토큰을 복사하세요. 같은 루프백 주소로 JSON 객체, 배열, JSONL을 받습니다. 보고된 역할은 활동이 끝나면 사라지고 대화 앱은 연결 상태를 표시합니다. 작업을 배정하거나 수신 명령을 실행하지 않습니다.
 
-Copyright © 2026 orchidboy92jerry (BigBBoy). All rights reserved.
+```http
+POST /event HTTP/1.1
+Host: 127.0.0.1:18923
+Authorization: Bearer <TOKEN>
+Content-Type: application/x-ndjson
 
-Obsidian에서 개인이 비상업적 목적으로 사용할 때만 무료입니다. 상업적 이용, 재배포, 재포장, 재라이선스, 파생물 제작 및 공개에는 저작권자의 사전 서면 허가가 필요합니다. 공개된 소스 코드에 오픈소스 라이선스가 부여되지는 않습니다. 자세한 내용은 [LICENSE](./LICENSE)를 확인하세요.
+{"actor":"Editor","action":"reading","note":"Notes/Outline.md","task_id":"example-1","phase":"start"}
+{"actor":"Editor","action":"idle","task_id":"example-1","phase":"done"}
+```
+
+## 빌드와 테스트
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:rust
+```
+
+[LICENSE](./LICENSE) · [Rust dependencies](./rust/THIRD_PARTY_NOTICES.txt)

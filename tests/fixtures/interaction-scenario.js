@@ -109,9 +109,9 @@ const btn = q(".t1p-rp-rescan");
 res.rescanLabel = btn.textContent;
 btn.click();
 const sb = q(".t1p-rp-rescan");
-res.scanning = { cls: sb.classList.contains("is-scanning"), text: sb.textContent };
-sb.click();
-await w(800);
+res.scanning = { cls: H.ov.isRepairScanning, text: sb?.textContent || "" };
+sb?.click();
+for(let n=0;n<80&&H.ov.isRepairScanning;n++)await w(45);
 const summary = q(".t1p-rp-summary")?.textContent || "";
 res.rescan = { summary, notices: globalThis.__notices.slice(n0), restored: !q(".t1p-rp-rescan").classList.contains("is-scanning") };
 
@@ -161,13 +161,13 @@ H.ov.repairReport = saved;
 H.ov.ambientHealth = saved;
 
 // Rescan failure
-const origMd = H.app.vault.getMarkdownFiles;
+const origMd = H.app.vault.getMarkdownFiles, origHealth=H.manager.observeHealth;
 H.app.vault.getMarkdownFiles = () => { if (new Error().stack.includes("scanVaultForRepair")) throw new Error("boom"); return origMd(); };
 const n1 = globalThis.__notices.length;
 let failErr = "";
-try { await H.ov.runRepairScan(false, true); } catch (e) { failErr = String(e); }
-H.app.vault.getMarkdownFiles = origMd;
-res.rescanFail = { notices: globalThis.__notices.slice(n1), failErr, guard: H.ov.isRepairScanning };
+try { H.manager.observeHealth=async()=>{throw Error("boom")};await H.ov.runRepairScan(false, true); } catch (e) { failErr = String(e); }
+H.app.vault.getMarkdownFiles = origMd;H.manager.observeHealth=origHealth;
+res.rescanFail = {message:H.ov.repairLastSummary, notices: globalThis.__notices.slice(n1), failErr, guard: H.ov.isRepairScanning };
 H.ov.renderRepairPanel();
 
 // Yellow candidate failure
@@ -175,11 +175,7 @@ const n2 = globalThis.__notices.length;
 await H.ov.handleApplyYellowCandidate({ id: "x", path: "missing/none.md", title: "x", code: "x", tier: "confirm" }, { label: "x", kind: "x" });
 res.yellowFail = globalThis.__notices.slice(n2);
 
-// Repair phase targets .t1p-card
-H.ov.dock.setRepairPhase("scan", ["A01"]);
-res.repairPhase = !!q('.t1p-card[data-bot-id="A01"].ap-card-repair-scan');
-H.ov.dock.setRepairPhase("idle");
-
+res.emptyDock=!q(".t1p-dock")&&!q(".t1p-card");
 // getLang auto
 H.settings.language = "auto";
 res.autoLang = H.ov.getLang();
@@ -195,8 +191,60 @@ res.escLayered = !q(".ap-lang-popover") && !q(".t1p-repair-panel").classList.con
 esc(); await w(50);
 res.closeEsc = { hidden: q(".t1p-repair-panel").classList.contains("is-hidden"), audit: H.settings.showHealthAudit };
 
+// Only one eye page should be mounted. Simulated host snapshots never contact a model.
+{
+  const {ov, host, files} = H;
+  const jelly = ov.codexJellyfish, original = jelly.getInspectSnapshot;
+  const available=H.manager.isCodexAvailable;
+  H.state.hosts=[{id:"codex",name:"Codex",role:"hand",enabled:true,detected:true,status:"connected",icon:"",evidence:["session"]}];
+  H.manager.handleEvent({bot_id:"review",state:"reading",phase:"start",task_id:"test-visible",target_path:files[0].path});
+  H.manager.isCodexAvailable=()=>true;
+  jelly.ingestSignal({state:"reading",observerName:"Codex · JSONL",targets:[],taskId:"sample"});
+  const snap = { ...original.call(jelly), isTest:false, stateLabel:"demo", contextLoadPct:42,
+    targets:files.slice(0,6).map((f,i)=>({label:f.name,nodeId:f.path,mode:i?"read":"write"})) };
+  const p = ov.jellyPopEl;
+  const page = id=>p.querySelector("[data-eye-tab="+id+"]").click();
+  try {
+    jelly.getInspectSnapshot=()=>snap;
+    ov.showJellyfishInspectPopover(host.clientWidth - 10,host.clientHeight - 10);
+    const pane = p.querySelector(".t1p-eye-pane");
+    const box = p.getBoundingClientRect(), bounds = host.getBoundingClientRect();
+    res.inspector = {
+      tabs:p.querySelectorAll("[data-eye-tab][aria-label]").length,
+      targets:pane.querySelectorAll(".t1p-ip-row").length,
+      follow:!!p.querySelector("[data-v25=follow][aria-pressed]"),
+      fits:box.right<=bounds.right && box.bottom<=bounds.bottom &&
+        pane.getBoundingClientRect().bottom<=p.querySelector(".t1p-ip-actions").getBoundingClientRect().top,
+      meter:!!pane.querySelector(".t1p-eye-meter [role=img]"),
+    };
+    ov.refreshEyePanel();
+    res.inspector.stable = p.contains(pane);
+    snap.contextLoadPct=-1;
+    snap.targets=snap.targets.slice(0,2);
+    ov.refreshEyePanel();
+    res.inspector.live = p.querySelectorAll(".t1p-ip-row").length===2 && !p.querySelector(".t1p-eye-meter");
+    page("reconcile");
+    res.inspector.diff = !!p.querySelector(".t1p-eye-diff") && !p.querySelector(".t1p-p4-center");
+    res.inspector.health = !p.querySelector("[data-eye-tab=health]") && qa(".t1p-health-panel").length===1;
+    page("alerts");
+    res.inspector.alerts = !!p.querySelector(".t1p-p4-center") && !p.querySelector(".t1p-p1-section");
+    page("insights");
+    res.inspector.fold = !!p.querySelector("details.t1p-eye-group") && !p.querySelector(".t1p-p4-center");
+    esc();
+    res.inspector.esc = p.classList.contains("is-hidden");
+    ov.showJellyfishInspectPopover(10,10);
+    res.inspector.reopen = p.dataset.page==="live";
+  } finally {
+    jelly.getInspectSnapshot=original;
+    jelly.clearAll();H.state.hosts=[];H.manager.isCodexAvailable=available;
+    H.manager.handleEvent({bot_id:"review",state:"idle",phase:"done",task_id:"test-visible"});
+    p.classList.add("is-hidden");
+  }
+}
+
 // Renderer regression only. No model calls, no production claims from this fixture.
 const graphRect = H.host.getBoundingClientRect();
+for(let n=0;n<25&&!H.ov.codexJellyfish.getBrainScreenPoint();n++)await w(90);
 const firstPoint = [...H.ov.lastCoords].find(([,pt])=>pt.x>60 && pt.x<860 && pt.y>80 && pt.y<700);
 const eye = H.ov.codexJellyfish.getBrainScreenPoint();
 if (firstPoint && eye) {
@@ -215,7 +263,58 @@ if (firstPoint && eye) {
   pointer("pointermove",eye,true,1);
   pointer("pointercancel",eye,true,0);
   pointer("pointerup",eye,true,0);
-  res.nativeDispatchRegression={name,requests:H.state.requests};
+  res.nativeDispatchRegression={name,active:H.manager.getActiveAgents().length,draft:!!q(".t1p-cx")};
+}
+// Drag the actual card, not the native graph controls. Verify both dock sides.
+{
+  const legend = q(".t1p-v24-legend");
+  const keys = q(".t1p-v24-keys");
+  const status = q(".t1p-v24-status");
+  const key = (k) => legend.dispatchEvent(new KeyboardEvent("keydown", { key:k, bubbles:true, cancelable:true }));
+  legend.click();
+  H.manager.broadcastDomSync();
+  const compact = H.settings.hideColorLegend && legend.getAttribute("aria-expanded")==="false"
+    && !vis(keys).visible && vis(status).visible;
+  key("Enter");
+  const opened = !H.settings.hideColorLegend && vis(keys).visible && vis(status).visible;
+  key(" ");
+  const closed = !vis(keys).visible;
+  legend.click();
+  res.legend = [qa(".t1p-v24-legend").length, qa(".t1p-v24-legend-item").length,
+    compact, opened, closed, legend.contains(status), vis(keys).visible];
+  H.ov.dock.setDockMode("full",false);
+  H.state.hosts=[{id:"claude",name:"Claude",role:"brain",enabled:true,detected:true,status:"connected",icon:"",evidence:["process"]}];
+  H.settings.dockSide="right";
+  H.manager.handleEvent({bot_id:"A01",bot_name:"Claude",state:"reading",ttl_ms:30000});
+  H.manager.broadcastDomSync();
+  const card=q('.t1p-card[data-bot-id="A01"]');
+  const toolbar=q(".graph-controls.t1p-native-toolbar");
+  const dock=q(".t1p-dock");
+  const box=(el)=>el.getBoundingClientRect();
+  const pointer=(kind,x)=> (kind==="pointerdown"?card:window).dispatchEvent(new PointerEvent(kind,{
+    pointerId:49, button:0, buttons:kind==="pointerup"?0:1, bubbles:true, cancelable:true, clientX:x,clientY:200
+  }));
+  const matchesSide = (left) => {
+    const c=box(card), b=box(H.host), f=box(card.querySelector(".t1p-follow"));
+    const middle=b.left+b.width/2;
+    const anchor=box(card.querySelector(".t1p-anchor")), dot=box(card.querySelector(".t1p-anchor-right"));
+    return dock.classList.contains(left?"is-left":"is-right") && !dock.contains(toolbar) &&
+      (left ? c.right<middle && f.left>c.right && dot.right<c.left : c.left>middle && f.right<c.left && dot.left>c.right) &&
+      f.width>=24 && Math.abs(f.left+f.width/2-anchor.left-anchor.width/2)<1 &&
+      parseFloat(getComputedStyle(card).borderTopLeftRadius)>=c.height/2;
+  };
+  const original=box(dock).left, fixed=box(toolbar);
+  const stationary=()=>box(toolbar).left===fixed.left && box(toolbar).top===fixed.top;
+  pointer("pointerdown",1000); pointer("pointermove",920);
+  const independent=box(dock).left===original-80 && stationary();
+  pointer("pointercancel",100);
+  const cancelled=box(dock).left===original && stationary();
+  pointer("pointerdown",1000); pointer("pointermove",100); pointer("pointerup",100);
+  const left=matchesSide(true);
+  pointer("pointerdown",100); pointer("pointermove",1000); pointer("pointerup",1000);
+  res.capsule=[independent,cancelled,left,matchesSide(false),q(".t1p-orb-core").parentElement===toolbar];
+  res.toolbar=await H.checkNativeToolbar(H.host);
+  res.toolbarSaved=H.state.savedToolbar?.edge==="left" && Number.isFinite(H.state.savedToolbar.offset);
 }
 res.buttons = qa("button").length;
 // A direct switch can reuse the same WorkspaceLeaf with a new view.
@@ -227,17 +326,24 @@ res.buttons = qa("button").length;
   const host = fresh.createDiv({cls:"view-content"});
   host.style.cssText = "width:1200px;height:800px";
   const cv = host.createEl("canvas"); cv.width = 1200; cv.height = 800;
+  const controls = H.makeNativeGraphControls(host);
+  H.settings.toolbarPosition = H.state.savedToolbar && JSON.parse(JSON.stringify(H.state.savedToolbar));
   old.replaceWith(fresh);
   leaf.view = {containerEl:fresh,renderer:{nodes:[],links:[],changed(){}}};
   H.app.workspace.getLeavesOfType = t => t === "localgraph" ? [leaf] : [];
   H.manager.syncLeaves();
   const replacement = H.manager.overlays.get(leaf);
   H.manager.syncLeaves();
+  await w(50);
+  const b = controls.getBoundingClientRect(), area = host.getBoundingClientRect();
+  res.toolbarRestored = old.querySelectorAll(".t1p-orb-core").length===0 &&
+    controls.querySelectorAll(":scope > .t1p-orb-core").length===1 &&
+    [b.left-area.left,b.top-area.top,b.width,b.height].every((v,i)=>Math.abs(v-res.toolbar.rect[i])<1);
   res.reusedLeaf = [!!H.ov.destroyed, old.querySelectorAll(".t1p-overlay-canvas").length,
     fresh.querySelectorAll(".t1p-overlay-canvas").length,
     replacement === H.manager.overlays.get(leaf), H.manager.overlays.size];
 }
 H.manager.destroy();
 res.portalLeft = qa(".t1p-portal-root").length;
-res.leftAfterUnload = qa(".t1p-orb-stage, .t1p-orb-panel-portal, .t1p-overlay-canvas, .t1p-select-bar").map(e=>e.className);
+res.leftAfterUnload = qa(".t1p-orb-stage, .t1p-orb-core, .t1p-native-toolbar, .t1p-orb-panel-portal, .t1p-overlay-canvas, .t1p-select-bar").map(e=>e.className);
 return res;

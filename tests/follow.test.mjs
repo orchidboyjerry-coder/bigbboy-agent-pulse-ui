@@ -26,7 +26,7 @@ async function withPage(fn) {
     });
     fs.writeFileSync(path.join(dir, "bundle.js"), built.outputFiles[0].text);
     fs.writeFileSync(path.join(dir, "index.html"), "<!doctype html><html><body class='theme-dark'><script src='bundle.js'><\/script></body></html>");
-    proc = spawn(chrome, ["--headless=new", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
+    proc = spawn(chrome, ["--headless=new", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const portFile = path.join(profile, "DevToolsActivePort");
     let port = "";
@@ -179,4 +179,102 @@ test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol a
   }
   assert.ok(r.inspections.some((it) => it.n >= 3), "a stop inspected 3-5 concurrent nodes");
   assert.ok(r.ambient >= 0, "health cache populated");
+});
+
+test("R17 camera holds a moving demo through delayed 2x projection, no visible files, panel scroll and freeze", { skip: chrome ? false : "Chrome not installed", timeout: 45000 }, async () => {
+  const r = await withPage(evaluate => evaluate(`(() => {
+    const {ov,manager,host,state,files,settings} = window.__h;
+    const native = ov.leaf.view.renderer;
+    const cv = ov.nativeGraphCanvas();
+    host.style.position="relative"; cv.style.cssText="position:absolute; left:0; top:0; width:1200px; height:800px";
+    cv.width = 2400; cv.height = 1600;
+    native.scale = 2;
+    native.panX = native.panY = 0;
+    let panX = 0, panY = 0, now = performance.now() + 100;
+    native.hanger = { scale: { x: 2 }, toGlobal: p => ({ x: 2*p.x+panX, y: 2*p.y+panY }) };
+    const motion = ov.nodeFloat.step;
+    ov.nodeFloat.step = () => false;
+    ov.nodeFloat.galaxy.zones = () => null;
+    state.test = true;
+    settings.enableIdlePatrol = false;
+    let frame = 0;
+    const tick = () => {
+      // Simulate a one-frame PIXI delay and orbiting stars moving together.
+      const x = native.panX, y = native.panY;
+      native.nodes.forEach((n,i) => {
+        n.x = 115 + 104*(i%4) + 31*Math.sin(frame/12);
+        n.y = 370 + 103*Math.floor(i/4) + 29*Math.cos(frame/14);
+      });
+      ov.renderFrame(now);
+      panX = x; panY = y; now += 1000/60; frame++;
+    };
+    tick(); ov.demoHarvest(4); tick(); ov.toggleEyeballFollow();
+    const cx = 600; // No incoming actor means no reserved sidebar.
+    const targets = () => [...ov.demoEyes].sort().join(",");
+    const initial = targets();
+    let maxError = 0, maxStep = 0, missing = 0;
+    for(let i=0;i<340;i++){
+      const x = native.panX, y = native.panY;
+      tick();
+      maxStep = Math.max(maxStep,Math.hypot(native.panX-x,native.panY-y)/2);
+      if(i<145) continue;
+      const eye = ov.codexJellyfish.getBrainScreenPoint();
+      if(!eye){missing++;continue}
+      maxError = Math.max(maxError,Math.hypot(eye.x-cx,eye.y-400));
+    }
+    const stable = targets() === initial && ov.demoEyes.size === 4;
+    // A lock must follow the free centre after the user moves the dock,
+    // without a one-frame jump, losing the batch or leaving follow mode.
+    const dockCentre = [];
+    for (const [side, layout] of [["left", "full"], ["right", "mini"], ["right", "full"]]) {
+      settings.dockSide = side;
+      ov.dock.setDockMode(layout, false);
+      let stepMax = 0;
+      for (let j=0;j<95;j++){
+        const x = native.panX, y = native.panY;
+        tick();
+        stepMax = Math.max(stepMax,Math.hypot(native.panX-x,native.panY-y)/2);
+      }
+      const expected=600; // A hidden sidebar reserves no space in any layout.
+      const e = ov.codexJellyfish.getBrainScreenPoint();
+      dockCentre.push([side,layout,Math.hypot(e.x-expected,e.y-400),stepMax,ov.isEyeballFollowLocked()]);
+    }
+    const refusedFit = !ov.fitGraphToViewport(false);
+    manager.frozen=true;
+    const before = [native.panX,native.panY];
+    for(let i=0;i<18;i++)tick();
+    const frozen = native.panX === before[0] && native.panY === before[1];
+    manager.frozen=false;
+    const pop=host.createDiv({cls:"t1p-popover"});
+    pop.dispatchEvent(new WheelEvent("wheel",{bubbles:true,deltaY:30}));
+    const locked = ov.isEyeballFollowLocked();
+    // With a close-up of empty sky the nearest five files in this leaf
+    // must stay eligible for the scheduled round; untracked Bots stay local.
+    for(const pt of ov.lastCoords.values()) pt.x+=2000;
+    const bots = ov.pickRandomVisibleNodes(5,false).length;
+    ov.demoHarvest(5);
+    const batch = [...ov.demoEyes];
+    const resumed = batch.every(id=>files.some(f=>f.path===id)) && targets()!==initial;
+    tick();
+    const alive = !!ov.codexJellyfish.getBrainScreenPoint();
+    host.dispatchEvent(new WheelEvent("wheel",{bubbles:true,deltaY:30}));
+    const released = !ov.isEyeballFollowLocked();
+    const noRefit = !ov.fitGraphToViewport(false);
+    settings.followBotId = "A01";
+    tick();
+    const cb = ov.dock.cb;
+    const selected = cb.isFollowingBot("A01");
+    ov.toggleEyeballFollow();
+    const paused = !cb.isFollowingBot("A01");
+    cb.onToggleFollowBot("A01");
+    const restored = cb.isFollowingBot("A01") && !ov.isEyeballFollowLocked();
+    ov.nodeFloat.step = motion;
+    return {dockCentre,botToggle:selected&&paused&&restored,maxError,maxStep,missing,stable,refusedFit,frozen,locked,bots,resumed,count:batch.length,alive,released,noRefit};
+  })()`));
+  console.log("R17 demo camera",r);
+  assert.ok(r.maxError < 18 && r.maxStep <= 11.01 && r.missing === 0);
+  assert.ok(r.dockCentre.every(([, ,error,step,locked])=>locked && error<18 && step<=11.01),
+    "follow centre did not adapt to a change in dock side or size: "+JSON.stringify(r.dockCentre));
+  assert.ok(r.stable && r.refusedFit && r.frozen && r.locked && r.released && r.noRefit);
+  assert.ok(r.alive && r.resumed && r.count === 5 && r.bots === 0 && r.botToggle);
 });

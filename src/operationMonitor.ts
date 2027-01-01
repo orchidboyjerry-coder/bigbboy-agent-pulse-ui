@@ -1,0 +1,132 @@
+import type { App,TFile } from "obsidian";
+import { EvidenceLedger,eventTime,HANDS,type LogSink,type Operation,type TraceData } from "./evidenceLedger";
+import { LocalAudit } from "./localAudit";
+import { VaultWitness } from "./vaultWitness";
+import { HostSensors } from "./hostSensors";
+import type { HostSnapshot } from "./hostModel";
+import type { ConstellationSettings } from "./types";
+import { isPathProtected } from "./types";
+import { tr } from "./operationI18n";
+
+export {isWrite} from "./evidenceLedger";
+export interface EyeWork {
+  ongoing: readonly Operation[];
+  completed?:Operation;
+  until:number;
+}
+export class OperationMonitor {
+  readonly book:EvidenceLedger;
+  readonly witness:VaultWitness;
+  readonly audit?:LocalAudit;
+  readonly sensors?:HostSensors;
+  readonly eye:EyeWork={ongoing:[],until:0};
+  private ending=false;
+  private surface?: (rows:Operation[])=>void;
+  private openPanel?: (path?:string)=>void;
+  private onError=false;
+  private status="";
+  private lastLive="";
+  private unlisten:()=>void;
+  private lastProbe=0;
+  private lastBad=new Set<string>();
+  private lastScan?:string;
+  constructor(private app:App,private prefs:()=>ConstellationSettings,desktop:boolean,
+    private hosts:()=>readonly HostSnapshot[],private onSettings:()=>void){
+    const adapter=app.vault.adapter as {getBasePath?:()=>string};
+    const root=desktop?adapter?.getBasePath?.()??"":"";
+    this.book=new EvidenceLedger(root,app.vault.configDir,desktop&&typeof process!=="undefined"&&process.platform==="win32",()=>prefs().watchPaths??[]);
+    this.witness=new VaultWitness(app,this.book);
+    if(desktop&&root){
+      this.sensors=new HostSensors(this.book,onSettings);
+      this.audit=new LocalAudit(this.book,hosts,onSettings);
+    }
+    this.unlisten=this.book.listen(()=>this.update(this.book.changed()));
+  }
+  start(changed:(rows:Operation[])=>void,open:(path?:string)=>void){
+    this.surface=changed;this.openPanel=open;
+    const ident=(this.app as unknown as {appId?:string}).appId;
+    const key=this.book.root||(ident?ident+"|"+this.app.vault.getName():"");
+    void this.book.load(key);
+    if(this.sensors)void this.witness.configWatch();
+  }
+  open(path?:string){this.openPanel?.(path)}
+  get hostList(){return this.hosts()}
+  get language(){return this.prefs().language}
+  label(key:string){return tr(this.prefs().language,key)}
+  get degraded(){return this.onError||this.book.memoryOnly}
+  get watched(){return this.prefs().watchPaths??[]}
+  protected(p:string){return isPathProtected(p,this.prefs().protectedPaths)}
+  readonly native:LogSink=(raw,scope)=>{
+    if(this.ending)return;
+    try{
+      const wd=scope.cwd?.replace(/\\/g,"/").replace(/\/+$/,"");
+      const project=wd?.split("/").pop();
+      const updates=this.book.ingest({...scope,project,at:scope.at??Date.now()},raw);
+      if(updates.length){
+        this.lastProbe=Date.now();
+        if(scope.actor==="codex")this.sensors?.noteSession(scope.session);
+      }
+    }catch{this.onError=true}
+  };
+  declared(row:unknown){
+    if(this.ending||!row||typeof row!=="object")return;
+    const raw=row as TraceData;
+    this.book.ingest({actor:"external",via:"report",at:eventTime(raw.timestamp??raw.at),local:true},raw);
+  }
+  private update(changes:Operation[]){
+    if(this.ending)return;
+    const now=Date.now();
+    const known=new Set(this.hosts().filter(h=>h.enabled&&h.detected&&h.role==="hand"&&
+      (h.evidence.includes("session")||!!h.process?.count||this.audit?.connected(h.id))).map(h=>h.id));
+    const live=this.book.live(now).filter(r=>known.has(r.actor));
+    const key=live.map(r=>r.id+"|"+r.state+"|"+r.path).join(",");
+    const done=changes.filter(r=>known.has(r.actor)&&r.path&&!r.past&&r.state==="success"&&
+      !r.ambiguous&&["direct","correlated"].includes(r.evidence)&&now-r.at<=20000&&r.op!=="delete"&&!r.joined).pop();
+    const hadRecent=!!this.eye.completed;
+    if(done){
+      this.eye.completed=done;this.eye.until=now+3900;
+    }else if(this.eye.completed&&(now>=this.eye.until||!known.has(this.eye.completed.actor)||
+      changes.some(c=>c.id===this.eye.completed?.id&&c.ambiguous))){
+      this.eye.completed=undefined;this.eye.until=0;
+    }
+    const changed=this.lastLive!==key;
+    this.lastLive=key;
+    this.eye.ongoing=live;
+    if(changes.length||changed||!!done||hadRecent!==!!this.eye.completed)this.surface?.(changes);
+  }
+  hostChange(){
+    if(this.ending)return;
+    const all=this.hosts();
+    if(!all.length||all.some(h=>h.status==="searching"))return;
+    const mark=all.map(r=>[r.id,r.status,r.enabled,r.detectedAt,r.profile?.runs.length].join("-")).join("|");
+    this.audit?.reconcile();
+    if(mark===this.status)return;
+    this.status=mark;
+    for(const h of all)if(!h.enabled||!h.detected)this.book.release(h.id);
+    if(this.sensors)void this.sensors.refresh(all,true).catch(()=>{this.onError=true});
+    this.update([]);
+  }
+  baseline(file:TFile,text:string){this.witness.baseline(file,text)}
+  health(records:{path:string;code:string}[]){
+    const stamp=records.map(x=>x.code+"|"+x.path).join("\n");
+    if(stamp===this.lastScan)return;
+    this.lastScan=stamp;
+    const next=new Set<string>();
+    for(const r of records){
+      const id=r.code+"|"+r.path;if(next.has(id))continue;next.add(id);
+      if(!this.lastBad.has(id))this.book.ingest({actor:"unknown",via:"alert"},{op:"health",path:r.path,reason:r.code});
+    }
+    this.lastBad=next;
+  }
+  tick(){
+    if(this.ending)return;
+    const now=Date.now();
+    this.book.prune(now);
+    if(this.eye.ongoing.length||this.eye.completed||now-this.lastProbe<20000)this.update([]);
+    if(this.sensors)void this.sensors.refresh(this.hosts()).catch(()=>{this.onError=true});
+  }
+  stop(){
+    this.ending=true;this.unlisten();this.witness.stop();this.audit?.stop();this.sensors?.stop();this.book.close();
+    this.surface=undefined;this.openPanel=undefined;
+  }
+}

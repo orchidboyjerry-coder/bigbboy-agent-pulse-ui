@@ -381,25 +381,6 @@ pub extern "C" fn recurrence(paths: usize, fixes: usize, issues: usize) -> usize
     })
 }
 #[no_mangle]
-pub extern "C" fn repair_batch(n: usize, limit: f64) -> usize {
-    use std::collections::HashSet;
-    words(|v| {
-        let mut seen = HashSet::new();
-        let mut count = 0;
-        for i in 0..n {
-            let id = v[i];
-            if id == u32::MAX || (!seen.contains(&id) && seen.len() as f64 >= limit) {
-                continue;
-            }
-            seen.insert(id);
-            v[count] = i as u32;
-            count += 1;
-        }
-        count
-    })
-}
-
-#[no_mangle]
 pub extern "C" fn incoming(n: usize, edges: usize, allow_self: bool) {
     words(|v| {
         let (counts, pairs) = v.split_at_mut(n);
@@ -410,22 +391,6 @@ pub extern "C" fn incoming(n: usize, edges: usize, allow_self: bool) {
             }
         }
     })
-}
-
-pub(crate) fn hint(path: &str, items: &[serde_json::Value]) -> String {
-    let base = path
-        .get(path.len().saturating_sub(3)..)
-        .filter(|s| s.eq_ignore_ascii_case(".md"))
-        .map(|_| &path[..path.len() - 3])
-        .unwrap_or(path);
-    let detail = items
-        .iter()
-        .filter_map(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .take(8)
-        .collect::<Vec<_>>()
-        .join("; ");
-    format!("[[{base}]] — {detail}")
 }
 
 /// Keep a single priority decision. The index selects the corresponding

@@ -68,34 +68,4 @@ export function r09StateCases(m,botFixture) {
     assert.equal(await m.observeNote(app,file),"revision-2");
     assert.equal(calls,2);
   });
-  test("R09 only the dedicated Codex watcher reads session files, agent attribution remains live",async()=>{
-    const phase=new m.Phase1Runtime({vault:{}},{getSettings:()=>({phase1Preset:"minimal"}),wake(){}});
-    const w=phase.agents,seen=[];
-    w.listFiles=async a=>{seen.push(a);return []};
-    w.dirsFor=a=>[a];
-    phase.configureWatchers();
-    await w.scan();
-    assert.equal(w.timer,null);assert.deepEqual(seen,[]);
-    w.cfg.enabled.claude=true;
-    await w.scan();
-    assert.deepEqual(seen,["claude"]);
-    phase.noteCodexSignal({state:"reading",targets:[{query:"p.md",mode:"read"}]});
-    assert.equal(w.getActiveAgent().agent,"codex");
-    assert.deepEqual(w.getActiveAgent().paths,["p.md"]);
-  });
-  test("R09 non-Codex signals keep their label and do not feed Codex handoffs",()=>{
-    const pulses=[],signals=[];
-    const manager=Object.assign(Object.create(m.NativeGraphOverlayManager.prototype),{
-      store:{resolveVaultPath:p=>p}, physicalFeedback:{trigger(){}},
-      relayTracker:{recordCodexTouch(){pulses.push("touch")}},
-      overlays:new Map([["main",{ingestCodexSignal:s=>signals.push(s)}]])
-    });
-    const phase=new m.Phase1Runtime({vault:{}},{getSettings:()=>({}),wake(){}});
-    const sources=[];
-    phase.setAgentSignalSink(s=>{sources.push(s.observerName);manager.handleCodexSignal(s,true)});
-    phase.onAgentSignal({state:"reading",targets:[{query:"a.md",mode:"read"}]},"claude");
-    assert.deepEqual(sources,["Claude Code"]);assert.deepEqual(signals,[]);assert.deepEqual(pulses,[]);
-    manager.handleCodexSignal({state:"reading",targets:[{query:"a.md",mode:"read"}]});
-    assert.deepEqual(pulses,["touch"]);assert.equal(signals.length,1);
-  });
 }

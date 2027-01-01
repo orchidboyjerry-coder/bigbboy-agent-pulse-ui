@@ -113,8 +113,8 @@ test("R13 iris projection foreshortens without rolling, and pupil stays on the v
     scale(s,t){const [a,b,c,d,x,y]=matrix;matrix=[s*a,s*b,t*c,t*d,x,y];},
     createRadialGradient:()=>({addColorStop:noop}),
     arc(x,y){
-      if(this.fillStyle==="#1E2A36"&&!bezel)bezel=matrix;
-      if(this.fillStyle==="#05080F"&&!pupil){
+      if(this.fillStyle==="color-mix(in srgb, var(--color-base-100), var(--color-blue) 15%)"&&!bezel)bezel=matrix;
+      if(this.fillStyle==="var(--color-base-100)"&&!pupil){
         const [a,b,c,d,tx,ty]=matrix;
         pupil=[x*a+y*c+tx,x*b+y*d+ty];
       }

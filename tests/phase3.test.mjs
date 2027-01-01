@@ -254,18 +254,14 @@ test("phase 3 i18n: 8 locales, identical keys, no empty values, no Traditional C
   for (const l of langs) for (const k of ["s_github", "s_host", "s_process", "s_channel"]) assert.ok(p2[l][k], l + "." + k);
 });
 
-test("phase 3: wiring, version 0.16.2, zero purple, npm test wiring", () => {
+test("phase 3: wiring, version 0.19.0, zero purple, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
-  assert.ok(rd("src/nativeGraphOverlay.ts").includes("renderPhase3RadarSection"));
-  assert.ok(rd("src/nativeGraphOverlay.ts").includes("getPhase3Avatars"));
-  assert.ok(rd("src/dockPanel.ts").includes("t1p-p3-badge"));
-  assert.ok(rd("src/dockPanel.ts").includes("t1p-p3-health"));
-  const st = rd("src/settings.ts");
-  for (const k of ["phase3Enabled", "phase3PortMonitor", "phase3GitTracker", "phase3ResourceRadar", "phase3HotDirWatcher", "phase3GithubAvatar", "phase3HostAvatars", "phase3ProcessAvatars", "phase3ChannelAvatars", "phase3DiskWarnFreePct", "phase3CpuWarnPct", "phase3MemWarnPct"]) assert.ok(st.includes(k), k);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.2");
   const css = rd("styles.css");
-  const p3 = css.slice(css.indexOf("Phase 3: local engineering radar"));
-  assert.ok(p3.length > 100);
+  const p3 = css;
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.19.0");
+  assert.doesNotMatch(rd("src/nativeGraphOverlay.ts"), /getPhase3Avatars|renderPhase3RadarSection|new Phase3Runtime/);
+  assert.doesNotMatch(rd("src/dockPanel.ts"), /t1p-p3-badge|t1p-p3-health|domain:/);
+  assert.doesNotMatch(rd("src/settings.ts"), /phase3PortMonitor|phase3ResourceRadar|phase3HostAvatars/);
   const purple = /purple|violet|rebeccapurple|\b(?:medium|blue|dark)?orchid\b|#(?:a855f7|9333ea|8b5cf6|7c3aed|6d28d9|5b21b6|4c1d95|c026d3|d946ef|a78bfa|7e22ce|6b21a8|581c87|c084fc|d8b4fe|e9d5ff|a21caf|86198f|701a75)\b|rgba?\(\s*(?:1[2-6][0-9]|168)\s*,\s*(?:[0-9]|[1-9][0-9]|1[0-1][0-9])\s*,\s*(?:2[0-2][0-9]|23[0-9]|24[0-9])\s*[,)]|hsla?\(\s*2[6-9][0-9]\b/i;
   assert.ok(purple.test("#8b5cf6") && purple.test("rgba(139, 92, 246, .5)"), "guard itself works");
   assert.ok(!purple.test(p3.replace(/zero purple/g, "")), "no purple in phase 3 css");

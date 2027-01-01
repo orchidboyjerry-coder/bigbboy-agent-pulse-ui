@@ -65,38 +65,8 @@ pub(crate) fn policies() -> Value {
     json!({"credentials":tokens.join("|"),"edits":edits,"health":health,"telemetry":telemetry.join("|")})
 }
 
-fn uuid(name: &[u16]) -> bool {
-    name.len() == 36
-        && name.iter().enumerate().all(|(i, &u)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                u == 45
-            } else {
-                matches!(u,48..=57|65..=70|97..=102)
-            }
-        })
-}
-
 fn includes(hay: &[u16], needle: &[u16]) -> bool {
     !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
-}
-
-fn protections(name: &[u16]) -> u32 {
-    let mut inside = false;
-    let mut flags = 0;
-    let mut file = &[][..];
-    for segment in name.split(|&u| u == 47 || u == 92) {
-        if inside && uuid(segment) {
-            flags |= 1
-        }
-        inside |= segment.ends_with(&[0x9879, 0x76ee]);
-        file = segment;
-    }
-    if includes(file, &[109, 99, 48, 52])
-        && (includes(file, &[0x9501, 0x5b9a]) || includes(file, &[108, 111, 99, 107, 101, 100]))
-    {
-        flags |= 2;
-    }
-    flags
 }
 
 #[no_mangle]
@@ -104,7 +74,7 @@ pub extern "C" fn guard_path(len: usize, count: usize, kind: u32) -> u32 {
     text(|input| {
         let path = &input[..len];
         if kind == 0 {
-            return protections(path);
+            return 0;
         }
         words(|ends| {
             let mut start = len;
@@ -132,20 +102,15 @@ pub extern "C" fn guard_path(len: usize, count: usize, kind: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn flags(s: &str) -> u32 {
-        protections(&s.to_lowercase().encode_utf16().collect::<Vec<_>>())
-    }
     #[test]
-    fn nested_rules() {
-        assert_eq!(
-            flags("🖋️/我的项目/目录/0123ABCD-1234-1234-1234-123456789abc/MC04锁定.md"),
-            3
-        );
-        assert_eq!(
-            flags("项目外/0123ABCD-1234-1234-1234-123456789abc/工作.md"),
-            0
-        );
-        assert_eq!(flags("MC04Project/My-locked.md"), 0);
-        assert_eq!(flags("项目/MC04_LOCKED.md"), 2);
+    fn only_configured_directories_are_locked() {
+        let name: Vec<_> = "Archive/Private/Note.md".encode_utf16().collect();
+        let rule: Vec<_> = "Archive/Private".encode_utf16().collect();
+        crate::bridge::units(name.len() + rule.len());
+        crate::bridge::integers(1);
+        text(|data| data[..name.len()+rule.len()].copy_from_slice(&[name.as_slice(),rule.as_slice()].concat()));
+        words(|ends| ends[0] = (name.len() + rule.len()) as u32);
+        assert_eq!(guard_path(name.len(), 0, 2), 0);
+        assert_eq!(guard_path(name.len(), 1, 2), 1);
     }
 }

@@ -1,3 +1,4 @@
+import { channels, tint } from "./theme";
 import { kernel, floats } from "./pulseKernel";
 import type { App, TFile } from "obsidian";
 import type { ScreenPoint } from "./graphLayout";
@@ -63,10 +64,10 @@ export class NoteGraph {
   draw(ctx:CanvasRenderingContext2D,app:App,points:Points,now:number,dark:boolean,
       radius:(id:string)=>number,width:number,height:number) {
     if(!this.active)return;
-    const cyan=dark?"65,219,239":"2,121,149",mint=dark?"78,245,180":"0,125,95";
-    const gold=dark?"255,204,121":"193,106,17";
+    const cyan=channels("cyan"),mint=channels("green");
+    const gold=channels("orange");
     ctx.save();
-    const alpha=(rgb:string,k:number)=>"rgba("+rgb+","+k+")";
+    const alpha = tint;
     const ring=(id:string,rgb:string,k:number,extra=0)=>{
       const p=points.get(id);
       if(!p)return;
@@ -85,7 +86,7 @@ export class NoteGraph {
       const halo=ctx.createRadialGradient(x,y,0,x,y,11);
       halo.addColorStop(0,alpha(rgb,k));halo.addColorStop(1,alpha(rgb,0));
       ctx.fillStyle=halo;ctx.fillRect(x-11,y-11,22,22);
-      ctx.fillStyle=alpha(dark?"230,255,250":rgb,k);ctx.beginPath();ctx.arc(x,y,2.6,0,2*Math.PI);ctx.fill();
+      ctx.fillStyle=alpha(dark?channels("bright"):rgb,k);ctx.beginPath();ctx.arc(x,y,2.6,0,2*Math.PI);ctx.fill();
     };
     if(this.box){
       const {a,b}=this.box;

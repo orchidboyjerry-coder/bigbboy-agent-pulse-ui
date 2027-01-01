@@ -1,3 +1,4 @@
+export const Platform = { isDesktopApp: true, isMobile: false };
 export class TAbstractFile { constructor(p=""){ this.path=p; this.name=p.split("/").pop(); } }
 export class TFile extends TAbstractFile { constructor(p=""){ super(p); this.basename=this.name.replace(/\.md$/i,""); this.extension="md"; this.stat={mtime:Date.now(),ctime:Date.now(),size:100}; const d=p.includes("/")?p.slice(0,p.lastIndexOf("/")):"/"; this.parent={path:d,name:d.split("/").pop(),children:[]}; } }
 export class Notice {

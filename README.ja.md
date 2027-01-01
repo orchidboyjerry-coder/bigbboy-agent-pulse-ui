@@ -1,63 +1,65 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI 公式ロゴ" width="112" />
-</p>
+# BigBBoy Agent Pulse UI
 
-<h1 align="center">BigBBoy Agent Pulse UI</h1>
+[简体中文](./README.md) · [English](./README.en.md) · **日本語** · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-<p align="center">
-  <strong>Obsidian のグラフビューで、ノートのつながりと AI の作業を追う · <code>0.16.2</code> (R16)</strong>
-</p>
+**0.19.0 · ローカル候補版**
 
-<p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md"><strong>日本語</strong></a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
-</p>
+## 基本機能
 
-グラフビューを開くと、実際のリンクをもとにノートが銀河を形作ります。中心の星も周囲の小さな星も、ひとつずつ開けるノートです。星の配置と軌道はプラグインに同梱した Rust / WebAssembly で計算します。グラフの表示とデモに AI アカウントや追加の開発ツールは不要です。
+外部 AI がなくてもグラフと点検を利用できます。3 ファイルを同じプラグインフォルダーに配置します。更新前にプラグインと設定をバックアップし、この候補版は普段の保管庫と分けてください。
 
-![サンプル保管庫での銀河と Codex・Bot の活動表示](./assets/r16-galaxies.png)
+`.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-*257 件のサンプルノートと 236 本のリンクに、テストイベントを重ねた表示例です。実際の配置や色は保管庫のリンク、フィルター、グループ設定で変わります。*
+グラフの目のアイコンでパネルを開きます。スキャンを押すとすぐに点検し、完了後に結果を一か所に表示します。シアンは点検、青は書き込み、緑は修復済み、赤は問題を示します。
 
-## インストールと最初の操作
+点検は読み取り専用です。選択した修復のみがノートを変更し、修復ごとに元に戻せます。保護パスの初期値は空です。設定にファイルやフォルダーを 1 行ずつ指定してください。
 
-1. デスクトップ版 Obsidian 1.7.2 以降で「設定」→「コミュニティプラグイン」→「閲覧」を開き、[BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) を検索してインストールし、有効にします。すでに使用している場合は更新を確認してください。
-2. プラグインの設定が中国語の場合は「界面语言」で「日本語」を選びます。グラフビューを開き、画面端のコントロールを展開して「グラフ全体を表示」を押します。操作ボタンが見つからない場合は左のリボンにある軌道のアイコンからグラフを開いてください。
-3. 「デモ」を押すと、ローカルのサンプル活動が連続再生されます。表示中のノートが十分にあれば、目が一度に 3～5 件を追います。「停止」を押すと実際の活動表示に戻ります。デモはモデルに依頼を送信せず、利用枠を消費しません。
+パネルから履歴を再生して日報を作成できます。デモは設定から一巡だけ実行し、再起動で解除されます。
 
-**手動インストール**は [0.16.2 のリリース](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2) の Assets から `main.js`、`manifest.json`、`styles.css` をダウンロードします。Obsidian を終了し、保管庫の `.obsidian/plugins/bigbboy-agent-pulse-ui/` に 3 ファイルを直接置きます。更新時は既存の `data.json` を残してください。起動後にプラグインを有効にします。
+## ホストとプライバシー
 
-### サンプル保管庫で試す
+デスクトップでは初回にローカルアプリを検出します。対話アプリはアバター、開発ツールはグラフの一つの目で表示します。実線は接続中、回転する破線は検索中、灰色は検出済みのオフライン状態です。検出だけでチャットは読みません。
 
-[サンプル保管庫をダウンロード](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip)し、展開した `Vault` フォルダーを Obsidian で別の保管庫として開きます。この保管庫でもプラグインをインストールして有効にしてください。中国語のサンプルノート 257 件、リンク 236 本、孤立したノート 14 件を使って、さまざまな軌道と彗星を確認できます。グラフのフィルターを外し、孤立したノートも表示して「デモ」を押します。
+- ChatGPT · Claude · Grok / Grok Bot
+- Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-手動用の 3 ファイルは [プラグイン ZIP](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) にもまとめてあります。こちらはプラグイン本体です。展開後に上記のプラグイン用フォルダーへコピーします。
+目は常に一つです。進行中の開発操作ごとにホスト名付きの血管を表示し、パスが明確な場合だけノートにつなぎます。目のパネルのアクティビティで実行者、ノート、時間を絞り込み、右クリックで改名前の履歴を確認できます。確認済み操作を集計し、署名は別に表示します。録画は操作後に再生画面だけを保存します。
 
-## グラフの見方
+デスクトップでは保管庫外のインストール情報、プロセス、開発ツールの操作記録、スキルとプラグインの一覧を読み取ります。Codex の目標状態は読み取り専用です。対話ホストの会話履歴、ブラウザキャッシュ、ログイン情報は読みません。モバイルでは検出、フック、受信機能を停止します。端末内の IndexedDB に直近7日間、最大5万件を保持し、起動時と稼働中に消去します。外部の分析サービスには送信しません。
 
-画面に表示されているリンクから最大 7 個の中心星を選びます。下の数は中心星を除いた各銀河のノート数です。
+設定でホストの無効化とフォルダー指定ができます。明示的な許可の後にのみ下記のユーザーフックを追加します。既存の Node.js とローカル Rust モジュールで入力を絞り込みます。Claude Code と Gemini CLI の任意の計測は端末内に限定し、プロンプトや不要な本文を無効化します。既存設定を維持し、信頼確認はホスト側で行います。解除時または通常の終了時は追加した項目だけを削除します。
 
-| ノート数 | 表示 |
-| --- | --- |
-| 1～12 件 | ひとつの軌道 |
-| 13～27 件 | 何層にも重なる星団 |
-| 28 件以上 | 6～9 本の渦状腕。密集すると外側にも軌道ができます |
+`~/.codex/hooks.json` · `~/.claude/settings.json` · `~/.cursor/hooks.json` · `~/.gemini/settings.json`
 
-- どこにもリンクしていないノートは、彗星のように尾を引きます。ノートが少ない保管庫では、銀河も少なくなります。
-- 「グラフのリンク点灯」を有効にすると、全体表示に切り替えたときなどに既存のリンクが一瞬浮かびます。目が追うノートを囲む細い直線は一時的な目印です。ノートにリンクを追加することはありません。
-- ノートの縁で、内向きの青は読み取り、外向きの赤は書き込み、青緑は確認、琥珀色は待機、赤い分割リングは警告を表します。破線の保護リングは保護対象だけに付きます。独自のグループ色とマウスを重ねたときの強調表示が優先されます。
-- 心電図アイコンで「作業モニター」を開きます。Bot のカードを展開して照準アイコンを押すと、作業中のノートを追跡できます。「ノート点検」では孤立したノートや同名のノートを確認できます。
+認証情報は保管庫と呼び出し元ごとに分け、下記のユーザーフォルダーにフィルターと保存します。確認できるのは経路だけです。自動接続と外部報告は初期状態で無効で、同一のローカルポートを使います。戻すときは許可を解除し、3ファイルと設定のバックアップを復元します。
 
-## 実際の AI に依頼する
+`~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-**Codex** の目は、待機中もローカルでノートを巡回します。Codex に依頼するには、このパソコンで互換性のある Codex に ChatGPT アカウントでログインし、Shift キーを押しながらノートを目にドラッグします。送信範囲と依頼内容をプレビューし、確認して送信します。進行状況は「作業モニター」、回答は「Codex のタスクと結果」で確認できます。デスクトップの既存セッションの観察には、読み取り可能なローカルログが必要です。
+Grok Bot デスクトップ版はローカルのプロセス、インストール先、アプリデータから検出します。設定 → ホスト → Grok Bot またはアバターのヒントで現在のボット名を確認できます。選択中の対象と照合し、グループや削除済み、非表示の項目は除外します。確認できない場合はその旨を表示します。アバターのキャッシュは使わず、名前をノートや設定に保存しません。
 
-**Grok Bot** への直接送信には、Obsidian 1.11.4 以降の SecretStorage が必要です。「作業モニター」→「Grok Bot を接続」で指示をコピーし、公式クライアントで対象 Bot 専用の Webhook ルーチンを作成します。HTTPS URL と Bearer キーを登録し、アバターに紐付けます。ノートをそのアバターにドラッグして内容を確認し、送信します。同じパソコンが接続され、ローカルでの実行と通知が許可されていることを確認してください。HTTP 200 は配信の確認です。進捗と完了は Bot から通知が届いた段階で表示します。
+[Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-## データと利用条件
+## 任意のローカルイベント
 
-- 送信を確定すると、選んだ本文と指示が対象の AI サービスに送られます。アカウントの利用枠や承認設定が適用されます。外部に送れない情報を含めないでください。
-- イベントの受信先は既定で `http://127.0.0.1:18923/event` です。認証トークンの初期値は空です。共用端末では設定を確認してください。Grok の接続情報は Obsidian の秘密情報ストレージ、タスク結果はこの端末の保管庫ごとのローカルストレージに保存されます。
+初期状態は無効です。設定で有効にしてトークンをコピーします。同じローカルアドレスで JSON、配列、JSONL を受信します。報告された役割は完了時に消え、対話アプリは接続状態に従います。タスクの割り当てや受信コマンドの実行はありません。
 
-Copyright © 2026 orchidboy92jerry (BigBBoy). All rights reserved.
+```http
+POST /event HTTP/1.1
+Host: 127.0.0.1:18923
+Authorization: Bearer <TOKEN>
+Content-Type: application/x-ndjson
 
-Obsidian 内での個人・非商用利用に限り無料です。商用利用、再配布、再パッケージ、再許諾、派生物の作成・公開には著作権者の事前の書面による許可が必要です。公開ソースにオープンソースライセンスは付与されていません。詳しくは [LICENSE](./LICENSE) をご覧ください。
+{"actor":"Editor","action":"reading","note":"Notes/Outline.md","task_id":"example-1","phase":"start"}
+{"actor":"Editor","action":"idle","task_id":"example-1","phase":"done"}
+```
+
+## ビルドとテスト
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:rust
+```
+
+[LICENSE](./LICENSE) · [Rust dependencies](./rust/THIRD_PARTY_NOTICES.txt)

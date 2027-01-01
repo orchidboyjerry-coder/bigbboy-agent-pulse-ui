@@ -1,3 +1,4 @@
+import { ink, channels, tint } from "./theme";
 import { kernel, floats } from "./pulseKernel";
 import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS } from "./livingVessel";
 import {
@@ -155,8 +156,8 @@ export class BeamRenderer {
     for (const nodeId of unique) {
       this.ripples.push({
         nodeId,
-        color: "#22d3a8",
-        rgb: "34, 211, 168",
+        color: ink("green"),
+        rgb: channels("green"),
         startedAt: perfNow,
         maxRadius: 46,
         durationMs: 400,
@@ -311,8 +312,8 @@ export class BeamRenderer {
         const r0 = bodyR(nodeId);
         const haloR = r0 + 6 + norm * 14;
         const halo = ctx.createRadialGradient(pt.x, pt.y, r0, pt.x, pt.y, haloR);
-        halo.addColorStop(0, `rgba(${warm}, ${(0.25 + norm * 0.45).toFixed(3)})`);
-        halo.addColorStop(1, `rgba(${warm}, 0)`);
+        halo.addColorStop(0, tint(warm, (0.25 + norm * 0.45)));
+        halo.addColorStop(1, tint(warm, 0));
         ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, haloR, 0, Math.PI * 2);
@@ -322,9 +323,9 @@ export class BeamRenderer {
       ctx.restore();
     }
 
-    // 2. Optional Orphan Note Highlight: high-contrast coral dashed outer ring, outside repair/health rings
+    // 2. Optional Orphan Note Highlight: high-contrast amber dashed outer ring, outside repair/health rings
     if (settings.showOrphans && orphanIds.size > 0) {
-      const coral = isDarkTheme ? "#ff5a36" : "#e8411c";
+      const orphanInk = ink("orange");
       ctx.save();
       for (const nodeId of orphanIds) {
         const pt = coords.get(nodeId);
@@ -335,11 +336,11 @@ export class BeamRenderer {
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.setLineDash([]);
         ctx.lineWidth = 4.5;
-        ctx.strokeStyle = isDarkTheme ? "rgba(9, 15, 24, 0.75)" : "rgba(255, 255, 255, 0.85)";
+        ctx.strokeStyle = ink("background", isDarkTheme ? 0.75 : 0.85);
         ctx.stroke();
         ctx.setLineDash([5, 3.5]);
         ctx.lineWidth = 2.4;
-        ctx.strokeStyle = coral;
+        ctx.strokeStyle = orphanInk;
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -356,11 +357,11 @@ export class BeamRenderer {
         if (!snap) continue;
         let ringColor = "";
         if (snap.concurrentConflict || snap.hasSecretRisk || snap.isErrorHotspot) {
-          ringColor = isDarkTheme ? "rgba(248, 113, 113, 0.88)" : "rgba(220, 38, 38, 0.85)";
+          ringColor = ink("red", isDarkTheme ? 0.88 : 0.85);
         } else if (snap.brokenLinks > 0 || snap.tasksOverdue > 0) {
-          ringColor = isDarkTheme ? "rgba(251, 191, 36, 0.84)" : "rgba(217, 119, 6, 0.82)";
+          ringColor = ink("orange", isDarkTheme ? 0.84 : 0.82);
         } else if (snap.isStale || snap.isEmptyStub) {
-          ringColor = isDarkTheme ? "rgba(148, 163, 184, 0.52)" : "rgba(100, 116, 139, 0.5)";
+          ringColor = ink("faint", isDarkTheme ? 0.52 : 0.5);
         }
         if (!ringColor) continue;
         ctx.beginPath();
@@ -388,7 +389,7 @@ export class BeamRenderer {
           const frac = 1 - (nowMs - snap.lastNewLinkAt) / 900;
           ctx.save();
           ctx.beginPath();
-          ctx.strokeStyle = `rgba(245, 158, 11, ${(0.95 * frac).toFixed(3)})`;
+          ctx.strokeStyle = ink("orange", (0.95 * frac));
           ctx.lineWidth = 2.6;
           ctx.arc(pt.x, pt.y, 10 + (1 - frac) * 14, 0, Math.PI * 2);
           ctx.stroke();
@@ -399,8 +400,8 @@ export class BeamRenderer {
         if (snap.aiUnread && !isZoomedOut) {
           ctx.save();
           ctx.beginPath();
-          ctx.fillStyle = isDarkTheme ? "#38bdf8" : "#0284c7";
-          ctx.strokeStyle = isDarkTheme ? "#0f172a" : "#ffffff";
+          ctx.fillStyle = ink("blue");
+          ctx.strokeStyle = ink("background");
           ctx.lineWidth = 1.4;
           ctx.arc(pt.x + 7.5, pt.y - 7.5, 3.3, 0, Math.PI * 2);
           ctx.fill();
@@ -413,7 +414,7 @@ export class BeamRenderer {
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash([]);
-          ctx.strokeStyle = isDarkTheme ? "rgba(251, 191, 36, 0.92)" : "rgba(217, 119, 6, 0.92)";
+          ctx.strokeStyle = ink("orange", 0.92);
           ctx.lineWidth = 2.0;
           ctx.arc(pt.x, pt.y, 14.5, 0, Math.PI * 2);
           ctx.stroke();
@@ -423,7 +424,7 @@ export class BeamRenderer {
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash([]);
-          ctx.strokeStyle = isDarkTheme ? "rgba(148, 163, 184, 0.72)" : "rgba(71, 85, 105, 0.65)";
+          ctx.strokeStyle = isDarkTheme ? ink("faint", 0.72) : ink("muted", 0.65);
           ctx.lineWidth = 1.5;
           ctx.arc(pt.x, pt.y, 13.8, 0, Math.PI * 2);
           ctx.stroke();
@@ -436,7 +437,7 @@ export class BeamRenderer {
           ctx.save();
           ctx.beginPath();
           ctx.setLineDash([]);
-          ctx.strokeStyle = isDarkTheme ? "rgba(125, 211, 252, 0.56)" : "rgba(2, 132, 199, 0.48)";
+          ctx.strokeStyle = ink("cyan", isDarkTheme ? 0.56 : 0.48);
           ctx.lineWidth = 1.1;
           ctx.arc(pt.x, pt.y, 15.6, 0, Math.PI * 2);
           ctx.stroke();
@@ -453,8 +454,8 @@ export class BeamRenderer {
         const pulse = 0.5 + 0.5 * Math.sin(perfNow * 0.0036);
         ctx.save();
         ctx.strokeStyle = isDarkTheme
-          ? `rgba(251, 191, 36, ${(0.72 + pulse * 0.24).toFixed(3)})`
-          : `rgba(217, 119, 6, ${(0.78 + pulse * 0.2).toFixed(3)})`;
+          ? ink("orange", (0.72 + pulse * 0.24))
+          : ink("orange", (0.78 + pulse * 0.2));
         ctx.lineWidth = 1.5;
         ctx.setLineDash([]);
         ctx.beginPath();
@@ -484,7 +485,7 @@ export class BeamRenderer {
         ctx.beginPath();
         ctx.setLineDash([5, 4]);
         ctx.lineWidth = 1.3;
-        ctx.strokeStyle = `rgba(${rgbOf(P25.ok)}, 0.5)`;
+        ctx.strokeStyle = tint(P25.ok, .5);
         ctx.moveTo(pFrom.x, pFrom.y);
         ctx.quadraticCurveTo(ctrlX, ctrlY, pTo.x, pTo.y);
         ctx.stroke();
@@ -499,15 +500,15 @@ export class BeamRenderer {
         const py = (pFrom.y + 2 * ctrlY + pTo.y) * 0.25 - ph * 0.5;
 
         ctx.setLineDash([]);
-        ctx.fillStyle = isDarkTheme ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
-        ctx.strokeStyle = `rgba(${rgbOf(P25.ok)}, 0.5)`;
+        ctx.fillStyle = ink("background", isDarkTheme ? 0.88 : 0.92);
+        ctx.strokeStyle = tint(P25.ok, .5);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(px, py, pw, ph, 9);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = P25.ok;
+        ctx.fillStyle = ink("muted");
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(label, px + pw * 0.5, py + ph * 0.5 + 0.5);
@@ -527,7 +528,7 @@ export class BeamRenderer {
 
     // 3b. Missing-link mode: cyan/blue dashed highlight ring + count badge
     if (settings.showMissingLinks && input.missingNodes && input.missingNodes.size > 0) {
-      const cyan = isDarkTheme ? "#22d3ee" : "#0284c7";
+      const cyan = ink("cyan");
       ctx.save();
       for (const [nodeId, count] of input.missingNodes.entries()) {
         const pt = coords.get(nodeId);
@@ -538,7 +539,7 @@ export class BeamRenderer {
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.setLineDash([]);
         ctx.lineWidth = 4;
-        ctx.strokeStyle = isDarkTheme ? "rgba(9, 15, 24, 0.7)" : "rgba(255, 255, 255, 0.85)";
+        ctx.strokeStyle = ink("background", isDarkTheme ? 0.7 : 0.85);
         ctx.stroke();
         ctx.setLineDash([4, 3]);
         ctx.lineWidth = 2.2;
@@ -549,12 +550,12 @@ export class BeamRenderer {
         const by = pt.y - r * 0.72;
         ctx.beginPath();
         ctx.fillStyle = cyan;
-        ctx.strokeStyle = isDarkTheme ? "#0b121c" : "#ffffff";
+        ctx.strokeStyle = ink("background");
         ctx.lineWidth = 1.5;
         ctx.arc(bx, by, 7, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = isDarkTheme ? "#06202a" : "#ffffff";
+        ctx.fillStyle = ink("background");
         ctx.font = "700 9px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -684,8 +685,8 @@ export class BeamRenderer {
         if (settings.afterglowMinutes > 0) {
           this.afterglows.set(beam.nodeId, {
             nodeId: beam.nodeId,
-            color: beam.isProtectedAlert ? "#dc2626" : beam.bot.color,
-            rgb: beam.isProtectedAlert ? "220, 38, 38" : beam.bot.accentRgb,
+            color: beam.isProtectedAlert ? ink("red") : beam.bot.color,
+            rgb: beam.isProtectedAlert ? channels("red") : beam.bot.accentRgb,
             startedAt: nowMs,
             expiresAt: nowMs + settings.afterglowMinutes * 60 * 1000,
             isProtectedAlert: beam.isProtectedAlert,
@@ -730,9 +731,9 @@ export class BeamRenderer {
 
         // Highlight directly along Obsidian's OWN native straight graph edge (zero invented curves)
         const grad = role === 1 ? ctx.createLinearGradient(pA.x, pA.y, pB.x, pB.y) : ctx.createLinearGradient(pB.x, pB.y, pA.x, pA.y);
-        grad.addColorStop(0, `rgba(${rgb}, ${((isDarkTheme ? 0.72 : 0.56) * fade).toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(${rgb}, ${((isDarkTheme ? 0.92 : 0.86) * fade).toFixed(3)})`);
-        grad.addColorStop(1, `rgba(${rgb}, ${((isDarkTheme ? 1.0 : 0.98) * fade).toFixed(3)})`);
+        grad.addColorStop(0, tint(rgb, ((isDarkTheme ? 0.72 : 0.56) * fade)));
+        grad.addColorStop(0.55, tint(rgb, ((isDarkTheme ? 0.92 : 0.86) * fade)));
+        grad.addColorStop(1, tint(rgb, ((isDarkTheme ? 1.0 : 0.98) * fade)));
 
         ctx.save();
         ctx.lineCap = "round";
@@ -741,7 +742,7 @@ export class BeamRenderer {
         ctx.beginPath();
         ctx.moveTo(pB.x, pB.y);
         ctx.lineTo(pA.x, pA.y);
-        ctx.strokeStyle = `rgba(${rgb}, ${((isDarkTheme ? 0.30 : 0.12) * fade).toFixed(3)})`;
+        ctx.strokeStyle = tint(rgb, ((isDarkTheme ? 0.30 : 0.12) * fade));
         ctx.lineWidth = isDarkTheme ? 2.6 : 1.7;
         ctx.stroke();
 
@@ -755,7 +756,7 @@ export class BeamRenderer {
 
         ctx.beginPath();
         ctx.arc(pB.x, pB.y, bodyR(nodeId) + 2.5, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${rgb}, ${(0.8 * fade).toFixed(3)})`;
+        ctx.strokeStyle = tint(rgb, (0.8 * fade));
         ctx.lineWidth = 1.3;
         ctx.stroke();
         ctx.restore();
@@ -784,7 +785,7 @@ export class BeamRenderer {
       const remain = Math.max(0, (glow.expiresAt - nowMs) / Math.max(1, glow.expiresAt - glow.startedAt));
       const alpha = remain * (isDarkTheme ? 0.62 : 0.54);
       ctx.beginPath();
-      ctx.strokeStyle = `rgba(${glow.rgb}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = tint(glow.rgb, alpha);
       ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
       ctx.stroke();
     }
@@ -806,7 +807,7 @@ export class BeamRenderer {
       const alpha = (1 - p) * (isDarkTheme ? 0.65 : 0.55);
       ctx.save();
       ctx.beginPath();
-      ctx.strokeStyle = `rgba(${rip.rgb}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = tint(rip.rgb, alpha);
       ctx.lineWidth = 1.6 * (1 - p * 0.5);
       ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -970,7 +971,7 @@ export class BeamRenderer {
     kernel().beam_paths(routed.length, perfNow, eye?.x ?? 0, eye?.y ?? 0, eye ? input.codexEyeR ?? 14 : 0, tips);
 
     // Step 4: Draw Routed Beams bottom-to-top by avatar rank so higher-ranked (topmost) avatars ALWAYS layer above lower ones
-    const casingStroke = isDarkTheme ? "rgba(9, 15, 24, 0.86)" : "rgba(214, 224, 235, 0.9)";
+    const casingStroke = ink("background", isDarkTheme ? 0.86 : 0.9);
 
     const animated = new Set<RoutedBeam>();
     // Reserve motion for the eye, without ever dropping connected targets
@@ -1019,9 +1020,9 @@ export class BeamRenderer {
       const beamGrad = flowsFromNode
         ? ctx.createLinearGradient(p3.x, p3.y, p0.x, p0.y)
         : ctx.createLinearGradient(p0.x, p0.y, p3.x, p3.y);
-      beamGrad.addColorStop(0, `rgba(${colorRgb}, ${((isDarkTheme ? 0.88 : 0.76) * effAlpha).toFixed(3)})`);
-      beamGrad.addColorStop(0.5, `rgba(${colorRgb}, ${((isDarkTheme ? 0.95 : 0.91) * effAlpha).toFixed(3)})`);
-      beamGrad.addColorStop(1, `rgba(${colorRgb}, ${((isDarkTheme ? 1.0 : 0.95) * effAlpha).toFixed(3)})`);
+      beamGrad.addColorStop(0, tint(colorRgb, ((isDarkTheme ? 0.88 : 0.76) * effAlpha)));
+      beamGrad.addColorStop(0.5, tint(colorRgb, ((isDarkTheme ? 0.95 : 0.91) * effAlpha)));
+      beamGrad.addColorStop(1, tint(colorRgb, ((isDarkTheme ? 1.0 : 0.95) * effAlpha)));
 
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) {
@@ -1046,7 +1047,7 @@ export class BeamRenderer {
       if (dashed) ctx.lineDashOffset = isAnimated ? perfNow * 0.02 : 0;
 
       // Soft outer luminous glow trail
-      ctx.strokeStyle = `rgba(${colorRgb}, ${((isDarkTheme ? 0.28 : 0.085) * effAlpha * beamBreath).toFixed(3)})`;
+      ctx.strokeStyle = tint(colorRgb, ((isDarkTheme ? 0.28 : 0.085) * effAlpha * beamBreath));
       ctx.lineWidth = isDarkTheme
         ? (isAlertError || isAlertWarn ? 4.0 : 3.2)
         : (isAlertError || isAlertWarn ? 2.0 : isWriting ? 1.9 : 1.7);
@@ -1061,7 +1062,7 @@ export class BeamRenderer {
 
       // Fine bright specular inner core
       if (isDarkTheme) {
-        ctx.strokeStyle = `rgba(240, 249, 255, ${(0.6 * effAlpha * beamBreath).toFixed(3)})`;
+        ctx.strokeStyle = ink("bright", (0.6 * effAlpha * beamBreath));
         ctx.lineWidth = 0.5;
         ctx.stroke();
       }
@@ -1079,7 +1080,7 @@ export class BeamRenderer {
             const pos = j + 2 * ti;
             const tAlpha = (0.42 - ti * 0.11) * effAlpha;
             ctx.beginPath();
-            ctx.fillStyle = `rgba(${beadRgb}, ${Math.max(0, tAlpha).toFixed(3)})`;
+            ctx.fillStyle = tint(beadRgb, Math.max(0, tAlpha));
             ctx.arc(geometry[pos], geometry[pos + 1], Math.max(0.5, 1.3 - ti * 0.25), 0, Math.PI * 2);
             ctx.fill();
           }
@@ -1087,8 +1088,8 @@ export class BeamRenderer {
           const beadR = isDarkTheme ? 1.8 : (bIdx === 1 ? 1.4 : 1.7);
           const haloR = isDarkTheme ? 4.5 : 3.6;
           const bHalo = ctx.createRadialGradient(bead.x, bead.y, 0.4, bead.x, bead.y, haloR);
-          bHalo.addColorStop(0, `rgba(${beadRgb}, ${((isDarkTheme ? 0.84 : 0.72) * effAlpha).toFixed(3)})`);
-          bHalo.addColorStop(1, `rgba(${beadRgb}, 0)`);
+          bHalo.addColorStop(0, tint(beadRgb, ((isDarkTheme ? 0.84 : 0.72) * effAlpha)));
+          bHalo.addColorStop(1, tint(beadRgb, 0));
           ctx.fillStyle = bHalo;
           ctx.beginPath();
           ctx.arc(bead.x, bead.y, haloR, 0, Math.PI * 2);
@@ -1096,8 +1097,8 @@ export class BeamRenderer {
 
           ctx.beginPath();
           ctx.fillStyle = isDarkTheme
-            ? `rgba(255, 255, 255, ${(0.98 * effAlpha).toFixed(3)})`
-            : `rgba(${beadRgb}, ${(0.98 * effAlpha).toFixed(3)})`;
+            ? ink("bright", (0.98 * effAlpha))
+            : tint(beadRgb, (0.98 * effAlpha));
           ctx.arc(bead.x, bead.y, beadR, 0, Math.PI * 2);
           ctx.fill();
         }
@@ -1139,13 +1140,13 @@ export class BeamRenderer {
         const seg = (Math.PI * 2) / segCount;
         const cutoutGap = 0.16;
         ctx.beginPath();
-        ctx.strokeStyle = isDarkTheme ? "rgba(9, 15, 24, 0.94)" : "rgba(255, 255, 255, 0.96)";
+        ctx.strokeStyle = ink("background", isDarkTheme ? 0.94 : 0.96);
         ctx.lineWidth = 2.8;
         ctx.arc(pt.x, pt.y, rad1, 0, Math.PI * 2);
         ctx.stroke();
         rings.slice(0, segCount).forEach((ring, idx) => {
           ctx.beginPath();
-          ctx.strokeStyle = `rgba(${ring.rgb}, ${(ring.dim ? 0.18 : 0.78).toFixed(3)})`;
+          ctx.strokeStyle = tint(ring.rgb, (ring.dim ? 0.18 : 0.78));
           ctx.lineWidth = 1.35;
           ctx.arc(
             pt.x,
@@ -1157,7 +1158,7 @@ export class BeamRenderer {
           ctx.stroke();
         });
         ctx.beginPath();
-        ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.1 : 0.28).toFixed(3)})`;
+        ctx.strokeStyle = tint(primary.rgb, (primary.dim ? 0.1 : 0.28));
         ctx.lineWidth = 0.8;
         ctx.arc(pt.x, pt.y, rad2, 0, Math.PI * 2);
         ctx.stroke();
@@ -1167,7 +1168,7 @@ export class BeamRenderer {
         // ring preserves the avatar colour and the existing arrival bounce.
         const ring2R = (coreR + 8.5) * ringPulse;
         ctx.beginPath();
-        ctx.strokeStyle = `rgba(${primary.rgb}, ${(primary.dim ? 0.09 : 0.38).toFixed(3)})`;
+        ctx.strokeStyle = tint(primary.rgb, (primary.dim ? 0.09 : 0.38));
         ctx.lineWidth = 1.0;
         ctx.arc(pt.x, pt.y, ring2R, 0, Math.PI * 2);
         ctx.stroke();
@@ -1181,8 +1182,7 @@ export class BeamRenderer {
       this.writeZapPulses.length = 0;
     } else {
       const currentWriteKeys = new Set<string>();
-      const botZapRgb = isDarkTheme ? "92, 255, 226" : "5, 150, 105";
-      const eyeZapRgb = isDarkTheme ? "255, 107, 139" : "225, 29, 72";
+      const writeChannels = channels("blue");
 
       for (const link of this.renderedLinks) {
         if (!link.isTest && !link.isContext && link.direction === "write" && !link.isError &&
@@ -1192,7 +1192,7 @@ export class BeamRenderer {
           if (!this.activeWriteSourceKeys.has(key)) {
             this.writeZapPulses.push({
               originId: link.nodeId,
-              rgb: botZapRgb,
+              rgb: writeChannels,
               startedAt: perfNow,
               seed: (Math.floor(perfNow) ^ link.nodeId.length) & 0xffff,
             });
@@ -1206,7 +1206,7 @@ export class BeamRenderer {
         if (!this.activeWriteSourceKeys.has(key)) {
           this.writeZapPulses.push({
             originId: cid,
-            rgb: eyeZapRgb,
+            rgb: writeChannels,
             eye: true,
             startedAt: perfNow,
             seed: (Math.floor(perfNow * 1.3) ^ cid.length) & 0xffff,
@@ -1278,7 +1278,7 @@ export class BeamRenderer {
             void oCore;
             ctx.beginPath();
             ctx.arc(originPt.x, originPt.y, 7.8, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(${zap.rgb}, ${(0.72 * oGlow).toFixed(3)})`;
+            ctx.strokeStyle = tint(zap.rgb, (0.72 * oGlow));
             ctx.lineWidth = 1.4;
             ctx.stroke();
           }
@@ -1332,11 +1332,10 @@ export class BeamRenderer {
                 pts: vesselCurve(originPt, nbPt, "capillary", perfNow, edgeIdx, reach, 10),
                 style: "capillary", dark: isDarkTheme, width: vesselWidth(input.codexEyeR ?? 14),
                 alpha: capA, now: perfNow, seed: edgeIdx, reach,
-                core: isDarkTheme ? "#ff9aa8" : "#ffc0cc",
               });
             } else if (haloAlpha > 0.015) {
               buildArcPath();
-              ctx.strokeStyle = `rgba(${zap.rgb}, ${haloAlpha.toFixed(3)})`;
+              ctx.strokeStyle = tint(zap.rgb, haloAlpha);
               ctx.lineWidth = haloWidth;
               ctx.stroke();
             }
@@ -1344,7 +1343,7 @@ export class BeamRenderer {
             // Layer 2: 1.8px pure-white high-voltage filament core
             if (!zap.eye && coreAlpha > 0.02) {
               buildArcPath();
-              ctx.strokeStyle = `rgba(255, 255, 255, ${coreAlpha.toFixed(3)})`;
+              ctx.strokeStyle = ink("bright", coreAlpha);
               ctx.lineWidth = 1.8;
               ctx.stroke();
             }
@@ -1358,7 +1357,7 @@ export class BeamRenderer {
               if (nbGlow > 0.02) {
                 ctx.beginPath();
                 ctx.arc(nbPt.x, nbPt.y, 5.8, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(${zap.rgb}, ${(0.68 * nbGlow).toFixed(3)})`;
+                ctx.strokeStyle = tint(zap.rgb, (0.68 * nbGlow));
                 ctx.lineWidth = 1.25;
                 ctx.stroke();
               }
@@ -1451,7 +1450,7 @@ export class BeamRenderer {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
-      ctx.strokeStyle = `rgba(${rgb}, ${(alpha * (dk ? 0.45 : 0.25)).toFixed(3)})`;
+      ctx.strokeStyle = tint(rgb, (alpha * (dk ? 0.45 : 0.25)));
       ctx.lineWidth = dk ? 1.2 : 1;
       ctx.stroke();
 
@@ -1460,7 +1459,7 @@ export class BeamRenderer {
       const arrivedMs = elapsed - 460;
       const flash = arrivedMs < 0 ? 0 : arrivedMs < 120 ? arrivedMs / 120 : Math.max(0, 1 - (arrivedMs - 120) / 600);
       const surgeFade = arrivedMs < 0 ? 1 : Math.max(0, 1 - arrivedMs / 120);
-      const hot = input.isDarkTheme ? "255, 255, 255" : arc.rgb.split(",").map((c) => Math.round(Number(c) * 0.6)).join(", ");
+      const hot = input.isDarkTheme ? channels("bright") : arc.rgb.split(",").map((c) => Math.round(Number(c) * 0.6)).join(", ");
       if (totalLen > 4 && headD > 0) {
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
@@ -1475,14 +1474,14 @@ export class BeamRenderer {
           ctx.lineTo(pts[k + 1].x, pts[k + 1].y);
           acc += l;
         }
-        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * ((dk ? 0.32 : 0.15) + 0.3 * flash)).toFixed(3)})`;
+        ctx.strokeStyle = tint(rgb, (alpha * ((dk ? 0.32 : 0.15) + 0.3 * flash)));
         ctx.lineWidth = dk ? 4.5 + 1.5 * flash : 3 + 2.5 * flash;
         ctx.stroke();
-        ctx.strokeStyle = `rgba(${rgb}, ${(alpha * (dk ? 1 : 0.8 + 0.2 * flash)).toFixed(3)})`;
+        ctx.strokeStyle = tint(rgb, (alpha * (dk ? 1 : 0.8 + 0.2 * flash)));
         ctx.lineWidth = dk ? 2 : 1.5;
         ctx.stroke();
         if (dk || flash > 0.02) {
-          ctx.strokeStyle = dk ? `rgba(240, 249, 255, ${(alpha * (0.5 + 0.3 * flash)).toFixed(3)})` : `rgba(${hot}, ${(alpha * 0.7 * flash).toFixed(3)})`;
+          ctx.strokeStyle = dk ? ink("bright", (alpha * (0.5 + 0.3 * flash))) : tint(hot, (alpha * 0.7 * flash));
           ctx.lineWidth = dk ? 0.8 : 1;
           ctx.stroke();
         }
@@ -1506,14 +1505,14 @@ export class BeamRenderer {
               ctx.moveTo(x0, y0);
               ctx.lineTo(x1, y1);
               const glow = ctx.createLinearGradient(x0, y0, x1, y1);
-              glow.addColorStop(0, `rgba(${rgb}, ${(alpha * (dk ? 0.6 : 0.35) * e0).toFixed(3)})`);
-              glow.addColorStop(1, `rgba(${rgb}, ${(alpha * (dk ? 0.6 : 0.35) * e1).toFixed(3)})`);
+              glow.addColorStop(0, tint(rgb, (alpha * (dk ? 0.6 : 0.35) * e0)));
+              glow.addColorStop(1, tint(rgb, (alpha * (dk ? 0.6 : 0.35) * e1)));
               ctx.strokeStyle = glow;
               ctx.lineWidth = dk ? 6 : 5;
               ctx.stroke();
               const core = ctx.createLinearGradient(x0, y0, x1, y1);
-              core.addColorStop(0, `rgba(${hot}, ${(alpha * e0).toFixed(3)})`);
-              core.addColorStop(1, `rgba(${hot}, ${(alpha * e1).toFixed(3)})`);
+              core.addColorStop(0, tint(hot, (alpha * e0)));
+              core.addColorStop(1, tint(hot, (alpha * e1)));
               ctx.strokeStyle = core;
               ctx.lineWidth = dk ? 2 : 1.5;
               ctx.stroke();
@@ -1524,17 +1523,17 @@ export class BeamRenderer {
       }
 
       // 5) Hollow PCB via-ring pads at both Bot ports (outer ring + dark drill hole)
-      const holeFill = input.isDarkTheme ? "#0f172a" : "#e2e8f0";
+      const holeFill = ink("background");
       for (const endPt of [pFrom, pTo]) {
         ctx.beginPath();
         ctx.arc(endPt.x, endPt.y, 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = dk ? `rgba(${rgb}, ${alpha.toFixed(3)})` : holeFill;
+        ctx.fillStyle = dk ? tint(rgb, alpha) : holeFill;
         ctx.fill();
         if (endPt === pTo && flash > 0.02) {
-          ctx.fillStyle = `rgba(${hot}, ${(alpha * flash).toFixed(3)})`;
+          ctx.fillStyle = tint(hot, (alpha * flash));
           ctx.fill();
         }
-        ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.strokeStyle = tint(rgb, alpha);
         ctx.lineWidth = 1.45;
         ctx.stroke();
       }
@@ -1565,7 +1564,7 @@ export class BeamRenderer {
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(angle);
-    ctx.fillStyle = beam.isProtectedAlert ? "#dc2626" : beam.bot.color;
+    ctx.fillStyle = beam.isProtectedAlert ? ink("red") : beam.bot.color;
     ctx.beginPath();
     ctx.moveTo(8, 0);
     ctx.lineTo(-5, -5);

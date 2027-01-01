@@ -1,19 +1,19 @@
+import { ink, blend } from "./theme";
 import { floats, kernel } from "./pulseKernel";
 type Pt = { x: number; y: number };
 
 /** Section 17: vessels stay only for real traffic between the eyeball and nodes. */
-export type VesselStyle = "patrol" | "write" | "read" | "heal" | "capillary" | "grapple";
+export type VesselStyle = "patrol" | "write" | "read" | "heal" | "error" | "capillary" | "grapple";
 
 interface Palette { wall: string; glow: string; core: string }
 
 export function vesselPalette(style: VesselStyle, dark: boolean): Palette {
-  switch (style) {
-    case "patrol":
-    case "read": return dark ? { wall: "#3f8fc8", glow: "#4895c9", core: "#7dd3fc" } : { wall: "#0284c7", glow: "#0ea5e9", core: "#bae6fd" };
-    case "heal": return dark ? { wall: "#1fae7f", glow: "#34d399", core: "#a7f3d0" } : { wall: "#059669", glow: "#10b981", core: "#d1fae5" };
-    case "capillary": return dark ? { wall: "#b04a60", glow: "#c23a55", core: "#7ee8dc" } : { wall: "#9b3448", glow: "#a8324a", core: "#5eead4" };
-    default: return dark ? { wall: "#d9454f", glow: "#e05252", core: "#ff9aa8" } : { wall: "#d01c45", glow: "#e11d48", core: "#ffc0cc" };
-  }
+  const role = style === "error" ? "red" : style === "heal" ? "green" : style === "write" || style === "capillary" ? "blue" : "cyan";
+  return {
+    wall: ink(role),
+    glow: blend(role, "bright", dark ? .18 : .10),
+    core: blend(role, "bright", dark ? .52 : .62),
+  };
 }
 
 /** Section 19: ~60% of the old width (old: eyeR * 0.22 clamped 4..9). */
@@ -125,7 +125,7 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
     ctx.stroke();
     if (profile[idx + 5] > 0) {
       ctx.globalAlpha = profile[idx + 5];
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = ink("bright");
       ctx.lineWidth = profile[idx + 6];
       ctx.stroke();
     }
@@ -171,7 +171,7 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
     ctx.arc(tip.x, tip.y, Math.max(0.8, W * 0.8), 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 0.8 * alpha;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = ink("bright");
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, Math.max(0.4, W * 0.35), 0, Math.PI * 2);
     ctx.fill();
@@ -189,7 +189,7 @@ export function drawContactLight(ctx: CanvasRenderingContext2D, c: Pt, r: number
   ctx.translate(c.x, c.y);
   ctx.scale(2.6 + 1.2 * power, 0.105);
   const light = ctx.createRadialGradient(0, 0, 0, 0, 0, extent);
-  light.addColorStop(0, "#ffffff");
+  light.addColorStop(0, ink("bright"));
   light.addColorStop(0.26, color);
   light.addColorStop(1, "transparent");
   ctx.fillStyle = light;

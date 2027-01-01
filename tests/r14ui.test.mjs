@@ -11,48 +11,17 @@ const bundle = await build({
 const { DockPanel } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text +
   "\n//# sourceURL=dock-shortcuts.mjs").toString("base64"));
 
-test("R14 direct monitor preserves focused bot, fit delegates only once, neither starts demo or dispatch", () => {
-  let focus = null;
+test("R18 panel keeps graph fit and one health view, with no path to dispatch or start demo", () => {
   const calls = [];
   const panel = Object.assign(Object.create(DockPanel.prototype), {
     cb: {
-      getFocusedBotId: () => focus,
-      onMonitor: id => calls.push(["monitor",id]),
-      onFitTribes: () => calls.push(["fit"]),
+      onFitTribes() { calls.push("fit") },
+      onToggleRepair() { calls.push("health") },
+      onToggleTest() { calls.push("demo") },
+      onMonitor() { calls.push("monitor") }
     },
-    setPanelOpen: open => calls.push(["panel",open]),
+    setPanelOpen(value) { assert.equal(value, false); }
   });
-  panel.handleOrbAction("fit");
-  panel.handleOrbAction("monitor");
-  focus = "QA";
-  panel.handleOrbAction("monitor");
-  assert.deepEqual(calls, [
-    ["fit"], ["panel",false], ["monitor",undefined], ["panel",false], ["monitor","QA"],
-  ]);
-});
-
-test("R14 health shortcut synchronizes markers and inspection without mutating a note", () => {
-  for (const preEnabled of [true,false]) for (const hostClears of [true,false]) {
-    const settings = {showHealthAudit:preEnabled};
-    let inspecting = false, toggles = 0;
-    const panel = Object.assign(Object.create(DockPanel.prototype), {
-      cb: {
-        getSettings: () => settings,
-        isRepairModeOpen: () => inspecting,
-        onToggleOverlayFlag: key => {
-          assert.equal(key,"showHealthAudit");
-          toggles++;
-          settings[key] = !settings[key];
-        },
-        onToggleRepair: () => { inspecting = !inspecting; if (!inspecting && hostClears) settings.showHealthAudit = false; },
-      },
-    });
-    panel.handleOrbAction("healthCenter");
-    assert.equal(inspecting,true);
-    assert.equal(settings.showHealthAudit,true);
-    assert.equal(toggles,preEnabled?0:1);
-    panel.handleOrbAction("healthCenter");
-    assert.equal(inspecting,false);
-    assert.equal(settings.showHealthAudit,false);
-  }
+  for (const key of ["fit","test","monitor","healthCenter"]) panel.handleOrbAction(key);
+  assert.deepEqual(calls, ["fit","health"]);
 });

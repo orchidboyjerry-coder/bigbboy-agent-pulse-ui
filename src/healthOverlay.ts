@@ -62,7 +62,8 @@ export interface MissingOverlay {
 export function buildMissingOverlay(
   candidates: MissingLinkCandidate[],
   report: RepairScanReport | null,
-  unresolved: Record<string, Record<string, number>> | undefined
+  unresolved: Record<string, Record<string, number>> | undefined,
+  excludes?: (path: string) => boolean
 ): MissingOverlay {
   const brokenNodes = new Map<string, number>();
   const items: HealthListItem[] = [];
@@ -72,12 +73,13 @@ export function buildMissingOverlay(
   }
   if (report) {
     for (const it of report.issues) {
-      if (!isBrokenLinkIssue(it)) continue;
+      if (!isBrokenLinkIssue(it) || excludes?.(it.path)) continue;
       brokenNodes.set(it.path, (brokenNodes.get(it.path) || 0) + 1);
       items.push({ path: it.path, label: basenameOf(it.path), detail: it.summary, line: it.line });
     }
   } else {
     for (const [src, targets] of Object.entries(unresolved || {})) {
+      if (excludes?.(src)) continue;
       for (const t of Object.keys(targets || {})) {
         brokenNodes.set(src, (brokenNodes.get(src) || 0) + 1);
         items.push({ path: src, label: basenameOf(src), detail: `[[${t}]]` });

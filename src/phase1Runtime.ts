@@ -16,12 +16,10 @@ import {
   worstSeverity,
 } from "./vaultHealth";
 import { observeNote, invalidateObservation, scanState } from "./scanReads";
-import { DebouncedNoteQueue, WriteConflict, WriteConflictTracker, WriteTouch, buildIssueDispatchHint } from "./dualCoreSynergy";
-import { LOCAL_AGENT_IDS, LOCAL_AGENT_NAMES, LocalAgentId, LocalCodingAgentWatcher, effectiveAgentEnabled } from "./localCodingAgentWatcher";
+import { healthFiles, healthScope } from "./healthScope";
+import { DebouncedNoteQueue, WriteConflict, WriteConflictTracker, WriteTouch } from "./dualCoreSynergy";
 import type { CodexJellyfishSignal } from "./codexJellyfish";
 import { getPhase1Strings } from "./featureI18n";
-import { dispatchNodesToBot } from "./interactiveBridge";
-import type { AgentProfile } from "./types";
 
 export interface Phase1Host {
   getSettings: () => ConstellationSettings;
@@ -53,7 +51,6 @@ export class Phase1Runtime {
   public findings = new Map<string, HealthFinding[]>();
   public scannedAt = 0;
   public conflicts = new WriteConflictTracker();
-  public agents: LocalCodingAgentWatcher;
   private baseline: Map<string, string> | null = null;
   private baselineFiles = new Map<string, string>();
   private postEdit: DebouncedNoteQueue;
@@ -64,30 +61,11 @@ export class Phase1Runtime {
   private lastPostEditNotice = 0;
 
   constructor(private app: App, private host: Phase1Host) {
-    this.agents = new LocalCodingAgentWatcher(app, (sig, agent) => this.onAgentSignal(sig, agent), () => this.host.getSettings().language);
     this.postEdit = new DebouncedNoteQueue(1500, (paths) => void this.inspectPaths(paths, true), (fn, ms) => window.setTimeout(fn, ms), (id) => window.clearTimeout(id));
-  }
-
-  public onAgentWrite?: (agent: LocalAgentId, path: string) => void;
-  private agentSignalSink: ((sig: CodexJellyfishSignal) => void) | null = null;
-  public setAgentSignalSink(fn: (sig: CodexJellyfishSignal) => void): void {
-    this.agentSignalSink = fn;
-  }
-
-  private onAgentSignal(sig: CodexJellyfishSignal, agent: LocalAgentId): void {
-    this.agentSignalSink?.({ ...sig, observerName: LOCAL_AGENT_NAMES[agent] });
-    if (sig.state === "writing") {
-      for (const t of sig.targets) {
-        const p = this.host.resolveVaultPath(t.query);
-        if (p) this.noteWrite(p, { actorId: "agent:" + agent, actorName: LOCAL_AGENT_NAMES[agent], kind: "agent", ts: Date.now() });
-      }
-    }
-    this.host.wake();
   }
 
   public start(): void {
     this.captureBaseline();
-    this.configureWatchers();
     const onChange = (file: unknown) => {
       if (file instanceof TFile) {
         invalidateObservation(this.app,file);
@@ -102,28 +80,20 @@ export class Phase1Runtime {
     this.scheduleFullScan(4000);
   }
 
-  public configureWatchers(): void {
-    const s = this.host.getSettings();
-    const enabled: Partial<Record<LocalAgentId, boolean>> = {};
-    for (const a of LOCAL_AGENT_IDS) enabled[a] = effectiveAgentEnabled(s, a);
-    this.agents.configure({ enabled, dirs: (s.localAgentDirs || {}) as Partial<Record<LocalAgentId, string>>, codexSessionsDir: s.codexSessionsDir });
-  }
-
   public noteCodexSignal(sig: CodexJellyfishSignal): void {
-    this.agents.noteCodexSignal(sig);
     if (!sig.isTest && sig.state === "writing") {
       for (const t of sig.targets || []) {
         if (t.mode !== "write") continue;
         const p = this.host.resolveVaultPath(t.query);
-        if (p) this.noteWrite(p, { actorId: "agent:codex", actorName: "Codex", kind: "agent", ts: Date.now() });
+        const name = sig.observerName?.split(" · ")[0] || "Codex";
+        if (p) this.noteWrite(p, { actorId: "agent:"+name.toLowerCase(), actorName: name, kind: "agent", ts: Date.now() });
       }
     }
   }
 
   private protectedPrefixes(): string[] {
     const s = this.host.getSettings();
-    const extra = s.healthProtectedPrefixes || [];
-    return extra.length ? extra : s.protectedPaths || [];
+    return s.protectedPaths || [];
   }
 
   private captureBaseline(): void {
@@ -131,7 +101,7 @@ export class Phase1Runtime {
     const m = new Map<string, string>();
     if (prefixes.length) {
       for (const f of this.app.vault.getFiles()) {
-        if (isUnderProtectedPrefix(f.path, prefixes)) m.set(f.path, `${f.stat?.mtime || 0}:${f.stat?.size || 0}`);
+        if (!healthScope(this.app).excludes(f.path) && isUnderProtectedPrefix(f.path, prefixes)) m.set(f.path, `${f.stat?.mtime || 0}:${f.stat?.size || 0}`);
       }
     }
     this.baseline = m;
@@ -164,7 +134,8 @@ export class Phase1Runtime {
     let content = "";
     try { content = await observeNote(this.app,f); } catch { content = ""; }
     const mc = this.app.metadataCache;
-    const resolvedOut = Object.keys(mc.resolvedLinks?.[f.path] || {});
+    const { excludes } = healthScope(this.app);
+    const resolvedOut = Object.keys(mc.resolvedLinks?.[f.path] || {}).filter(p => !excludes(p));
     const unresolved = Object.keys(mc.unresolvedLinks?.[f.path] || {});
     return {
       path: f.path,
@@ -189,7 +160,8 @@ export class Phase1Runtime {
     const state = scanState(this.app), revision = state.revision;
     this.scanning = true;
     try {
-      const files = this.app.vault.getMarkdownFiles();
+      const files = healthFiles(this.app);
+      const scope = healthScope(this.app);
       const notes: HealthNoteInput[] = [];
       for (let i = 0; i < files.length; i++) {
         notes.push(await this.noteInput(files[i]));
@@ -209,7 +181,7 @@ export class Phase1Runtime {
       // Protected non-markdown files: detect modification / creation too.
       if (opt.enabled.protectedGuard && this.baseline) {
         for (const f of this.app.vault.getFiles()) {
-          if (f.extension === "md" || !isUnderProtectedPrefix(f.path, opt.protectedPaths)) continue;
+          if (f.extension === "md" || scope.excludes(f.path) || !isUnderProtectedPrefix(f.path, opt.protectedPaths)) continue;
           const b = this.baseline.get(f.path);
           const stamp = `${f.stat?.mtime || 0}:${f.stat?.size || 0}`;
           if (b === undefined || b !== stamp) {
@@ -217,12 +189,12 @@ export class Phase1Runtime {
           }
         }
         for (const p of this.baselineFiles.keys()) {
-          if (!this.app.vault.getAbstractFileByPath(p)) {
+          if (!scope.excludes(p) && !this.app.vault.getAbstractFileByPath(p)) {
             next.set(p, [...(next.get(p) || []), { path: p, check: "protectedGuard", rule: "protected-path-deleted", severity: "alert" }]);
           }
         }
       }
-      if (this.destroyed || revision !== state.revision) return;
+      if (this.destroyed || revision !== state.revision || scope !== healthScope(this.app)) return;
       this.findings = next;
       this.scannedAt = Date.now();
       this.host.wake();
@@ -234,7 +206,9 @@ export class Phase1Runtime {
   /** Inspect specific notes against a fresh vault index (post-edit auto-inspect). */
   public async inspectPaths(paths: string[], postEdit = false): Promise<void> {
     if (this.destroyed) return;
-    const files = this.app.vault.getMarkdownFiles();
+    const files = healthFiles(this.app);
+    const { excludes } = healthScope(this.app);
+    for (const path of paths) if (excludes(path)) this.findings.delete(path);
     const state = scanState(this.app), revision = state.revision;
     const wanted = new Set(paths);
     const notes = new Map<string, HealthNoteInput>();
@@ -251,7 +225,7 @@ export class Phase1Runtime {
     const opt = this.options();
     const links = this.app.metadataCache.resolvedLinks;
     const idx = buildVaultIndex(files.map(f => ({
-      path: f.path, basename: f.basename, resolvedOut: Object.keys(links?.[f.path] || {})
+      path: f.path, basename: f.basename, resolvedOut: Object.keys(links?.[f.path] || {}).filter(p => !excludes(p))
     })), opt.allFilePaths);
     const lang = this.host.getSettings().language;
     for (const [p, n] of notes) {
@@ -275,11 +249,6 @@ export class Phase1Runtime {
     if (!path) return;
     if (s.synergyConflictAlert !== false) {
       const windowMs = Math.max(1, s.synergyConflictWindowSec ?? 15) * 1000;
-      // An avatar write shortly after a local coding agent wrote the same note also counts.
-      if (touch.kind === "avatar") {
-        const aw = this.agents.recentAgentWrite(path, windowMs);
-        if (aw) this.conflicts.record(path, { actorId: "agent:" + aw.agent, actorName: LOCAL_AGENT_NAMES[aw.agent], kind: "agent", ts: aw.at }, windowMs);
-      }
       const c = this.conflicts.record(path, touch, windowMs);
       if (c && !this.host.isSnoozed?.(path)) {
         const P = getPhase1Strings(s.language);
@@ -301,24 +270,9 @@ export class Phase1Runtime {
     return this.conflicts.getConflicts();
   }
 
-  public activeAgentName(): string | null {
-    const a = this.agents.getActiveAgent();
-    return a ? LOCAL_AGENT_NAMES[a.agent] : null;
-  }
-
-  public async dispatchIssue(bot: AgentProfile, path: string): Promise<void> {
-    const lang = this.host.getSettings().language;
-    const labels = (this.findings.get(path) || []).map((f) => findingLabel(f, lang));
-    for (const c of this.getConflicts().filter((x) => x.path === path).slice(-1)) {
-      labels.push(getPhase1Strings(lang).conflictToast(path.split("/").pop() || path, c.actors.map((a) => a.name).join(" + ")));
-    }
-    await dispatchNodesToBot(this.app, bot, [path], buildIssueDispatchHint(path, labels), lang);
-  }
-
   public destroy(): void {
     this.destroyed = true;
     invalidateObservation(this.app);
-    this.agents.stop();
     this.postEdit.cancelAll();
     if (this.fullScanTimer !== null) window.clearTimeout(this.fullScanTimer);
     for (const off of this.vaultRefs) off();

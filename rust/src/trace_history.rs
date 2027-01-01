@@ -1,0 +1,703 @@
+//! Evidence joins are constrained by operation, result, vault-relative path,
+//! identities and lifecycle. Timestamps only bound the set to search.
+use crate::trace::*;
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+const DAY: i64 = 86_400_000;
+fn physical(r: &V) -> bool {
+    matches!(s(r, "via"), "vault" | "config" | "editor") && r["applied"] == true
+}
+fn matching(old: &V, new: &V, k: &str) -> bool {
+    !s(old, k).is_empty() && old[k] == new[k]
+}
+fn compatible(a: &V, b: &V, k: &str) -> bool {
+    s(a, k).is_empty() || s(b, k).is_empty() || a[k] == b[k]
+}
+fn equivalent(a: &str, b: &str) -> bool {
+    a == b
+        || matches!(
+            (a, b),
+            ("write", "modify" | "create")
+                | ("create" | "modify", "write")
+                | ("edit", "modify")
+                | ("modify", "edit")
+                | ("move", "rename")
+                | ("rename", "move")
+                | ("copy", "create")
+                | ("create", "copy")
+        )
+}
+fn certainty(r: &V) -> i32 {
+    if s(r, "evidence") == "inferred" {
+        0
+    } else if s(r, "evidence") == "declared" {
+        1
+    } else if s(r, "via") == "otel" {
+        2
+    } else if s(r, "via") == "hook" {
+        3
+    } else {
+        4
+    }
+}
+fn joinable(a: &V, b: &V) -> bool {
+    if (a["evidence"] == "declared") != (b["evidence"] == "declared") {
+        return false;
+    }
+    if a["id"] == b["id"] {
+        return true;
+    }
+    if a["actor"] != b["actor"]
+        || physical(a)
+        || physical(b)
+        || !compatible(a, b, "session")
+        || !compatible(a, b, "turn")
+    {
+        return false;
+    }
+    let call = matching(a, b, "call") || matching(a, b, "request");
+    if !call {
+        return false;
+    }
+    let old = s(a, "op");
+    let new = s(b, "op");
+    if matches!(new, "returned") {
+        return active(a);
+    }
+    if !compatible(a, b, "path") || !compatible(a, b, "previous") {
+        return false;
+    }
+    if matches!(old, "fileMetric") {
+        return equivalent(s(a, "metric"), new);
+    }
+    if matches!(new, "fileMetric") {
+        return equivalent(old, s(b, "metric"));
+    }
+    if (old == "tool" || new == "tool") && (a["via"] == "otel" || b["via"] == "otel") {
+        return matching(a, b, "tool");
+    }
+    equivalent(old, new)
+        || (active(a) && matches!(old, "tool" | "command" | "mcp" | "approval") && meaningful(new))
+}
+fn finish_state(r: &V) -> bool {
+    matches!(
+        s(r, "state"),
+        "success" | "failed" | "interrupted" | "refused"
+    )
+}
+fn combine(old: &V, new: &V) -> V {
+    // Closed calls are never reopened by a rewritten log or a delayed hook.
+    if finish_state(old) && active(new) {
+        return old.clone();
+    }
+    let mut out = old.clone();
+    let take = (!finish_state(old) && finish_state(new))
+        || (finish_state(old) == finish_state(new)
+            && certainty(new) >= certainty(old)
+            && num(new, "at") >= num(old, "at"));
+    for (key, val) in new.as_object().into_iter().flatten() {
+        if matches!(key.as_str(), "id" | "began") || val.is_null() {
+            continue;
+        }
+        if matches!(key.as_str(), "state" | "op" | "at" | "via" | "evidence")
+            && new["op"] == "fileMetric"
+            && old["op"] != "fileMetric"
+        {
+            continue;
+        }
+        if key == "op" && new["op"] == "returned" {
+            continue;
+        }
+        if key == "op" && new["op"] == "tool" && meaningful(s(old, "op")) {
+            continue;
+        }
+        if take || out[key].is_null() || (old["op"] == "fileMetric" && new["op"] != "fileMetric") {
+            out[key] = val.clone()
+        }
+    }
+    if active(old) && s(new, "op") == "returned" {
+        out["state"] = new["state"].clone();
+        out["at"] = new["at"].clone();
+    }
+    if take && new["evidence"] == "direct" && new["indirect"] != true {
+        out.as_object_mut().unwrap().remove("indirect");
+    }
+    if !active(&out)
+        && num(&out, "began") > 0
+        && out["duration"].is_null()
+        && num(&out, "at") >= num(&out, "began")
+    {
+        out["duration"] = json!(num(&out, "at") - num(&out, "began"));
+    }
+    out
+}
+fn supports(f: &V, t: &V) -> bool {
+    if !physical(f)
+        || physical(t)
+        || !matching(f, t, "path")
+        || !mutating(s(t, "op"))
+        || !equivalent(s(f, "op"), s(t, "op"))
+        || s(t, "state") != "success"
+        || !compatible(f, t, "previous")
+        || (t["indirect"] == true && t["strict"] != true)
+    {
+        return false;
+    }
+    if matches!(s(t, "op"), "rename" | "move") && !matching(f, t, "previous") {
+        return false;
+    }
+    if t["evidence"] == "inferred" && t["strict"] != true {
+        return false;
+    }
+    if t["via"] == "report" || t["via"] == "mcp" || t["via"] == "rest" || t["via"] == "uri" {
+        return matching(f, t, "request") || matching(f, t, "call");
+    }
+    let file = num(f, "at");
+    let end = num(t, "at");
+    let start = if num(t, "began") > 0 {
+        num(t, "began")
+    } else {
+        end - num(t, "duration").clamp(0, 120_000)
+    };
+    file >= start - 1500 && file <= end + 4000
+}
+fn projected(f: &V, candidates: &[usize], all: &[V]) -> V {
+    if f["via"] == "editor" {
+        return f.clone();
+    }
+    let mut v = f.clone();
+    if candidates.is_empty() {
+        return v;
+    }
+    if candidates.len() != 1 {
+        // A single external effect and competing writers: no last-writer guess.
+        for k in TEXT_KEYS {
+            if !matches!(*k, "version" | "reason") {
+                v.as_object_mut().unwrap().remove(*k);
+            }
+        }
+        v["actor"] = json!("unknown");
+        v["evidence"] = json!("unknown");
+        v["ambiguous"] = json!(true);
+        v["candidates"] = json!(candidates.len());
+        return v;
+    }
+    let tool = &all[candidates[0]];
+    for k in TEXT_KEYS.iter().copied().chain([
+        "duration",
+        "actor",
+        "background",
+        "readOnlyHint",
+        "began",
+        "previous",
+    ]) {
+        if !tool[k].is_null() {
+            v[k] = tool[k].clone()
+        }
+    }
+    for k in ["added", "removed", "links", "properties", "tags"] {
+        if v[k].is_null() && !tool[k].is_null() {
+            v[k] = tool[k].clone()
+        }
+    }
+    if tool["op"] == "copy" {
+        v["op"] = json!("copy")
+    }
+    v["evidence"] = json!(if tool["evidence"] == "declared" {
+        "declared"
+    } else if tool["applied"] == true && tool["evidence"] == "direct" {
+        "direct"
+    } else {
+        "correlated"
+    });
+    v["origin"] = tool["via"].clone();
+    v
+}
+pub(crate) fn reconcile(input: &V, near: &[V]) -> V {
+    let mut x = input.clone();
+    let matched = near.iter().find(|r| joinable(r, input));
+    if let Some(prior) = matched {
+        x = combine(prior, input)
+    } else if input["op"] == "returned" {
+        return json!([]);
+    }
+    let mut changed = vec![];
+    // Recompute the local join on each side, including late competing evidence.
+    let mut all: Vec<_> = near
+        .iter()
+        .filter(|r| r["id"] != x["id"])
+        .cloned()
+        .collect();
+    let added = all.len();
+    all.push(x.clone());
+    if x["op"] == "turn" && !active(&x) && !s(&x, "session").is_empty() {
+        for row in &mut all[..added] {
+            if active(row)
+                && row["actor"] == x["actor"]
+                && matching(row, &x, "session")
+                && compatible(row, &x, "turn")
+                && num(row, "at") <= num(&x, "at")
+                && row["background"] != true
+            {
+                row["state"] = json!(if x["state"] == "success" {
+                    "unknown"
+                } else {
+                    "interrupted"
+                });
+                row["ended"] = x["at"].clone();
+            }
+        }
+    }
+    if x["op"] == "handoff" && !s(&x, "handoff").is_empty() && x["state"] == "success" {
+        for r in &mut all[..added] {
+            if matching(r, &x, "handoff") && x["executor"] == r["actor"] {
+                r["delegator"] = x["actor"].clone()
+            }
+        }
+    } else if !s(&x, "handoff").is_empty() {
+        if let Some(link) = near.iter().find(|r| {
+            r["op"] == "handoff"
+                && r["state"] == "success"
+                && r["executor"] == x["actor"]
+                && matching(r, &x, "handoff")
+        }) {
+            all[added]["delegator"] = link["actor"].clone();
+        }
+    }
+    if mutating(s(&x, "op")) && !s(&x, "path").is_empty() {
+        let obs: Vec<_> = all
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| physical(v) && matching(v, &x, "path"))
+            .map(|(i, _)| i)
+            .collect();
+        let mut groups = BTreeMap::<usize, Vec<usize>>::new();
+        for ti in 0..all.len() {
+            if physical(&all[ti]) {
+                continue;
+            }
+            let mut eligible: Vec<_> = obs
+                .iter()
+                .copied()
+                .filter(|&i| supports(&all[i], &all[ti]))
+                .collect();
+            if eligible.len() > 1 {
+                // Prefer the already identified observation. Equal-path races never
+                // resolve using timestamp distance alone.
+                eligible.retain(|&i| {
+                    matching(&all[i], &all[ti], "call")
+                        || matching(&all[i], &all[ti], "request")
+                        || all[ti]["joined"] == all[i]["id"]
+                });
+            }
+            if eligible.len() != 1 {
+                continue;
+            }
+            let fi = eligible[0];
+            if all[fi]["via"] == "editor" && all[ti]["actor"] != "human" {
+                continue;
+            }
+            groups.entry(fi).or_default().push(ti);
+            all[ti]["joined"] = all[fi]["id"].clone();
+        }
+        for (index, group) in groups {
+            all[index] = projected(&all[index], &group, &all)
+        }
+    }
+    // Some native adapters report an external rename as remove + add.
+    // Only an exact, successful two-ended operation can connect that pair.
+    let moves: Vec<usize> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| {
+            matches!(s(v, "op"), "move" | "rename")
+                && !physical(v)
+                && v["state"] == "success"
+                && !s(v, "previous").is_empty()
+                && (v["strict"] == true || matches!(s(v, "evidence"), "direct" | "correlated"))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for &i in &moves {
+        let t = &all[i];
+        if t["joined"].is_string()
+            || moves.iter().any(|&k| {
+                k != i && (matching(t, &all[k], "path") || matching(t, &all[k], "previous"))
+            })
+        {
+            continue;
+        }
+        let mut source = Vec::new();
+        let mut dest = Vec::new();
+        for (k, f) in all.iter().enumerate() {
+            if !physical(f)
+                || f["joined"].is_string()
+                || f["ambiguous"] == true
+                || f["actor"] != "unknown"
+            {
+                continue;
+            }
+            if num(f, "at") < num(t, "at") - num(t, "duration").clamp(0, 120000) - 1500
+                || num(f, "at") > num(t, "at") + 4000
+            {
+                continue;
+            }
+            if f["op"] == "delete" && f["path"] == t["previous"] {
+                source.push(k)
+            }
+            if f["op"] == "create" && f["path"] == t["path"] {
+                dest.push(k)
+            }
+        }
+        if source.len() != 1 || dest.len() != 1 {
+            continue;
+        }
+        let claim = t["id"].clone();
+        all[source[0]]["joined"] = claim.clone();
+        all[dest[0]]["joined"] = claim;
+        all[i]["applied"] = json!(true);
+        all[i]["evidence"] = json!("correlated");
+        all[i].as_object_mut().unwrap().remove("indirect");
+    }
+    for r in all {
+        if !near.iter().any(|v| v["id"] == r["id"] && v == &r) {
+            changed.push(r)
+        }
+    }
+    V::Array(changed)
+}
+pub(crate) fn live(rows: &[V], now: i64) -> V {
+    let mut seen = HashSet::new();
+    let mut turns = HashSet::new();
+    let mut list = vec![];
+    let is_hand = |v: &V| {
+        matches!(
+            s(v, "actor"),
+            "codex"
+                | "claude-code"
+                | "cursor"
+                | "gemini-cli"
+                | "windsurf"
+                | "aider"
+                | "opencode"
+                | "copilot"
+        )
+    };
+    let mut terminals = HashSet::new();
+    for row in rows {
+        if row["op"] == "turn" && !active(row) && !s(row, "turn").is_empty() {
+            terminals.insert((s(row, "actor"), s(row, "session"), s(row, "turn")));
+        }
+    }
+    for pass in [false, true] {
+        for r in rows.iter().rev() {
+            if (r["op"] == "turn") != pass
+                || !is_hand(r)
+                || !active(r)
+                || r["past"] == true
+                || r["joined"].is_string()
+                || matches!(s(r, "evidence"), "declared" | "inferred" | "unknown")
+                    && r["strict"] != true
+            {
+                continue;
+            }
+            if matches!(
+                s(r, "op"),
+                "goal"
+                    | "model"
+                    | "usage"
+                    | "quota"
+                    | "retry"
+                    | "activity"
+                    | "fileMetric"
+                    | "signature"
+            ) {
+                continue;
+            }
+            let age = now - num(r, "at");
+            let ttl = if r["background"] == true {
+                DAY
+            } else if r["state"] == "waiting" {
+                3600_000
+            } else {
+                30 * 60_000
+            };
+            if !(-5000..ttl).contains(&age) {
+                continue;
+            }
+            let scope = (s(r, "actor"), s(r, "session"), s(r, "turn"));
+            if (terminals.contains(&scope) && r["background"] != true)
+                || (pass && turns.contains(&scope))
+            {
+                continue;
+            }
+            let id = first(r, &["call", "task", "request", "id"]);
+            if !seen.insert((scope, id)) {
+                continue;
+            }
+            turns.insert(scope);
+            list.push(r);
+        }
+    }
+    json!(list)
+}
+
+fn increment(v: &mut V, k: &str, by: i64) {
+    if k.is_empty() || matches!(k, "__proto__" | "constructor" | "prototype") {
+        return;
+    }
+    v[k] = json!(num(v, k).saturating_add(by))
+}
+fn alert(alerts: &mut Vec<V>, r: &V, kind: &str, other: &str) {
+    alerts.push(json!({"id":s(r,"id"),"kind":kind,"at":num(r,"at"),"path":s(r,"path"),"actor":s(r,"actor"),"other":other}));
+}
+fn verified(r: &V) -> bool {
+    matches!(s(r, "evidence"), "correlated" | "direct")
+        && s(r, "state") == "success"
+        && r["indirect"] != true
+        && r["ambiguous"] != true
+}
+pub(crate) fn stats(a: &V) -> V {
+    let now = num(a, "now");
+    let since = num(a, "since").max(now - 7 * DAY);
+    let start = num(a, "day");
+    let tz = num(a, "offset");
+    let mut by_actor = json!({});
+    let mut by_file = json!({});
+    let mut models = json!({});
+    let mut totals = json!({});
+    let mut hours = [0i64; 24];
+    let mut alerts = vec![];
+    let mut sessions = BTreeSet::new();
+    let mut children = BTreeSet::new();
+    let mut last_read = HashMap::new();
+    let mut reads: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    let mut writes: HashMap<&str, (&str, i64)> = HashMap::new();
+    let mut previous = HashMap::new();
+    let mut cumulative = HashMap::<(&str, &str), i64>::new();
+    let mut spans = vec![];
+    let mut handoffs = vec![];
+    let mut changed = 0;
+    let mut daily = json!({});
+    let mut per_account = HashSet::new();
+    let mut claim_counts = json!({});
+    let mut conflicts = HashSet::new();
+    let mut rows: Vec<_> = rows(&a["rows"])
+        .iter()
+        .filter(|r| !r["joined"].is_string() && num(r, "at") >= since && num(r, "at") <= now + 5000)
+        .collect();
+    rows.sort_by_key(|r| num(r, "at"));
+    let mut aliases = BTreeSet::new();
+    let focus = s(a, "path");
+    if !focus.is_empty() {
+        let mut target = focus;
+        for r in rows.iter().rev() {
+            let current = s(r, "path");
+            if current == target {
+                aliases.insert(s(r, "id"));
+                if matches!(s(r, "op"), "move" | "rename") && !s(r, "previous").is_empty() {
+                    target = s(r, "previous")
+                } else if r["op"] == "create" || r["op"] == "copy" {
+                    break;
+                }
+            } else if r["previous"] == target && matches!(s(r, "op"), "move" | "rename") {
+                break;
+            }
+        }
+    }
+    let mut visible = Vec::new();
+    for r in rows {
+        let at = num(r, "at");
+        let op = s(r, "op");
+        let path = s(r, "path");
+        let action = s(r, "actor");
+        let id = s(r, "id");
+        if !focus.is_empty() && !aliases.contains(id) {
+            continue;
+        }
+        if !s(a, "actor").is_empty() && s(a, "actor") != action {
+            continue;
+        }
+        visible.push(id);
+        let session = s(r, "session");
+        let child = s(r, "child");
+        let reliable = verified(r);
+        let writer = mutating(op);
+        let real = meaningful(op) && (reliable || r["applied"] == true);
+        let actor = if r["evidence"] == "declared" || r["ambiguous"] == true {
+            "unknown"
+        } else {
+            action
+        };
+        if op == "signature" {
+            increment(&mut claim_counts, action, 1)
+        }
+        if !session.is_empty() {
+            sessions.insert((action, session));
+        }
+        if !child.is_empty() {
+            children.insert((action, child));
+        }
+        if (op == "turn" || op == "child") && !session.is_empty() && num(r, "began") > 0 {
+            let end = if active(r) {
+                now.min(at + 1_800_000)
+            } else {
+                at
+            };
+            let typ = if op == "turn" { 0usize } else { 1 };
+            spans.push((num(r, "began"), 1i32, typ));
+            spans.push((end.max(num(r, "began")), -1, typ))
+        }
+        if !s(r, "model").is_empty() {
+            increment(&mut models, s(r, "model"), 1)
+        }
+        if op == "usage" && r["evidence"] == "direct" {
+            let count = num(r, "tokens");
+            if r["metric"] == "request" {
+                if !session.is_empty() && per_account.contains(&(action, session)) {
+                    continue;
+                }
+                let measured = if count > 0 {
+                    count
+                } else {
+                    num(r, "input") + num(r, "outputTokens")
+                };
+                increment(&mut by_actor[actor], "requestTokens", measured);
+            } else if count > 0 {
+                cumulative
+                    .entry((action, session))
+                    .and_modify(|n| *n = (*n).max(count))
+                    .or_insert(count);
+                per_account.insert((action, session));
+            }
+            if let Some(cost) = r["cost"].as_f64() {
+                let old = by_actor[actor]["cost"].as_f64().unwrap_or(0.);
+                by_actor[actor]["cost"] = json!(old + cost);
+            }
+        }
+        if op == "handoff" || (!s(r, "delegator").is_empty() && !s(r, "handoff").is_empty()) {
+            handoffs.push(id);
+        }
+        if matches!(s(r, "state"), "failed" | "refused" | "interrupted") {
+            increment(&mut totals, "failures", 1);
+            alert(&mut alerts, r, s(r, "state"), "")
+        }
+        if r["limited"] == true {
+            alert(&mut alerts, r, "limited", "")
+        }
+        if matches!(op, "risk" | "sync" | "conflict" | "health") {
+            alert(&mut alerts, r, op, "")
+        }
+        if !real {
+            continue;
+        }
+        let category = if writer {
+            "writes"
+        } else if op == "search" {
+            "searches"
+        } else {
+            "reads"
+        };
+        hours[(at + tz).rem_euclid(DAY) as usize / 3_600_000] += 1;
+        increment(&mut totals, category, 1);
+        increment(&mut by_actor[actor], category, 1);
+        if at >= start {
+            increment(&mut daily[actor], category, 1)
+        }
+        if !path.is_empty() {
+            increment(&mut by_file[path], actor, 1);
+            if crate::trace::rows(&a["watch"])
+                .iter()
+                .filter_map(V::as_str)
+                .map(|p| p.trim_matches('/'))
+                .any(|p| {
+                    !p.is_empty()
+                        && (p == path
+                            || path
+                                .strip_prefix(p)
+                                .is_some_and(|rest| rest.starts_with('/')))
+                })
+            {
+                alert(&mut alerts, r, "watched", "")
+            }
+        }
+        if r["miss"] == true && op == "search" && reliable {
+            increment(&mut by_actor[actor], "misses", 1)
+        }
+        if r["ambiguous"] == true {
+            alert(&mut alerts, r, "ambiguous", "")
+        }
+        if !reliable || actor == "unknown" || path.is_empty() {
+            continue;
+        }
+        if writer {
+            if num(r, "added") > 0 && r["applied"] == true {
+                increment(&mut by_actor[actor], "added", num(r, "added"));
+                changed += num(r, "added");
+            }
+            if let Some((peer, t)) = writes.insert(path, (actor, at)) {
+                if peer != actor && at - t <= 120_000 && conflicts.insert((id, peer)) {
+                    alert(&mut alerts, r, "coedit", peer)
+                }
+            }
+            if let Some(readers) = reads.remove(path) {
+                for reader in readers {
+                    if reader != actor {
+                        alert(&mut alerts, r, "stale", reader)
+                    }
+                }
+            }
+            previous.insert(path, at);
+        } else if matches!(op, "read" | "image" | "open") {
+            if let Some(last) = last_read.insert((path, actor), at) {
+                if last >= *previous.get(path).unwrap_or(&0) {
+                    increment(&mut by_actor[actor], "repeated", 1)
+                }
+            }
+            reads
+                .entry(path)
+                .or_insert_with(BTreeSet::new)
+                .insert(actor);
+        }
+    }
+    for ((actor, _), tokens) in cumulative {
+        increment(&mut by_actor[actor], "cumulative", tokens)
+    }
+    spans.sort_by_key(|(at, delta, _)| (*at, -*delta));
+    let mut concurrent = [0i32; 2];
+    let mut peak = [0i32; 2];
+    for (_, d, i) in spans {
+        concurrent[i] += d;
+        peak[i] = peak[i].max(concurrent[i]);
+    }
+    let count = alerts.len();
+    let cut = count.saturating_sub(240);
+    json!({"actors":by_actor,"files":by_file,"models":models,"total":totals,"hours":hours,"daily":daily,"claims":claim_counts,
+  "sessions":sessions.len(),"children":children.len(),"peak":peak,"alerts":&alerts[cut..],"alertsTotal":count,
+  "handoffs":handoffs,"attributedLines":changed,"visible":visible})
+}
+
+// Net observed changes, never an invented initial vault size. A delete
+// belongs to this trail even when the original node has since disappeared.
+pub(crate) fn growth(data: &[V]) -> V {
+    let mut values = Vec::with_capacity(data.len());
+    let mut count = 0i64;
+    let (mut lo, mut hi) = (0i64, 0i64);
+    for e in data {
+        if e["applied"] == true
+            && e["state"] == "success"
+            && s(e, "path").to_ascii_lowercase().ends_with(".md")
+            && e["joined"].is_null()
+        {
+            count += match s(e, "op") {
+                "create" | "copy" => 1,
+                "delete" => -1,
+                _ => 0,
+            };
+        }
+        lo = lo.min(count);
+        hi = hi.max(count);
+        values.push(count)
+    }
+    json!({"min":lo,"max":hi,"points":values})
+}

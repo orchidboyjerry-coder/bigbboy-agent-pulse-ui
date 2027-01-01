@@ -161,32 +161,6 @@ pub extern "C" fn plan_actual(paths: usize, planned: usize, actual: usize) {
     })
 }
 
-// Return non-blank records only. Keep original contents and CRLF semantics
-// of the historical dispatch queue without passing the payload into JSON.
-#[no_mangle]
-pub extern "C" fn queue_rows(n: usize, limit: usize) -> usize {
-    text(|s| {
-        words(|v| {
-            let mut pos = n;
-            let mut k = 0;
-            while k < limit && pos > 0 {
-                let mut end = pos;
-                let start = s[..end].iter().rposition(|&c| c == 10).map_or(0, |i| i + 1);
-                if end < n && end > start && s[end - 1] == 13 {
-                    end -= 1
-                }
-                if s[start..end].iter().any(|&u| !crate::health::space(u)) {
-                    v[2 * k] = start as u32;
-                    v[2 * k + 1] = end as u32;
-                    k += 1;
-                }
-                pos = start.saturating_sub(1);
-            }
-            k
-        })
-    })
-}
-
 #[no_mangle]
 pub extern "C" fn capsule_hash(n: usize) -> u32 {
     text(|s| {
@@ -245,22 +219,6 @@ pub(crate) fn plan(op: &str, a: &Value) -> Option<Value> {
             a[1].as_u64()? as u32,
             a[2].as_u64()? as u32
         ))),
-        "dispatch-text" => {
-            let mut result = a[0].as_str()?.to_owned();
-            let rows = a[1].as_array()?;
-            result.push('\n');
-            for (i, row) in rows.iter().enumerate() {
-                if i != 0 {
-                    result.push('\n')
-                }
-                result.push_str(&format!(
-                    "- [[{}]] (\x60{}\x60)",
-                    row[0].as_str()?,
-                    row[1].as_str()?
-                ));
-            }
-            Some(Value::String(result))
-        }
         "report-link" => {
             let base = a[0].as_str()?;
             let p = a[1].as_str()?;

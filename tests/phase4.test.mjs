@@ -190,15 +190,17 @@ test("phase 4 i18n: 8 locales, identical keys, no empty values, no Traditional C
   assert.notEqual(map.en.centerTitle, map.zh.centerTitle);
 });
 
-test("phase 4: wiring, version 0.16.2, zero purple, allowed z-index, no writes, npm test wiring", () => {
+test("phase 4: wiring, version 0.19.0, zero purple, allowed z-index, no writes, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const ov = rd("src/nativeGraphOverlay.ts");
   assert.ok(ov.includes("renderPhase4CenterSection"));
   assert.ok(ov.includes("this.renderPhase4CenterSection();"));
   const st = rd("src/settings.ts");
-  for (const k of ["phase4Enabled", "phase4AlertCenter", "phase4IncludeHealth", "phase4IncludeConflicts", "phase4IncludeBlocked", "phase4IncludeRadar", "phase4IncludePlatform", "phase4SnoozeMin", "phase4Overview"]) assert.ok(st.includes(k), k);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.2");
-  assert.equal(JSON.parse(rd("package.json")).version, "0.16.2");
+  for (const k of ["phase4Enabled", "phase4AlertCenter", "phase4IncludeConflicts", "phase4IncludeBlocked", "phase4SnoozeMin", "phase4Overview"]) assert.ok(st.includes(k), k);
+  assert.ok(!st.includes("phase4IncludeHealth"), "health findings do not have a second alert page");
+  assert.equal((ov.match(/t1p-repair-panel t1p-health-panel/g) || []).length, 1);
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.19.0");
+  assert.equal(JSON.parse(rd("package.json")).version, "0.19.0");
   const css = rd("styles.css");
   const p4 = css.slice(css.indexOf("Phase 4: unified operations center"));
   assert.ok(p4.length > 100);
@@ -245,7 +247,7 @@ test("phase 4 gotcha radar: negatives — single note, repeats inside one note, 
   assert.equal(K.findRecurringGotchas(three, 4).length, 0, "threshold above count yields nothing");
   assert.equal(K.findRecurringGotchas(three, 1)[0].notes.length, 3, "threshold is clamped to >= 2");
   assert.equal(K.findRecurringGotchas([note("drafts/a.md", "ENOENT"), note("b.md", "ENOENT")], 2, ["drafts"]).length, 0, "exempt folder skipped");
-  assert.equal(K.findRecurringGotchas([note(UUID, "ENOENT"), note("b.md", "ENOENT")], 2).length, 0, "protected UUID dir skipped");
+  assert.equal(K.findRecurringGotchas([note(UUID, "ENOENT"), note("b.md", "ENOENT") ], 2).length, 1, "directory identity is not a protection rule");
   assert.equal(K.findRecurringGotchas([], 2).length, 0);
 });
 
@@ -285,7 +287,7 @@ test("phase 4 similarity: negatives — unrelated, tiny/empty, threshold, exempt
   assert.deepEqual([r1[0].a, r1[0].b], ["a.md", "b.md"]);
   assert.equal(K.findSimilarNotes(dup, { threshold: 1.01 }).length, 0);
   assert.equal(K.findSimilarNotes([note("drafts/a.md", "same text ".repeat(20)), note("b.md", "same text ".repeat(20))], { exempt: ["drafts"] }).length, 0);
-  assert.equal(K.findSimilarNotes([note(UUID, "same text ".repeat(20)), note("b.md", "same text ".repeat(20))]).length, 0);
+  assert.equal(K.findSimilarNotes([note(UUID, "same text ".repeat(20)), note("b.md", "same text ".repeat(20))]).length, 1);
   assert.equal(K.titleSimilarity("Hello World", "hello-world"), 1);
   assert.ok(K.titleSimilarity("Hello World", "Quantum physics") < 0.3);
   assert.equal(K.jaccard(new Set(), new Set()), 0);
@@ -313,7 +315,7 @@ test("phase 4 reading heat: counts opens, ranks top notes, session co-occurrence
   assert.equal(R.coReadSuggestions(none, 6).length, 0, "below co-occurrence threshold");
 });
 
-test("phase 4 reading heat: negatives — session gap splits sessions, consecutive reopen ignored, UUID ignored, snapshot restore", () => {
+test("phase 4 reading heat: negatives — session gap splits sessions, consecutive reopen ignored, no implicit path locks, snapshot restore", () => {
   const R = new K.ReadingTracker(60000);
   R.recordOpen("a.md", 0);
   R.recordOpen("a.md", 10);
@@ -321,13 +323,13 @@ test("phase 4 reading heat: negatives — session gap splits sessions, consecuti
   R.recordOpen("a.md", 300000);
   assert.equal(R.coReadSuggestions(() => false, 1).length, 0, "opens separated by gaps are different sessions");
   R.recordOpen(UUID, 300100);
-  assert.equal(R.heatOf(UUID), 0);
+  assert.equal(R.heatOf(UUID), 1);
   const snap = R.snapshot();
   const R2 = new K.ReadingTracker();
   R2.restore(snap);
   assert.equal(R2.heatOf("a.md"), R.heatOf("a.md"));
   R2.restore(undefined);
-  assert.equal(R2.topHeat().length, 2);
+  assert.equal(R2.topHeat().length, 3);
   assert.equal(new K.ReadingTracker().heatRatio("x.md"), 0);
   const colors = [K.heatColor(0.1), K.heatColor(0.5), K.heatColor(0.9)];
   assert.equal(new Set(colors).size, 3);

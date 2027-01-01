@@ -1,8 +1,15 @@
+import type { HostPreferences } from "./hostModel";
 import { plan } from "./pulseKernel";
-import { isL3ProtectedPath, matchesRules, containsCredential, redactExportText } from "./v24Guard";
+import { ink, channels } from "./theme";
+import { matchesRules, containsCredential, redactExportText } from "./v24Guard";
 export type BeamDirection = "read" | "write";
 export type DockMode = "full" | "mini" | "collapsed";
 export type DockSide = "right" | "left";
+export interface ToolbarPosition {
+  edge: "top" | "right" | "bottom" | "left";
+  offset: number;
+}
+export type DemoOrigin = "settings";
 export type GraphLayoutPreset = "tribal" | "compact";
 
 export type AgentActivityState =
@@ -55,22 +62,20 @@ export interface NodeHeatEntry {
 export interface ConstellationSettings {
   port: number;
   authToken: string;
-  grokProfiles?: { bot: string; key: string }[];
-  jsonlPath: string;
+  eventsEnabled: boolean;
+  watchPaths?: string[];
   overlayEnabled: boolean;
   enableLocalGraph: boolean;
   dockSide: DockSide;
   dockMode?: DockMode;
+  toolbarPosition?: ToolbarPosition;
   language: string;
-  watchVaultWrites: boolean;
   showNodeLabelsOnActive: boolean;
   softGraphLinks: boolean;
   autoFitGraphViewport: boolean;
   afterglowMinutes: number;
   liveTtlMs?: number;
   stalledAfterSec?: number;
-  /** v25: unattended L1 mechanical repairs. Default off. */
-  enableL1AutoRepair?: boolean;
   enableHandoffArcs: boolean;
   enableOffscreenRadar: boolean;
   enableIdlePatrol?: boolean;
@@ -92,20 +97,15 @@ export interface ConstellationSettings {
   emptyStubWords?: number;
   bloatedWords?: number;
   exemptFolders?: string[];
-  enableCodexWatcher?: boolean;
-  codexSessionsDir?: string;
+  hosts?: HostPreferences;
   protectedPaths: string[];
-  // Phase 1: deep health inspection, multi-agent watchers, dual-core synergy
+  // Phase 1: deep health inspection and write conflicts
   phase1Preset?: "minimal" | "standard" | "full" | "custom";
   healthChecks?: Partial<Record<string, boolean>>;
   healthRequiredFrontmatterKeys?: string[];
-  healthProtectedPrefixes?: string[];
-  localAgentEnabled?: Partial<Record<string, boolean>>;
-  localAgentDirs?: Partial<Record<string, string>>;
   synergyPostEditInspect?: boolean;
   synergyConflictAlert?: boolean;
   synergyConflictWindowSec?: number;
-  synergyDispatch?: boolean;
   // Phase 2: cross-platform avatar ecosystem, grouped bar, workflow visuals
   phase2Preset?: "minimal" | "standard" | "full" | "custom";
   phase2Sources?: Partial<Record<string, boolean>>;
@@ -143,11 +143,8 @@ export interface ConstellationSettings {
   // Phase 4: unified operations center (alert center + cross-phase overview)
   phase4Enabled?: boolean;
   phase4AlertCenter?: boolean;
-  phase4IncludeHealth?: boolean;
   phase4IncludeConflicts?: boolean;
   phase4IncludeBlocked?: boolean;
-  phase4IncludeRadar?: boolean;
-  phase4IncludePlatform?: boolean;
   phase4SnoozeMin?: number;
   phase4Overview?: boolean;
   phase4GotchaRadar?: boolean;
@@ -160,8 +157,6 @@ export interface ConstellationSettings {
   phase4IncludeSimilar?: boolean;
   reportFolder?: string;
   graphBackup?: GraphBackupSnapshot;
-  nodeHeat7d?: Record<string, NodeHeatEntry>;
-  agents: AgentProfile[];
 }
 
 export interface EventMetrics {
@@ -310,37 +305,25 @@ export interface MissingLinkCandidate {
   dismissed?: boolean;
 }
 
-// Neutral & semantic steel/cyan/emerald/amber/crimson palette — zero purple defaults
-export const COLOR_PALETTE: Array<{ color: string; rgb: string }> = [
-  { color: "#0284c7", rgb: "2, 132, 199" },
-  { color: "#10b981", rgb: "16, 185, 129" },
-  { color: "#d97706", rgb: "217, 119, 6" },
-  { color: "#e07a8f", rgb: "224, 122, 143" },
-  { color: "#0891b2", rgb: "8, 145, 178" },
-  { color: "#0d9488", rgb: "13, 148, 136" },
-  { color: "#2563eb", rgb: "37, 99, 235" },
-  { color: "#ca8a04", rgb: "202, 138, 4" },
-  { color: "#dc2626", rgb: "220, 38, 38" },
-  { color: "#475569", rgb: "71, 85, 105" },
-];
+const roleHues = ["cyan", "blue", "green", "orange", "yellow"] as const;
 
 export const DEFAULT_SETTINGS: ConstellationSettings = {
   port: 18923,
   authToken: "",
-  jsonlPath: "",
+  eventsEnabled: false,
+  watchPaths: [],
   overlayEnabled: true,
   enableLocalGraph: true,
-  dockSide: "right",
+  dockSide: "left",
   dockMode: "full",
+  toolbarPosition: { edge: "right", offset: 0 },
   language: "zh",
-  watchVaultWrites: true,
   showNodeLabelsOnActive: true,
   softGraphLinks: true,
   autoFitGraphViewport: true,
   afterglowMinutes: 4,
   liveTtlMs: 60000,
   stalledAfterSec: 90,
-  enableL1AutoRepair: false,
   enableHandoffArcs: true,
   enableOffscreenRadar: true,
   enableIdlePatrol: true,
@@ -362,19 +345,14 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   emptyStubWords: 15,
   bloatedWords: 3000,
   exemptFolders: ["templates", "drafts", "模板", "草稿"],
-  enableCodexWatcher: true,
-  codexSessionsDir: "",
+  hosts: {},
   protectedPaths: [],
   phase1Preset: "standard",
   healthChecks: {},
   healthRequiredFrontmatterKeys: [],
-  healthProtectedPrefixes: [],
-  localAgentEnabled: {},
-  localAgentDirs: {},
   synergyPostEditInspect: true,
   synergyConflictAlert: true,
   synergyConflictWindowSec: 15,
-  synergyDispatch: true,
   phase2Preset: "standard",
   phase2Sources: {},
   phase3Enabled: true,
@@ -412,8 +390,6 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   phase4ReadingHeat: true,
   phase4CoReadMin: 3,
   reportFolder: "Agent-Pulse-Reports",
-  nodeHeat7d: {},
-  agents: [],
 };
 
 export function basenameOf(raw: string): string {
@@ -536,7 +512,8 @@ export function sanitizeAvatarUrl(raw: string | undefined | null): string {
 }
 
 export function pickPaletteColor(index: number): { color: string; rgb: string } {
-  return COLOR_PALETTE[((index % COLOR_PALETTE.length) + COLOR_PALETTE.length) % COLOR_PALETTE.length];
+  const key = roleHues[((index % roleHues.length) + roleHues.length) % roleHues.length];
+  return {color: ink(key), rgb: channels(key)};
 }
 
 export function hexToRgbString(hex: string): string {
@@ -553,7 +530,7 @@ export function hexToRgbString(hex: string): string {
     const b = Number.parseInt(cleaned.slice(4, 6), 16);
     if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return `${r}, ${g}, ${b}`;
   }
-  return "2, 132, 199";
+  return channels("cyan");
 }
 
 export interface UnifiedVisualStyle {
@@ -568,18 +545,18 @@ export function getUnifiedVisualStyle(
   direction?: "read" | "write" | string
 ): UnifiedVisualStyle {
   if (state === "error") {
-    return { color: "#dc2626", dashed: true, particleDir: "alert", particleSpeed: 2.2 };
+    return { color: ink("red"), dashed: true, particleDir: "alert", particleSpeed: 2.2 };
   }
   if (state === "waiting") {
-    return { color: "#d97706", dashed: true, particleDir: "pulse", particleSpeed: 0.9 };
+    return { color: ink("orange"), dashed: true, particleDir: "pulse", particleSpeed: 0.9 };
   }
   if (state === "thinking" || state === "reviewing") {
-    return { color: "#d97706", dashed: true, particleDir: "pulse", particleSpeed: 1.1 };
+    return { color: ink("orange"), dashed: true, particleDir: "pulse", particleSpeed: 1.1 };
   }
   if (state === "writing" || state === "coding" || direction === "write") {
-    return { color: "#059669", dashed: false, particleDir: "out", particleSpeed: 1.5 };
+    return { color: ink("blue"), dashed: false, particleDir: "out", particleSpeed: 1.5 };
   }
-  return { color: "#0284c7", dashed: false, particleDir: "in", particleSpeed: 2.1 };
+  return { color: ink("cyan"), dashed: false, particleDir: "in", particleSpeed: 2.1 };
 }
 
 /**
@@ -587,8 +564,6 @@ export function getUnifiedVisualStyle(
  * collision bridge, node telemetry, watcher, and vault repair engine.
  */
 export function isPathProtected(filePath: string, protectedPaths: string[]): boolean {
-  // v2.4 built-in L3 hard lock: UUID-named project directories + built-in locked files (cannot be disabled).
-  if (filePath && isL3ProtectedPath(filePath)) return true;
   return matchesRules(filePath, protectedPaths, false);
 }
 
@@ -602,3 +577,4 @@ export function checkedNotePath(folder:string, title:string, protectedPaths:stri
   if (isPathProtected(target, protectedPaths)) throw failure("blocked");
   return target;
 }
+

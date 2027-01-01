@@ -96,10 +96,10 @@ test("R15 afterglow culls only invisible rings, preserves fade, expiry, draw ord
   assert.equal(arcs.length,2);
   assert.equal(saves,1);assert.equal(restores,1);
   assert.deepEqual(arcs.map(r=>r[0]),[-9,50]);
-  assert.equal(arcs[0][3],"rgba(70, 140, 230, 0.310)");
+  assert.equal(arcs[0][3],"#468ce64f");
   coords.get(1199).x=700;
   frame(180000);
-  assert.deepEqual(arcs.at(-1),[700,50,9,"rgba(70, 140, 230, 0.155)"]);
+  assert.deepEqual(arcs.at(-1),[700,50,9,"#468ce628"]);
   frame(240000);
   assert.equal(painter.afterglows.size,0);
 });

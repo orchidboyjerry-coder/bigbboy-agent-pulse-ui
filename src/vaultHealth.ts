@@ -92,7 +92,7 @@ export function isSyncConflictName(name: string): boolean {
   const n = (name || "").toLowerCase();
   return (
     /conflicted copy/.test(n) ||
-    /sync[-_ ]conflict/.test(n) ||
+    /sync[-_ ]?conflict|\u540c\u6b65\u51b2\u7a81/.test(n) ||
     /\bconflict\b/.test(n) ||
     /\(conflict[^)]*\)/.test(n) ||
     /\.sync-conflict-/.test(n) ||
@@ -124,6 +124,12 @@ function analyzeYaml(block: string) {
 }
 
 export function validateYamlSyntax(block: string): string | null { return analyzeYaml(block)[0]; }
+export function patrolFormatIssue(content: string): string | null {
+  if (!content.trim()) return "empty-note";
+  const header = extractFrontmatter(content);
+  if (!header.present) return null;
+  return header.closed ? validateYamlSyntax(header.body) : "yaml-unclosed";
+}
 export function parseFrontmatterKeys(block: string): Set<string> { return new Set(analyzeYaml(block)[1]); }
 
 export function localIsoDate(ts: number): string {
@@ -171,13 +177,14 @@ export interface VaultIndex {
 }
 
 // File identities and counts only. The shared kernel does not receive titles or bodies.
-export function linkDegrees(links:Record<string,Record<string,number>> | undefined, files:readonly {path:string}[]) {
+export function linkDegrees(links:Record<string,Record<string,number>> | undefined, files:readonly {path:string}[], excludes?: (path: string) => boolean) {
   const index=new Map<string,number>(), incoming=new Map<string,number>(), outgoing=new Map<string,number>();
   files.forEach((f,i)=>index.set(f.path,i));
   const pairs:number[]=[];
   for(const [src,targets] of Object.entries(links ?? {})) {
+    if (excludes?.(src)) continue;
     const from=index.get(src) ?? 0xffffffff;
-    for(const dest of Object.keys(targets || {})) if(targets[dest]>0)
+    for(const dest of Object.keys(targets || {})) if(targets[dest]>0 && !excludes?.(dest))
       pairs.push(from,index.get(dest) ?? 0xffffffff);
   }
   const n=files.length;

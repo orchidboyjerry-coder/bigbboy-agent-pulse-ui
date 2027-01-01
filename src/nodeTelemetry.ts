@@ -2,6 +2,7 @@ import { linkDegrees } from "./vaultHealth";
 import { eraseText, kernel, putText, words } from "./pulseKernel";
 import { matchesRules, securityRules } from "./v24Guard";
 import { observeNote } from "./scanReads";
+import { healthFiles, healthScope } from "./healthScope";
 import { App, EventRef, TAbstractFile, TFile } from "obsidian";
 import { ConstellationSettings, isPathProtected as sharedIsPathProtected } from "./types";
 import { getExtStrings } from "./i18n";
@@ -180,7 +181,8 @@ export class NodeTelemetryStore {
     app: App,
     getSettings: () => ConstellationSettings,
     onChanged?: () => void,
-    onMonitorPulse?: (pulse: TelemetryMonitorPulse) => void
+    onMonitorPulse?: (pulse: TelemetryMonitorPulse) => void,
+    private readonly onBaseline?: (file:TFile,body:string)=>void,
   ) {
     this.app = app;
     this.getSettings = getSettings;
@@ -339,7 +341,7 @@ export class NodeTelemetryStore {
     snap.recentActors = filtered.slice(0, 4);
 
     if (action === "write") {
-      snap.lastChangeSource = "bot";
+      if(!this.onBaseline)snap.lastChangeSource = "bot";
       snap.ghostExternalEdit = false;
       snap.unpersistedWrite = false;
       if (this.humanFocusPath !== norm) {
@@ -375,7 +377,6 @@ export class NodeTelemetryStore {
         actors.push(prevBot.botName, botName);
       }
       if (
-        (this.humanFocusPath === norm || now - prevHumanTs <= CONFLICT_WINDOW_MS) &&
         prevHumanTs > 0 &&
         now - prevHumanTs <= CONFLICT_WINDOW_MS
       ) {
@@ -522,22 +523,17 @@ export class NodeTelemetryStore {
     snap.lastLifecycle = "modified";
     snap.lastModifiedAt = file.stat.mtime || now;
 
-    // Attribution: human vs bot vs external
-    const prevBot = this.lastBotWriteAt.get(norm);
-    if (prevBot && now - prevBot.ts <= 3000) {
-      snap.lastChangeSource = "bot";
-    } else if (this.humanFocusPath === norm) {
-      snap.lastChangeSource = "human";
-      this.lastHumanEditAt.set(norm, now);
-      if (prevBot && now - prevBot.ts <= CONFLICT_WINDOW_MS) {
-        snap.concurrentConflict = true;
-        snap.conflictActors = [getExtStrings(this.getSettings().language).hcHumanEdit, prevBot.botName];
-      }
-    } else {
-      snap.lastChangeSource = "external";
-    }
-
+    // A path notification has no author. EvidenceLedger will separately
+    // attribute a matching tool receipt or a trusted, content-matched edit.
+    snap.lastChangeSource = "external";
     this.scheduleFileScan(file, 300);
+  }
+
+  public setEvidence(path:string,source:"human"|"bot"|"external",at:number){
+    const snap=this.nodes.get(path);
+    if(!snap)return;
+    snap.lastChangeSource=source;
+    if(source==="human")this.lastHumanEditAt.set(path,at);
   }
 
   private handleVaultRename(file: TAbstractFile, oldPath: string): void {
@@ -676,6 +672,8 @@ export class NodeTelemetryStore {
 
   private async scanSingleFile(file: TFile, initialScan = false): Promise<void> {
     const norm = file.path.replace(/\\/g, "/");
+    const { excludes } = healthScope(this.app);
+    if (excludes(norm)) return;
     const gen = this.generation;
     const current = () => this.initialized && gen === this.generation &&
       this.app.vault.getAbstractFileByPath(norm) === file && !this.debounceTimers.has(norm);
@@ -692,11 +690,12 @@ export class NodeTelemetryStore {
     const prevStatus = snap.frontmatterStatus, prevBroken = snap.brokenLinks;
     if (!initialScan) {
       this.applyMetadataCache(file, snap);
-      this.applyLinks(snap, activeTargets(this.app.metadataCache.resolvedLinks?.[norm], norm).length, false);
+      this.applyLinks(snap, activeTargets(this.app.metadataCache.resolvedLinks?.[norm], norm).filter(p => !excludes(p)).length, false);
     }
     const stats = measureNote(content, localDateIso());
     const { words, lines } = stats;
     const mtime = file.stat?.mtime || 0;
+    if(initialScan)this.onBaseline?.(file,content);
     const edited = this.pendingEdits.delete(file);
     const changed = edited || (mtime > 0 && mtime !== snap.lastModifiedAt);
     const exempt = matchesRules(norm, settings.exemptFolders || [], false);
@@ -726,8 +725,7 @@ export class NodeTelemetryStore {
         }
       }
       const now = Date.now();
-      const recentBotWrite = snap.recentActors.some((b) => b.action === "write" && now - b.ts < 10000);
-      snap.ghostExternalEdit = !snap.isHumanFocused && !recentBotWrite && (changed || snap.deltaWords !== 0);
+      snap.ghostExternalEdit = snap.lastChangeSource==="external" && (changed || snap.deltaWords !== 0);
 
       const hist = (this.editHistory.get(norm) || []).filter((ts) => now - ts <= 60000);
       if (edited) hist.push(now);
@@ -825,8 +823,8 @@ export class NodeTelemetryStore {
   }
 
   private rebuildLinkAndCacheIndex(initial: boolean): TFile[] {
-    const files = this.app.vault.getMarkdownFiles();
-    const { incoming, outgoing } = linkDegrees(this.app.metadataCache.resolvedLinks, files);
+    const files = healthFiles(this.app);
+    const { incoming, outgoing } = linkDegrees(this.app.metadataCache.resolvedLinks, files, healthScope(this.app).excludes);
     const now = Date.now(), settings = this.getSettings();
     for (const file of files) {
       const norm = file.path.replace(/\\/g, "/");

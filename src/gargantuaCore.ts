@@ -1,3 +1,4 @@
+import { ink, triplet, themeRevision } from "./theme";
 import { kernel, floats, byteBuffer } from "./pulseKernel";
 /**
  * Center black hole: a black core with a thin light ring and a wide blue halo, fixed at the
@@ -127,6 +128,7 @@ function buildAmberHalo(img: HTMLImageElement, amber: [number, number, number]):
 }
 
 export class GargantuaRenderer {
+  private haloRevision = -1;
   private amber: { light?: HTMLCanvasElement | null; dark?: HTMLCanvasElement | null } = {};
 
   private light = new CoreImage(GARGANTUA_CORE_DATA_URI);
@@ -165,6 +167,7 @@ export class GargantuaRenderer {
       isDarkTheme: boolean;
       perfNow: number;
       frozen: boolean;
+      reduced?: boolean;
       l3Label: string;
       onReady: () => void;
       /** Pixels to shift the center left (e.g. right drawer open). */
@@ -184,7 +187,7 @@ export class GargantuaRenderer {
     const f = opts.center && Number.isFinite(opts.center.x) && Number.isFinite(opts.center.y)
       ? this.layoutAt(width, height, opts.center.x, opts.center.y, opts.graphScale ?? 1)
       : this.layout(width, height, opts.shiftLeft || 0);
-    const t = opts.frozen ? 0 : opts.perfNow / 1000;
+    const t = opts.perfNow / 1000; // Owner supplies its frozen clock while paused.
     const img = (isDarkTheme ? this.dark : this.light).get(opts.onReady);
 
     ctx.save();
@@ -194,7 +197,12 @@ export class GargantuaRenderer {
       ctx.rotate(((t / CORE_TURN_SECONDS) % 1) * Math.PI * 2);
       const mix = Math.max(0, Math.min(1, opts.haloAmber || 0));
       const key = isDarkTheme ? "dark" : "light";
-      if (mix > 0.001 && this.amber[key] === undefined) this.amber[key] = buildAmberHalo(img, isDarkTheme ? [0x8a, 0x5a, 0x14] : [0xb7, 0x79, 0x1f]);
+      const revision = themeRevision();
+      if (revision !== this.haloRevision) {
+        this.haloRevision = revision;
+        this.amber = {};
+      }
+      if (mix > 0.001 && this.amber[key] === undefined) this.amber[key] = buildAmberHalo(img, triplet("orange"));
       const tinted = mix > 0.001 ? this.amber[key] : null;
       if (tinted) {
         ctx.globalAlpha = 1 - mix;
@@ -211,24 +219,43 @@ export class GargantuaRenderer {
     } else {
       const r = f.w * 0.45;
       const g = ctx.createRadialGradient(0, 0, f.horizonR, 0, 0, r);
-      g.addColorStop(0, "rgba(24, 58, 110, 0.7)");
-      g.addColorStop(1, "rgba(24, 58, 110, 0)");
+      g.addColorStop(0, ink("blue", 0.7));
+      g.addColorStop(1, ink("blue", 0));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(0, 0, f.horizonR, 0, Math.PI * 2);
-      ctx.fillStyle = "#020306";
+      ctx.fillStyle = ink("shade");
       ctx.fill();
-      ctx.strokeStyle = "rgba(225, 235, 248, 0.8)";
+      ctx.strokeStyle = ink("bright", 0.8);
       ctx.lineWidth = 1.5;
       ctx.stroke();
+    }
+    if (!opts.reduced && f.horizonR >= 5 && ctx.quadraticCurveTo &&
+        Math.abs(f.cx - width/2) < width/2 + 3.2*f.horizonR &&
+        Math.abs(f.cy - height/2) < height/2 + 3.2*f.horizonR) {
+      const trail = floats(14 * 7);
+      const n = kernel().horizon_light(t, f.horizonR);
+      ctx.save();
+      ctx.strokeStyle = ink("cyan");
+      ctx.lineWidth = Math.min(1.25, Math.max(0.65, f.horizonR * 0.027));
+      ctx.lineCap = "round";
+      for (let i = 0; i < n * 7; i += 7) {
+        if (trail[i+6] < .008) continue;
+        ctx.globalAlpha = trail[i+6];
+        ctx.beginPath();
+        ctx.moveTo(trail[i],trail[i+1]);
+        ctx.quadraticCurveTo(trail[i+2],trail[i+3],trail[i+4],trail[i+5]);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     if (opts.hoverBoost) {
       ctx.beginPath();
       ctx.arc(0, 0, f.horizonR * 1.06, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(225, 235, 248, 0.35)";
+      ctx.strokeStyle = ink("bright", 0.35);
       ctx.lineWidth = Math.max(1, f.horizonR * 0.1);
       ctx.stroke();
     }

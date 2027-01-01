@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const { outputFiles } = await build({
-  stdin:{contents:'export * from "./src/pulseKernel";export {GraphLinks} from "./src/graphLinks";export {getStrings} from "./src/i18n"',resolveDir:process.cwd()},
+  stdin:{contents:'export * from "./src/pulseKernel";export {GraphLinks} from "./src/graphLinks";export {getStrings} from "./src/i18n";export {coreText} from "./src/coreI18n"',resolveDir:process.cwd()},
   bundle:true, write:false, format:"esm", platform:"node"
 });
-const { kernel, floats, GraphLinks, getStrings } = await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].contents).toString("base64"));
+const { kernel, floats, GraphLinks, getStrings, coreText } = await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].contents).toString("base64"));
 
 test("R10 demo samples dispersed, unique targets and avoids occupied nodes",()=>{
   let seed=23;
@@ -55,7 +55,7 @@ test("R10 demo restores native incident lines and arrows, without adding canvas 
   g.reset();
 });
 test("R10 demo is explicit, distinct from a real testing task",()=>{
-  assert.equal(getStrings("zh").testPulse,"演示");
+  assert.equal(coreText("zh","demo"),"演示模式");
   assert.equal(getStrings("zh").stateTesting,"测试中");
-  assert.equal(getStrings("en").testPulse,"Demo");
+  assert.equal(coreText("en","demo"),"Demo mode");
 });

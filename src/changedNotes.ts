@@ -3,6 +3,8 @@ import { isPathProtected, type ConstellationSettings } from "./types";
 import { observeNote } from "./scanReads";
 import { detectSecretRisk } from "./nodeTelemetry";
 import { kernel } from "./pulseKernel";
+import { healthScope } from "./healthScope";
+import { patrolFormatIssue } from "./vaultHealth";
 
 // Vault events outrank the next scheduled tour. One queue per vault, shared
 // across graph views. Agent work can take the pupil without stopping checks.
@@ -20,7 +22,7 @@ export class ChangedNotes {
   private eligible(f:TFile){
     const s=this.settings();
     return !this.closed && s.enableIdlePatrol!==false && f.extension==="md" &&
-      this.app.vault.getAbstractFileByPath(f.path)===f && !isPathProtected(f.path,s.protectedPaths||[]);
+      !healthScope(this.app).excludes(f.path) && this.app.vault.getAbstractFileByPath(f.path)===f && !isPathProtected(f.path,s.protectedPaths||[]);
   }
   queue(f:TFile|null,old?:string){
     if(old){
@@ -51,7 +53,7 @@ export class ChangedNotes {
           const text=await observeNote(this.app,file).catch(()=>null);
           if(this.closed||file.path!==path||!this.eligible(file)||this.pending.get(file)!==rev)return;
           const missing=Object.values(this.app.metadataCache.unresolvedLinks?.[path]||{}).some(v=>v>0);
-          const code=kernel().patrol_status(+(text!==null),+missing,+(!!text&&detectSecretRisk(text)),0,+(!text?.trim()));
+          const code=kernel().patrol_status(+(text!==null),+missing,+(!!text&&detectSecretRisk(text)),0,+!!patrolFormatIssue(text ?? ""));
           this.checks++;
           this.recent.set(path,{at:Date.now(),status:["issue","broken","orphan","healthy"][code]||"issue"});
           this.focus.add(path);

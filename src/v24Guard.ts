@@ -21,18 +21,6 @@ function compilePolicies() {
 let rules: ReturnType<typeof compilePolicies> | undefined;
 export function securityRules() { return rules ??= compilePolicies(); }
 
-function mandatory(path: string) {
-  if (!path) return 0;
-  const s = String(path).toLowerCase();
-  putText(s);
-  try { return kernel().guard_path(s.length, 0, 0); }
-  finally { eraseText(s.length); }
-}
-
-export function isL3UuidProjectPath(path: string) { return !!(mandatory(path) & 1); }
-export function isL3Mc04LockedFile(path: string) { return !!(mandatory(path) & 2); }
-export function isL3ProtectedPath(path: string) { return !!mandatory(path); }
-
 /** Prefix-only health checks and the broader write lock have distinct semantics. */
 export function matchesRules(path: string, rules: string[], prefixOnly: boolean) {
   if (!path || !rules?.length) return false;

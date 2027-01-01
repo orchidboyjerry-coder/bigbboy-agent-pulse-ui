@@ -1,3 +1,4 @@
+import { ink } from "./theme";
 import { textPrefix, floats, plan, eraseText, kernel, putText, words, ranked } from "./pulseKernel";
 /**
  * Phase 4 — Knowledge Evolution & Smart Insights. Pure, deterministic, read-only logic:
@@ -14,16 +15,8 @@ export interface InsightNote {
   tags?: string[];
 }
 
-const UUID_DIR = /(^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/|$)/i;
-
-/** Protected Vault UUID directories are never analysed. */
-export function isProtectedUuidPath(p: string): boolean {
-  return UUID_DIR.test(String(p || "").replace(/\\/g, "/"));
-}
-
 export function isExemptPath(p: string, exempt: string[] | undefined): boolean {
   const norm = String(p || "").replace(/\\/g, "/").toLowerCase();
-  if (isProtectedUuidPath(norm)) return true;
   for (const e of exempt || []) {
     const x = String(e || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase();
     if (x && (norm === x || norm.startsWith(x + "/") || norm.split("/").includes(x))) return true;
@@ -271,7 +264,7 @@ export class ReadingTracker {
 
   /** Record a note open. Notes opened within sessionGapMs of each other belong to one reading session. */
   public recordOpen(path: string, ts = Date.now()): void {
-    if (!path || isProtectedUuidPath(path)) return;
+    if (!path) return;
     const counts=this.session.map(other =>
       this.pairs.get(other+"\u0000"+path) ?? this.pairs.get(path+"\u0000"+other) ?? 0);
     const [total,session,updates] = plan<[number,string[],[string,string,number][]]>("read-open",
@@ -335,12 +328,12 @@ export class ReadingTracker {
   public restore(s: { heat?: Record<string, number> } | undefined): void {
     if (!s || !s.heat) return;
     this.heatOrder = undefined;
-    for (const [k, v] of Object.entries(s.heat)) if (typeof v === "number" && v > 0 && !isProtectedUuidPath(k)) this.heat.set(k, v);
+    for (const [k, v] of Object.entries(s.heat)) if (typeof v === "number" && v > 0) this.heat.set(k, v);
   }
 }
 
 export function heatColor(ratio: number): string {
-  if (ratio >= 0.75) return "#f59e0b";
-  if (ratio >= 0.4) return "#10b981";
-  return "#0891b2";
+  if (ratio >= 0.75) return ink("orange");
+  if (ratio >= 0.4) return ink("green");
+  return ink("cyan");
 }

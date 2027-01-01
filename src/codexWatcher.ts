@@ -1,7 +1,7 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { createHash } from "node:crypto";
+import { eventTime, type LogSink } from "./evidenceLedger";
+import type * as fs from "node:fs";
+import { desktopModule } from "./desktop";
+
 import type { App } from "obsidian";
 import type { CodexJellyfishSignal } from "./codexJellyfish";
 import { basenameOf, isPathProtected } from "./types";
@@ -35,6 +35,9 @@ interface TrackedSessionFile {
   lastMtimeMs: number;
   lastEmitAt: number;
   lastEmitKey: string;
+  traceTurn?:string;
+  traceParent?:string;
+  traceTrigger?:string;
 }
 
 export interface CodexWatcherStatus {
@@ -46,7 +49,7 @@ export interface CodexWatcherStatus {
 }
 
 const MAX_READ_BYTES = 32 * 1024;
-const MAX_LINE_CHARS = 24 * 1024;
+const MAX_LINE_CHARS = 512 * 1024;
 const MAX_THREAD_HEADS = 512;
 const MAX_TAIL_PER_SCAN = 512 * 1024;
 type LogInfo = { filePath: string; mtimeMs: number; size: number; key: string };
@@ -130,7 +133,8 @@ export class CodexSessionWatcher {
     getProtectedPaths: () => string[],
     getLanguage: () => string = () => "auto",
     private readonly ownsThread: (id: string, turnId?: string) => boolean = () => false,
-    private readonly linkedNodes?: (id: string) => string[]
+    private readonly linkedNodes?: (id: string) => string[],
+    private readonly trace?:LogSink,
   ) {
     this.app = app;
     this.onSignal = onSignal;
@@ -138,18 +142,29 @@ export class CodexSessionWatcher {
     this.getLanguage = getLanguage;
   }
 
+  // Use the user's configured root before the platform's Codex home.
   public getDefaultSessionsDir(): string {
     try {
-      const codexHome = process.env.CODEX_HOME;
-      if (codexHome) return path.join(codexHome, "sessions");
-      return path.join(os.homedir(), ".codex", "sessions");
-    } catch {
-      return "";
-    }
+      const os = desktopModule<typeof import("node:os")>("node:os");
+      const path = desktopModule<typeof import("node:path")>("node:path");
+      const home = process.env.CODEX_HOME?.trim() || path.join(os.homedir(), ".codex");
+      return path.join(home, "sessions");
+    } catch { return ""; }
   }
 
-  public configure(enabled: boolean, customDir?: string): void {
-    const nextDir = (customDir || "").trim() || this.getDefaultSessionsDir();
+  public isAvailable(): boolean {
+    return !!this.sessionsDir;
+  }
+
+  public configure(enabled: boolean, customDir?: string, sharedClock = false): void {
+    const path = desktopModule<typeof import("node:path")>("node:path");
+    const files = desktopModule<typeof import("node:fs")>("node:fs");
+    const configured = customDir?.trim() || this.getDefaultSessionsDir();
+    let nextDir = "";
+    try {
+      if (path.isAbsolute(configured) && files.statSync(configured).isDirectory()) nextDir = configured;
+    } catch { /* No local sessions. The graph and patrol run independently. */ }
+    enabled = enabled && !!nextDir;
     if (this.enabled === enabled && this.sessionsDir === nextDir) return;
     const retained = this.sessionsDir === nextDir ? new Map(this.heads) : undefined;
     this.stop();
@@ -162,7 +177,7 @@ export class CodexSessionWatcher {
     this.enabled = enabled;
     this.sessionsDir = nextDir;
     if (enabled && nextDir) {
-      this.start();
+      this.start(sharedClock);
     }
   }
 
@@ -185,7 +200,7 @@ export class CodexSessionWatcher {
   public getStatus(): CodexWatcherStatus {
     let exists = false;
     try {
-      exists = Boolean(this.sessionsDir && fs.existsSync(this.sessionsDir));
+      exists = Boolean(this.sessionsDir && desktopModule<typeof import("node:fs")>("node:fs").existsSync(this.sessionsDir));
     } catch {
       exists = false;
     }
@@ -198,8 +213,13 @@ export class CodexSessionWatcher {
     };
   }
 
-  private start(): void {
+  public tick(): Promise<void> {
+    return this.discoverAndTail(false);
+  }
+
+  private start(sharedClock: boolean): void {
     void this.discoverAndTail(true);
+    if (sharedClock) return;
     this.scanTimer = window.setInterval(() => {
       void this.discoverAndTail(false);
     }, 1800);
@@ -207,6 +227,7 @@ export class CodexSessionWatcher {
 
   public stop(): void {
     this.enabled = false;
+    this.sessionsDir = "";
     this.scanGeneration++;
     if (this.scanTimer !== null) {
       window.clearInterval(this.scanTimer);
@@ -231,6 +252,8 @@ export class CodexSessionWatcher {
   }
 
   private async collectRecentJsonl(rootDir: string, full: boolean): Promise<LogInfo[]> {
+    const files = desktopModule<typeof import("node:fs")>("node:fs");
+    const path = desktopModule<typeof import("node:path")>("node:path");
     const found: LogInfo[] = [];
     const seen = new Set<string>();
     const now = Date.now();
@@ -239,7 +262,7 @@ export class CodexSessionWatcher {
       if (seen.has(filePath)) return;
       seen.add(filePath);
       try {
-        const st = await fs.promises.stat(filePath);
+        const st = await files.promises.stat(filePath);
         if (st.mtimeMs < cutoff || !st.isFile()) return;
         found.push({ filePath, mtimeMs: st.mtimeMs, size: st.size, key: [st.dev, st.ino, st.birthtimeMs].join(":") });
       } catch { /* file rotated */ }
@@ -247,7 +270,7 @@ export class CodexSessionWatcher {
     const visit = async (dir: string, depth: number) => {
       if (depth > 4 || !this.enabled) return;
       let entries: fs.Dirent[];
-      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
+      try { entries = await files.promises.readdir(dir, { withFileTypes: true }); }
       catch { return; }
       for (const e of entries) {
         if (!this.enabled) return;
@@ -270,13 +293,15 @@ export class CodexSessionWatcher {
   }
 
   private async discoverAndTail(initial: boolean): Promise<void> {
+    const files = desktopModule<typeof import("node:fs")>("node:fs");
+    const path = desktopModule<typeof import("node:path")>("node:path");
     if (!this.enabled || !this.sessionsDir || this.scanning) return;
     const gen = this.scanGeneration;
     this.scanning = true;
     try {
       const now = Date.now();
       if (initial) this.initializedAt = now;
-      const full = initial || !this.lastDiscovery || now - this.lastDiscovery > 60000;
+      const full = initial || !this.lastDiscovery || now - this.lastDiscovery > 1800000;
       const recent = await this.collectRecentJsonl(this.sessionsDir, full);
       if (!this.enabled || gen !== this.scanGeneration) return;
       if (full) {
@@ -329,12 +354,12 @@ export class CodexSessionWatcher {
         const budgetForFile = kernel().tail_budget(remaining, waiting--, MAX_TAIL_PER_SCAN);
         let fh: fs.promises.FileHandle | undefined;
         try {
-          fh = await fs.promises.open(name, "r");
+          fh = await files.promises.open(name, "r");
           const signature = async (offset: number) => {
             const count = Math.min(offset, 48), buf = Buffer.alloc(count);
             const got = await fh!.read(buf, 0, count, offset - count);
             if (got.bytesRead !== count) throw Error("short read");
-            return createHash("sha256").update(buf).digest("hex");
+            return desktopModule<typeof import("node:crypto")>("node:crypto").createHash("sha256").update(buf).digest("hex");
           };
           if (tr.boundary && tr.offset && (await signature(tr.offset)) !== tr.boundary) {
             tr = fresh(item, 0); // in-place truncation followed by a larger write
@@ -406,6 +431,37 @@ export class CodexSessionWatcher {
       const ref = String(payload.call_id || payload.callId || payload.item_id || payload.itemId || item?.id || obj.item_id || "");
       const explicit = String(payload.turn_id || payload.turnId || obj.turn_id || obj.turnId || item?.turn_id || "");
       const turn = explicit || (ref && head.items.get(ref)) || undefined;
+      // Read each incremental record once, before the legacy animation filter.
+      // Older clients omit turn_id after a turn_context. A rewritten file has
+      // a new cursor, so it never inherits the turn of its predecessor.
+      if (typeof payload.cwd==="string")tr.cwd=payload.cwd;
+      if(topType==="session_meta"){
+        const source=payload.source as {subagent?:{thread_spawn?:{parent_thread_id?:string}}};
+        tr.traceParent=source?.subagent?.thread_spawn?.parent_thread_id;
+      }
+      if(["turn_context","task_started","turn_started"].includes(topType==="turn_context"?topType:pType)){
+        if(explicit)tr.traceTurn=explicit;
+        const attribution=payload.turn_attribution as Record<string,unknown>|undefined;
+        tr.traceTrigger=typeof attribution?.turn_trigger==="string"?attribution.turn_trigger:
+          typeof payload.trigger_source==="string"?payload.trigger_source:
+          typeof payload.turn_source==="string"?payload.turn_source:undefined;
+      }
+      const monitorType=pType||topType;
+      const structured=monitorType!=="item_completed"&&monitorType!=="item_started"||
+        /^(FileChange|CommandExecution|McpToolCall|SubAgentActivity|ImageView|Extension|ContextCompaction|WebSearch|Goal|DynamicToolCall|CollabAgentToolCall)$/i.test(String(item?.type??""));
+      if(this.trace && structured && !["message","reasoning","agent_message","encrypted","user_message","agent_reasoning","additional_tools"].includes(monitorType)){
+        const projection:Record<string,unknown>={...payload,type:monitorType};
+        for(const field of ["encrypted_content","output","base_instructions","input_text","prompt","instructions","internal_chat_message_metadata_passthrough","user_instructions","developer_instructions","creator_user_id","creator_account_id","environment","local_image_paths"]){
+          delete projection[field];
+        }
+        if(["custom_tool_call","function_call"].includes(monitorType)&&["exec","wait","js"].includes(String(payload.name))){
+          delete projection.input;delete projection.arguments;
+        }
+        this.trace(projection,{actor:"codex",via:"codex",session:thread,
+          turn:turn||tr.traceTurn||head.current,call:ref||undefined,cwd:tr.cwd,parent:tr.traceParent,
+          trigger:tr.traceTrigger,at:eventTime(obj.timestamp??payload.timestamp),
+          seq:String(obj.ordinal??ref??"")});
+      }
       const toolOutput = pType === "function_call_output" || pType === "custom_tool_call_output";
       const outcome = /^(?:task|turn)[_/]/.test(pType)
         ? plan<"started" | "complete" | "error" | "cancelled" | "">("desktop-state", [pType,
@@ -478,7 +534,7 @@ export class CodexSessionWatcher {
       if (starts) {
         row.state = "thinking";
         row.label = rt.watcherReasoning("Codex");
-        if (this.linkedNodes) signal = {
+        signal = {
           state: "thinking", label: row.label, targets: [],
           contextLoad, isTest:false, ttlMs:60000,
         };
@@ -631,6 +687,12 @@ export class CodexSessionWatcher {
       if (key === tr.lastEmitKey && now - tr.lastEmitAt < 450) continue;
       tr.lastEmitKey = key;
       tr.lastEmitAt = now;
+      // The operation ledger supplies verified targets. The compatibility
+      // animation can still express waiting/errors, never guessed note links.
+      if(this.trace){
+        signal.targets=[];
+        if(at && Math.abs(Date.now()-at)>30000)continue;
+      }
       this.onSignal(signal);
     }
   }

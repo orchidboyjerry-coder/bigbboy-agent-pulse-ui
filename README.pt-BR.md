@@ -1,52 +1,65 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="Logo oficial do BigBBoy Agent Pulse UI" width="112" />
-</p>
+# BigBBoy Agent Pulse UI
 
-<h1 align="center">BigBBoy Agent Pulse UI</h1>
+[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-<p align="center">
-  <strong>Veja no grafo do Obsidian quais notas seus agentes de IA estão lendo ou alterando · <code>0.16.2</code></strong>
-</p>
+**0.19.0 · Versão candidata local**
 
-<p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md">Deutsch</a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md"><strong>Português (BR)</strong></a>
-</p>
+## Recursos principais
 
-Cada nota é uma estrela. O BigBBoy usa os links visíveis para agrupar as notas em torno de até sete estrelas centrais. Abra a visualização de grafo do Obsidian para ver seus sistemas. Você pode explorar o grafo sem conta de IA e sem iniciar a demonstração.
+O grafo e as inspeções funcionam sem IA externa. Mantenha os três arquivos na mesma pasta do plugin. Faça uma cópia do plugin e das configurações antes de atualizar. Use esta versão separadamente do cofre diário.
 
-![Grafo no tema escuro com vários sistemas, o olho do Codex e dois avatares de bots](./assets/r16-galaxies.png)
+`.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-*Exemplo com 257 notas de teste, 236 links e atividade simulada. O formato dos grupos depende dos links do seu cofre e dos filtros ativos.*
+O olho no grafo abre o painel. O botão de verificação inicia a inspeção e reúne os resultados em um só lugar. Ciano indica inspeção, azul indica escrita, verde indica reparo e vermelho indica um problema.
 
-## Instalação
+As inspeções são somente leitura. Só os reparos selecionados alteram notas. Cada rodada pode ser desfeita. A lista de caminhos protegidos começa vazia. Adicione um arquivo ou uma pasta por linha nas configurações.
 
-**Obsidian para computador, versão 1.7.2 ou posterior.** Nas configurações, abra o catálogo de plugins da comunidade. Procure [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui), instale e ative o plugin. Se ele já estiver instalado, verifique se há atualizações na mesma seção.
+No painel, reproduza atividades e gere relatórios diários. A demonstração só começa nas configurações, dura uma rodada e desliga ao reiniciar.
 
-Para instalar manualmente, feche o Obsidian. Na seção **Assets** da [versão 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2), baixe `main.js`, `manifest.json` e `styles.css`. Coloque os três arquivos diretamente em `.obsidian/plugins/bigbboy-agent-pulse-ui/` na raiz do cofre. Ao atualizar, mantenha o arquivo `data.json`. Reabra o cofre e ative o plugin. O núcleo em Rust já vem integrado em WebAssembly.
+## Hosts e privacidade
 
-Você também pode baixar e extrair o [ZIP com os três arquivos do plugin](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip).
+Ao abrir pela primeira vez no computador, os aplicativos de conversa aparecem como avatares e as ferramentas de programação compartilham um olho. O anel contínuo indica conexão, o tracejado em rotação indica busca e o cinza significa que o aplicativo está offline. Detectar o aplicativo não concede acesso à conversa.
 
-**Experimente os sistemas do vídeo.** Baixe o [cofre de demonstração](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip), extraia o ZIP e abra a pasta no Obsidian como um cofre separado. Ele contém 257 notas fictícias em chinês, 236 links internos e 14 notas isoladas. Instale e ative o plugin também nesse cofre. Abra o grafo global e clique em **Demo**.
+- ChatGPT · Claude · Grok / Grok Bot
+- Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-## Primeiros passos
+Um olho mostra um vaso com o nome do aplicativo para cada operação de programação em andamento. Só caminhos confirmados se ligam a notas. Atividade permite filtrar por executor, arquivo e período. O menu de contexto mostra o histórico de nomes. Apenas operações verificadas entram nas contagens. Assinaturas aparecem em separado. O botão de gravação salva apenas a tela da reprodução.
 
-1. Abra o grafo e clique na esfera flutuante. Use o ícone do globo para escolher o idioma. Clique em **Ajustar grafo** para ver o conjunto.
-2. Aproxime a visualização de um grupo. Sem contar a estrela central, de 1 a 12 notas formam uma órbita e de 13 a 27 formam várias. A partir de 28 notas, surgem de 6 a 9 braços em espiral. Notas sem links deixam uma cauda de cometa. As cores de grupo que você definiu têm prioridade.
-3. Clique em **Demo**. Se houver notas visíveis suficientes, o olho percorre grupos de 3 a 5 nós. A demonstração roda no computador, sem enviar tarefas à IA nem consumir sua cota. Clique em **Parar** para voltar à atividade real.
-4. O movimento azul para dentro indica leitura e o vermelho para fora indica gravação. O turquesa sinaliza uma revisão e o âmbar, uma espera. Com os links atenuados, as conexões existentes se iluminam de vez em quando. O polígono fino delimita os alvos do olho sem criar links entre as notas.
+No computador, o plugin lê instalações, processos, registros estruturados de ferramentas de programação e pastas de habilidades e extensões fora do cofre. Os objetivos do Codex são somente leitura. Não há acesso a conversas, caches de navegador ou dados de login. No celular, a detecção, os hooks e a porta ficam desativados. O IndexedDB retém no aparelho até 50 mil registros dos últimos sete dias, com limpeza ao iniciar e durante o uso. Sem análise externa.
 
-## Trabalhe com IA
+Em configurações, desative aplicativos ou indique pastas. Somente com autorização explícita os hooks de usuário abaixo são adicionados. A instalação existente do Node.js e o módulo Rust local filtram os dados. A telemetria opcional do Claude Code e Gemini CLI é local, sem prompts ou conteúdo desnecessário. Configurações existentes são preservadas. Confirme a confiança no aplicativo quando necessário. Revogar ou encerrar normalmente remove apenas as entradas próprias.
 
-O ícone de pulso abre o **Monitor de tarefas**. Em repouso, o olho verifica as notas localmente. Os avatares mostram os eventos enviados pelos bots. Uma porta aberta, por si só, não indica que uma tarefa está em andamento.
+`~/.codex/hooks.json` · `~/.claude/settings.json` · `~/.cursor/hooks.json` · `~/.gemini/settings.json`
 
-- **Codex** exige uma instalação local compatível com a conta conectada. Segure Shift e arraste uma nota até o olho. Confira a prévia e confirme o envio. Para enviar um trecho, escolha **Enviar seleção ao Codex**. Consulte as respostas em **Tarefas e resultados do Codex**.
-- **Grok Bot** exige o armazenamento de segredos do Obsidian 1.11.4 ou posterior. Abra **Conectar Grok Bot**, copie as instruções para uma rotina de webhook exclusiva no cliente oficial e associe a URL e o token Bearer a um avatar. O computador conectado precisa permitir retornos locais. O código HTTP 200 confirma apenas a entrega. O progresso e o resultado aparecem quando o bot os envia.
-- **Rever notas** ajuda a localizar notas isoladas e arquivos com o mesmo nome. Confira os links sugeridos antes de inseri-los.
+As credenciais locais são separadas por cofre e cliente e identificam somente o canal de envio. O perfil indicado guarda as chaves e os filtros. A configuração automática e os informes externos compartilham uma porta local e vêm desativados. Para reverter, revogue o acesso e restaure os três arquivos e as configurações do backup.
 
-### Privacidade
+`~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-Por padrão, o serviço local de eventos escuta em `127.0.0.1:18923`. O plugin pode consultar registros locais de sessões acessíveis e guardar tarefas e respostas no computador. Ao confirmar uma tarefa de IA, você envia o conteúdo da prévia ao provedor escolhido e pode consumir sua cota. Compartilhe apenas dados que você tem autorização para enviar.
+O Grok Bot é detectado pelo processo, pela instalação e pelos dados locais. Consulte os nomes em Configurações → Hosts → Grok Bot ou passe o cursor sobre o avatar. A lista é conferida com a seleção atual. Grupos e itens removidos ou ocultos são excluídos. Se não for possível confirmar, aparece um aviso. O cache de avatares não é usado como lista. Os nomes não são gravados em notas ou configurações.
 
-## Licença
+[Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-© 2026 orchidboy92jerry · BigBBoy. Todos os direitos reservados. O uso no Obsidian é gratuito e exclusivo para fins pessoais e não comerciais. Uso comercial, redistribuição e obras derivadas exigem autorização prévia por escrito. O código é público e segue a [licença](./LICENSE) do autor, sem concessão de licença de código aberto.
+## Eventos locais opcionais
+
+A entrada local começa desligada. Ative-a e copie o token nas configurações. O mesmo endereço de loopback aceita objetos JSON, listas ou JSONL. Os papéis informados saem ao concluir. Os aplicativos de conversa mantêm seus estados. O plugin não atribui tarefas nem executa comandos recebidos.
+
+```http
+POST /event HTTP/1.1
+Host: 127.0.0.1:18923
+Authorization: Bearer <TOKEN>
+Content-Type: application/x-ndjson
+
+{"actor":"Editor","action":"reading","note":"Notes/Outline.md","task_id":"example-1","phase":"start"}
+{"actor":"Editor","action":"idle","task_id":"example-1","phase":"done"}
+```
+
+## Compilação e testes
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:rust
+```
+
+[LICENSE](./LICENSE) · [Rust dependencies](./rust/THIRD_PARTY_NOTICES.txt)

@@ -1,3 +1,4 @@
+import { ink, channels, blend } from "./theme";
 import { kernel, floats, words, putText, eraseText } from "./pulseKernel";
 import { HEALTH_CHECK_IDS } from "./vaultHealth";
 /** v25 four-platform model: pure logic over existing health, repair and activity data. */
@@ -8,19 +9,24 @@ export interface V25Palette {
   read: string; write: string; ok: string; warn: string; err: string; off: string;
   panel: string; line: string; fg: string; mut: string; track: string; haloAmber: string;
 }
-export const V25_DARK: V25Palette = {
-  read: "#22d3ee", write: "#38bdf8", ok: "#34d399", warn: "#fbbf24", err: "#f87171", off: "#94a3b8",
-  panel: "rgba(10,15,26,0.92)", line: "rgba(148,163,184,0.3)", fg: "#e2f1f8", mut: "#94a3b8", track: "#1e293b", haloAmber: "#8a5a14",
-};
-export const V25_LIGHT: V25Palette = {
-  read: "#0891b2", write: "#2563eb", ok: "#059669", warn: "#d97706", err: "#dc2626", off: "#64748b",
-  panel: "#ffffff", line: "rgba(51,65,85,0.14)", fg: "#0f172a", mut: "#475569", track: "#dbe3ec", haloAmber: "#b7791f",
-};
+const palette = (dark: boolean): V25Palette => ({
+  get read() { return ink("cyan"); },
+  get write() { return ink("blue"); },
+  get ok() { return ink("green"); },
+  get warn() { return ink("orange"); },
+  get err() { return ink("red"); },
+  get off() { return ink("faint"); },
+  get panel() { return ink("background", dark ? .92 : 1); },
+  get line() { return ink("border", dark ? .74 : .64); },
+  get fg() { return ink("normal"); },
+  get mut() { return ink("muted"); },
+  get track() { return ink("secondary"); },
+  get haloAmber() { return blend("orange", "shade", dark ? .36 : .18); },
+});
+export const V25_DARK = palette(true);
+export const V25_LIGHT = palette(false);
 export function v25Palette(dark: boolean): V25Palette { return dark ? V25_DARK : V25_LIGHT; }
-export function rgbOf(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
-}
+export function rgbOf(hex: string): string { return channels(hex); }
 
 export type V25Issue = HealthCheckId | "writeConflict" | "other";
 export interface NodeStatus {
@@ -323,23 +329,6 @@ export function offlineBots(trail: Array<{ botId: string; ts: number; isTest?: b
     if (!cur || a.ts > cur.ts) latest.set(a.botId, { ts: a.ts, off: isOfflineEvent(a.event) });
   }
   return new Set([...latest].filter(([, v]) => v.off).map(([k]) => k));
-}
-
-/** L1 auto-repair candidates: only mechanical auto fixes on unprotected, non-recurring paths. */
-export function l1AutoCandidates(issues: RepairIssue[], opts: {
-  enabled: boolean; isProtected: (p: string) => boolean; blocked: (p: string) => boolean; limit?: number;
-}): RepairIssue[] {
-  if (!opts.enabled) return [];
-  const eligible = issues.filter(i => i.tier === "auto" && i.autoFix && !opts.isProtected(i.path) && !opts.blocked(i.path));
-  const ids = new Map<string, number>(), v = words(eligible.length);
-  for (let i = 0; i < eligible.length; i++) {
-    const path = eligible[i].path;
-    if (!ids.has(path)) ids.set(path, ids.size);
-    v[i] = ids.get(path)!;
-  }
-  const n = kernel().repair_batch(eligible.length, opts.limit ?? 3);
-  const out = words(eligible.length);
-  return Array.from({ length: n }, (_, i) => eligible[out[i]]);
 }
 
 /** Pick a hover-card position that avoids the black hole and as many nodes as possible. */

@@ -1,10 +1,10 @@
 # Pulse computation kernel
 
-Users install the normal Obsidian desktop files `main.js`, `manifest.json` and `styles.css`. The JavaScript bundle contains the WebAssembly module and its third-party notices. No external Wasm download, native helper, background service, developer tool or new datastore is needed at run time.
+Users install the normal Obsidian desktop files `main.js`, `manifest.json` and `styles.css`. The JavaScript bundle contains the WebAssembly module and its third-party notices. The same kernel handles bounded local operation metadata, path resolution, evidence reconciliation and replay statistics. Optional hooks use an already available Node.js runtime and a local copy of that kernel. The journal stays in local IndexedDB. No external Wasm download or resident helper is required.
 
 ## Rebuild the plugin
 
-Run these commands in the repository root. The 0.16.2 reference build uses Linux x86_64, Rust 1.100.1, Node 24.24.0, npm 11.21.3, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
+Run these commands in the repository root. The 0.17.0 reference build uses Linux x86_64, Rust 1.100.1, Node 24.24.0, npm 11.21.3, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
@@ -22,7 +22,7 @@ The Cargo and npm lockfiles fix the inputs. The build uses the active Rust toolc
 
 ## Integration
 
-For Node-only builds run `npm ci --ignore-scripts` and `npm run build`. The release includes `rust/pulse_core.wasm` compiled from the Rust source in this repository with the Cargo lockfile. Its SHA-256 is `a2ca9d27104a2f4b046b8758c818cb5295e8492cfea683b6c313e226a0ed11b9`. The prebuild hook checks both the module digest and the Rust input digest before embedding it. It checks for zero imports and derives TypeScript signatures from the module exports.
+For Node-only builds run `npm ci --ignore-scripts` and `npm run build`. The release includes `rust/pulse_core.wasm` compiled from the Rust source in this repository with the Cargo lockfile. Its SHA-256 is `387fc5062e85f73066feeefc7a69aaec6ca9d82ad931502bf0a7b994a488e28b`. The prebuild hook checks both the module digest and the Rust input digest before embedding it. It checks for zero imports and derives TypeScript signatures from the module exports.
 
 To independently reproduce the module use the commands above. The verification step compiles all Rust sources and compares every byte with the distributed module. When the Rust sources change, the build uses Cargo automatically. Tests and development builds always use Cargo. The intermediate `generated/pulse.ts` is regenerated on demand. The watch build follows Rust source changes. Do not distribute `generated`, Cargo targets or npm dependencies.
 

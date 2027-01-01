@@ -288,6 +288,17 @@ pub extern "C" fn patrol_status(read: bool, unresolved: bool, blocked: bool, orp
     }
 }
 
+/// A finite pass keeps three to five targets per group where possible.
+/// Leave at least three pending rather than stranding one or two at the end.
+#[no_mangle]
+pub extern "C" fn demo_batch_size(remaining: usize, requested: usize) -> usize {
+    if remaining <= 5 {
+        remaining
+    } else {
+        requested.clamp(3, 5).min(remaining - 3)
+    }
+}
+
 // A display-only sample. The host supplies fresh entropy once per visible
 // node. No Vault text, graph traversal or adjacency is needed for a demo.
 // Row: screen x/y, collision cost (panel/beam/previous draw), random [0,1).

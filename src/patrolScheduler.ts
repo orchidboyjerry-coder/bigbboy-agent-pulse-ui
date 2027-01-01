@@ -180,6 +180,7 @@ export function persistentHealthMarker(status: string | null | undefined): Persi
 
 export interface PatrolCompletion {
   nodeId: string;
+  rule?: string;
   startedAt: number;
   finishedAt: number;
   completedAtMs: number;

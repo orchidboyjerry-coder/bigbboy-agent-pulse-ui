@@ -1,4 +1,4 @@
-import { floats, kernel, plan } from "./pulseKernel";
+import { floats, kernel } from "./pulseKernel";
 /**
  * Phase 1 — Eyeball x Avatar dual-core synergy (pure logic).
  * Tracks write actors per note and detects concurrent writes by distinct actors.
@@ -98,9 +98,4 @@ export class DebouncedNoteQueue {
     for (const id of this.pending.values()) this.clearT(id);
     this.pending.clear();
   }
-}
-
-/** Build the dispatch text: note link + anomaly summary. Never includes secret values. */
-export function buildIssueDispatchHint(path: string, anomalies: string[]): string {
-  return plan<string>("hint", [path, anomalies]);
 }

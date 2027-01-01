@@ -39,7 +39,7 @@ async function runInChrome(chrome) {
       '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><style>body{margin:0;background:#0b121c;color:#eee;font-family:sans-serif}</style></head>' +
         '<body class="theme-dark"><script>window.__errs=[];addEventListener("error",e=>__errs.push(String(e.message)));addEventListener("unhandledrejection",e=>__errs.push(String(e.reason&&e.reason.stack||e.reason)));<\/script><script src="bundle.js"><\/script></body></html>'
     );
-    proc = spawn(chrome, ["--headless=new", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
+    proc = spawn(chrome, ["--headless=new", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []), "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1200,800", "about:blank"], { stdio: "ignore", windowsHide: true });
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const portFile = path.join(profile, "DevToolsActivePort");
     let port = "";
@@ -142,18 +142,18 @@ test("50. Headless Chrome DOM interactions: rescan, health modes, language and m
   if (process.env.PULSE_DOM_REPORT) fs.writeFileSync(process.env.PULSE_DOM_REPORT, JSON.stringify(r, null, 2));
   assert.deepEqual(errors, []);
   assert.ok(r.nativeDispatchRegression, "eye and node positions became available");
-  assert.deepEqual(r.nativeDispatchRegression.requests, [{paths:[r.nativeDispatchRegression.name],drag:true}],
-    "a Shift drop opens one Codex draft, repeated pointer-up and cancelled drags open none");
+  assert.equal(r.nativeDispatchRegression.active,0);
+  assert.equal(r.nativeDispatchRegression.draft,false);
 
   // Bug 1: rescan feedback
   assert.ok(r.repairOpen);
   assert.equal(r.rescanLabel, "🔍 复检");
-  assert.deepEqual(r.scanning, { cls: true, text: "扫描中…" });
-  assert.match(r.rescan.summary, /^刚刚已复检 · 全库 12 篇 · \d+ 项需确认 · \d{2}:\d{2}:\d{2}$/);
-  assert.deepEqual(r.rescan.notices, [r.rescan.summary]);
+  assert.equal(r.scanning.cls,true);
+  assert.match(r.rescan.summary, /^巡检结果 · \d+:\d+:\d+$/);
+  assert.deepEqual(r.rescan.notices, []);
   assert.ok(r.rescan.restored);
-  assert.equal(r.rescanFail.notices.length, 1);
-  assert.match(r.rescanFail.notices[0], /boom/);
+  assert.equal(r.rescanFail.notices.length, 0);
+  assert.match(r.rescanFail.message,/巡检未完成/);
   assert.equal(r.rescanFail.guard, false);
   assert.equal(r.rescanFail.failErr, "");
 
@@ -207,11 +207,25 @@ test("50. Headless Chrome DOM interactions: rescan, health modes, language and m
   assert.ok(r.trail.innerBar);
   assert.equal(r.trail.reused, false);
   assert.equal(r.yellowFail.length, 1);
-  assert.ok(r.repairPhase);
+  assert.ok(r.emptyDock);
   assert.ok(LANGS.includes(r.autoLang));
   assert.deepEqual(r.closeX, { hidden: true, audit: false });
   assert.ok(r.escLayered);
   assert.deepEqual(r.closeEsc, { hidden: true, audit: false });
+  assert.deepEqual(r.inspector, {
+    tabs:4, targets:6, follow:true, fits:true, meter:true, stable:true, live:true,
+    diff:true, health:true, alerts:true, fold:true, esc:true, reopen:true,
+  }, "R17 eye inspector updates real state in one bounded, keyboard-accessible page at a time");
+  assert.deepEqual(r.legend, [1, 7, true, true, true, true, true],
+    "R17 one interactive status rail keeps live status when its 7 color keys fold");
+  assert.deepEqual(r.capsule, [true, true, true, true, true],
+    "Dragging and mirroring the AI team leaves the native eye toolbar independent");
+  for (const field of ["order","size","click","under4","boundary4","together","cancel",
+    "blankDrag","snap","avoidsCards","nativeActions","dockIndependent"]) {
+    assert.equal(r.toolbar[field], true, `Native graph toolbar failed ${field}`);
+  }
+  assert.equal(r.toolbarSaved, true, "Moving the toolbar saves its edge and offset");
+  assert.equal(r.toolbarRestored, true, "Remounting restores the saved toolbar and disposes the old eye");
   assert.equal(r.buttons, 0);
   assert.deepEqual(r.reusedLeaf, [true, 0, 1, true, 1], "view replacement releases the old canvas and mounts exactly once");
   assert.equal(r.portalLeft, 0);

@@ -12,7 +12,7 @@ function canvas() {
     bezierCurveTo(...pts){this.curves.push(pts)},lineTo(x,y){this.lines.push([x,y])},
     stroke(){this.strokes.push([this.lineWidth,this.globalAlpha,this.strokeStyle])}};
 }
-test("R14 lightning uses fine ink, a steady 320 ms plateau, one fade and no catch-up",()=>{
+test("R17 double lightning keeps one hairline, bright hold, distinct return stroke and finite end",()=>{
   const g=new GraphLinks(),r={links:[{source:"A",target:"B",line:{alpha:1}}]};
   function stroke(t) {
     const c=canvas();g.render(c,r,true,new Set(),coords,undefined,t,true);
@@ -20,9 +20,14 @@ test("R14 lightning uses fine ink, a steady 320 ms plateau, one fade and no catc
   }
   g.trigger(1000,false);
   const entry=stroke(1000),steady=stroke(1070);
-  assert.deepEqual(entry.map(s=>s[0]),[.64,1.55]);
+  assert.deepEqual(entry.map(s=>s[0]),[.64,.64]);
   assert.ok(entry[0][1]>steady[0][1]);
-  for(const ms of [1120,1200,1300,1390])assert.deepEqual(stroke(ms),steady);
+  assert.deepEqual(stroke(1120),stroke(1200));
+  const frames=Array.from({length:76},(_,i)=>stroke(1000+i*10));
+  assert.ok(frames.every(s=>s[0][0]===.64 && s.every(([w])=>w===.64)));
+  assert.equal(frames[0][0][1],1);
+  assert.ok(frames[34][0][1]<.02 && frames[41][0][1]>.55 && frames[41][0][1]<frames[0][0][1]);
+  assert.ok(frames.slice(46).every((s,i)=>s[0][1]<frames[45+i][0][1]));
   assert.ok(stroke(1580)[0][1]<steady[0][1]);
   assert.deepEqual(stroke(1760),[]);
   g.trigger(2000,true);assert.deepEqual(stroke(2100),[[.64,.16]]);
@@ -82,4 +87,23 @@ test("R14 a fractional frame timestamp cannot extend the flash by one refresh",(
   assert.ok((start+760)-start<760);
   g.trigger(start,false);
   assert.equal(g.render(canvas(),r,true,new Set(),coords,undefined,start+760,true),false);
+});
+
+test("R17 faint infall stays outside the horizon, travels inward and respects a paused clock",()=>{
+  const stream=(t,r=35)=>{
+    const data=floats(98);
+    const count=kernel().horizon_light(t,r);
+    return Array.from({length:count},(_,i)=>Array.from(data.subarray(7*i,7*i+7)));
+  };
+  assert.equal(stream(1,4).length,0);
+  assert.equal(stream(1,12).length,8);
+  const paths=stream(1);
+  assert.equal(paths.length,14);
+  assert.deepEqual(paths,stream(1));
+  for(const [x,y,a,b,u,v,alpha] of paths){
+    assert.ok(alpha>=0 && alpha<.21);
+    assert.ok(Math.hypot(x,y)>=Math.hypot(a,b) && Math.hypot(a,b)>=Math.hypot(u,v));
+    assert.ok(Math.hypot(u,v)>35);
+  }
+  assert.ok(Math.hypot(...stream(1.4)[0].slice(4,6))<Math.hypot(...paths[0].slice(4,6)));
 });

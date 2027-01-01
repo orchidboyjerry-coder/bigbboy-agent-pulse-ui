@@ -31,6 +31,7 @@ test("R13 co-reading shared by graph and list, invalidated by pair edits and thr
   for(let i=0;i<400;i++)assert.deepEqual(rt.coRead(),[pair]);
   assert.equal(builds(),1);
   rt.recordOpen("b.md"); // updates heat only
+  settings.protectedPaths=["00000000-0000-0000-0000-000000000000"];
   rt.recordOpen("00000000-0000-0000-0000-000000000000/private.md");
   assert.deepEqual(rt.coRead(),[pair]);
   assert.equal(builds(),1);

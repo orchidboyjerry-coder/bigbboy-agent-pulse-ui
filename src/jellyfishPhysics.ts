@@ -1,3 +1,4 @@
+import { ink, channels, blend } from "./theme";
 import { kernel, floats } from "./pulseKernel";
 /**
  * Pure headless physics & geometry helpers for the Codex Jellyfish,
@@ -219,48 +220,18 @@ export function evalIdleGazeStep(
   return { x: r[0], y: r[1], progress: r[2], done };
 }
 
-/**
- * Map Codex target mode strictly to anatomical blood vessel type & pulse flow direction:
- * - write / send / output -> Artery (coral-red #E05252 / #E11D48), pulses flow OUTWARD (eyeball -> node)
- * - read / receive / intake -> Vein (cyan-blue #4895C9 / #0284C7), pulses flow INWARD (node -> eyeball)
- */
+/** Direction and thickness encode motion independently from the native palette. */
 export function getVesselFlowSpec(
   mode: "read" | "write" | "amber" | "error",
   isDarkTheme: boolean
 ): VesselFlowSpec {
-  if (mode === "read") {
-    return {
-      kind: "vein",
-      direction: "inward",
-      color: isDarkTheme ? "#4895C9" : "#0284C7",
-      glow: isDarkTheme ? "rgba(72, 149, 201, 0.36)" : "rgba(2, 132, 199, 0.28)",
-      core: "#38BDF8",
-    };
-  }
-  if (mode === "amber") {
-    return {
-      kind: "amber",
-      direction: "outward",
-      color: isDarkTheme ? "#FBBF24" : "#D97706",
-      glow: isDarkTheme ? "rgba(251, 191, 36, 0.34)" : "rgba(217, 119, 6, 0.26)",
-      core: "#FEF3C7",
-    };
-  }
-  if (mode === "error") {
-    return {
-      kind: "error",
-      direction: "outward",
-      color: "#E11D48",
-      glow: "rgba(225, 29, 72, 0.38)",
-      core: "#FB7185",
-    };
-  }
+  const role = mode === "read" ? "cyan" : mode === "write" ? "blue" : mode === "amber" ? "orange" : "red";
   return {
-    kind: "artery",
-    direction: "outward",
-    color: isDarkTheme ? "#E05252" : "#E11D48",
-    glow: isDarkTheme ? "rgba(224, 82, 82, 0.36)" : "rgba(225, 29, 72, 0.28)",
-    core: "#FB7185",
+    kind: mode === "read" ? "vein" : mode === "write" ? "artery" : mode,
+    direction: mode === "read" ? "inward" : "outward",
+    color: ink(role),
+    glow: ink(role, isDarkTheme ? .36 : .28),
+    core: blend(role, "bright", .40),
   };
 }
 
@@ -340,8 +311,8 @@ export interface BloodDropletRoute {
 
 /**
  * Route Bot <-> Eyeball blood droplets to the live trailing vessel tips:
- * - send (SEND / OUTPUT): red arterial droplet leaves arteryTip -> Bot port
- * - suck (RECEIVE / INTAKE): blue venous droplet leaves Bot port -> veinTip
+ * - send (SEND / OUTPUT): write droplet leaves arteryTip -> Bot port
+ * - suck (RECEIVE / INTAKE): read droplet leaves Bot port -> veinTip
  * Falls back to the eyeball center only when a tip is not yet available.
  */
 export function resolveBloodDropletRoute(
@@ -356,9 +327,9 @@ export function resolveBloodDropletRoute(
       from: { x: botPt.x, y: botPt.y },
       to: { x: vein.x, y: vein.y },
       vesselKind: "vein",
-      wall: "#0284C7",
-      core: "#38BDF8",
-      rgb: "2, 132, 199",
+      wall: ink("cyan"),
+      core: blend("cyan", "bright", .40),
+      rgb: channels("cyan"),
     };
   }
   const artery = tips ? tips.arteryTip : brainPt;
@@ -366,9 +337,9 @@ export function resolveBloodDropletRoute(
     from: { x: artery.x, y: artery.y },
     to: { x: botPt.x, y: botPt.y },
     vesselKind: "artery",
-    wall: "#E05252",
-    core: "#FB7185",
-    rgb: "224, 82, 82",
+    wall: ink("blue"),
+    core: blend("blue", "bright", .40),
+    rgb: channels("blue"),
   };
 }
 

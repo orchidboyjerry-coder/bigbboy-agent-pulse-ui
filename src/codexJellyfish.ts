@@ -1,3 +1,5 @@
+import { OperationVessels, type ArmInput } from "./operationVessels";
+import { ink, channels, tint, blend, triplet, paintHex } from "./theme";
 import { kernel, floats } from "./pulseKernel";
 import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
 import { getRuntimeStrings, getStrings, getExtStrings } from "./i18n";
@@ -37,6 +39,24 @@ import {
 export interface ScreenPoint {
   x: number;
   y: number;
+}
+
+export interface DiscoveryCue {
+  phase: "sweep" | "glance";
+  hostId: string | null;
+  anchorKind: "none" | "project" | "host";
+  target: ScreenPoint | null;
+  elapsed: number;
+  progress: number;
+  reduced: boolean;
+}
+
+interface DiscoveryFrame extends DiscoveryCue {
+  origin: ScreenPoint;
+  gazeAngle: number;
+  restingRatio: number;
+  pupilRatio: number;
+  intensity: number;
 }
 
 export type CodexTargetMode = "read" | "write" | "amber" | "error";
@@ -82,6 +102,7 @@ export interface CodexJellyfishHoverInfo {
 }
 
 export interface CodexHistoryEntry {
+  observerName?: string;
   taskId?: string;
   ts: number;
   state: CodexJellyfishSignal["state"];
@@ -173,57 +194,12 @@ export type EyeMood = "none" | "command" | "cancelled" | "think" | "wait" | "err
 type CodexGateMode = "normal" | "handover" | "alert";
 type MovePhase = "hover" | "orient" | "cast" | "latch" | "pull" | "settle";
 
-interface Palette {
-  bgCutout: string;
-  read: string;
-  readGlow: string;
-  write: string;
-  writeGlow: string;
-  amber: string;
-  amberGlow: string;
-  red: string;
-  redGlow: string;
-  emerald: string;
-  emeraldBright: string;
-  accent: string;
-  specCore: string;
-  beadCore: string;
-}
-
-const PAL: Record<"dark" | "light", Palette> = {
-  dark: {
-    bgCutout: "rgba(6, 9, 18, 0.94)",
-    read: "#4895C9",
-    readGlow: "rgba(72, 149, 201, 0.36)",
-    write: "#E05252",
-    writeGlow: "rgba(224, 82, 82, 0.36)",
-    amber: "#FBBF24",
-    amberGlow: "rgba(251, 191, 36, 0.36)",
-    red: "#E11D48",
-    redGlow: "rgba(225, 29, 72, 0.42)",
-    emerald: "#10B981",
-    emeraldBright: "#34D399",
-    accent: "#94A3B8",
-    specCore: "rgba(248, 250, 252, 0.92)",
-    beadCore: "#FFFFFF",
-  },
-  light: {
-    bgCutout: "rgba(255, 255, 255, 0.96)",
-    read: "#0284C7",
-    readGlow: "rgba(2, 132, 199, 0.28)",
-    write: "#E11D48",
-    writeGlow: "rgba(225, 29, 72, 0.28)",
-    amber: "#D97706",
-    amberGlow: "rgba(217, 119, 6, 0.28)",
-    red: "#DC2626",
-    redGlow: "rgba(220, 38, 38, 0.32)",
-    emerald: "#059669",
-    emeraldBright: "#10B981",
-    accent: "#475569",
-    specCore: "rgba(255, 255, 255, 0.88)",
-    beadCore: "#FFFFFF",
-  },
+const eyePalette = {
+  get red() { return ink("red"); },
+  get emerald() { return ink("green"); },
+  get emeraldBright() { return blend("green", "bright", .24); },
 };
+type Palette = typeof eyePalette;
 
 // Local radius of the porcelain-white biomechanical eyeball sphere
 const EYEBALL_R = EYEBALL_RADIUS;
@@ -233,14 +209,14 @@ const EYE_K = EYEBALL_SCALE_UP;
 // Defined in iris-centered spherical polar coordinates (angDeg: 0=right, 90=down, 180=left/vessel-root, -90=up;
 // polarDeg: 26=iris rim -> 88=outer sclera limb).
 // Generates 18 radial PCB trunks + 45-deg orthogonal/diagonal dogleg jogs + forked sub-branches + crisp hollow via pads,
-// covering the entire porcelain sclera with coral-red (blood-root side) -> steel-blue -> emerald-teal gradients.
+// covering the entire porcelain sclera with cyan (blood-root side) -> steel-blue -> emerald-teal gradients.
 interface SphereTraceSpec {
   pts3d: Array<[number, number, number]>; // unit sphere points (x, y, z) where +z faces viewer (iris center)
-  tone: "coral" | "steel" | "emerald";
+  tone: "aqua" | "steel" | "emerald";
   isBranch: boolean;
   phase: number;
-  pad?: { pt: [number, number, number]; tone: "coral" | "steel" | "emerald" };
-  midPad?: { pt: [number, number, number]; tone: "coral" | "steel" | "emerald" };
+  pad?: { pt: [number, number, number]; tone: "aqua" | "steel" | "emerald" };
+  midPad?: { pt: [number, number, number]; tone: "aqua" | "steel" | "emerald" };
 }
 
 function polarToSphere(angDeg: number, polarDeg: number): [number, number, number] {
@@ -283,11 +259,11 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
     // Angular distance from lower-left vessel entry (~160 deg)
     let dRoot = Math.abs(((baseAng - 160 + 540) % 360) - 180);
     const nearRoot = dRoot < 68;
-    const tone: "coral" | "steel" | "emerald" =
+    const tone: "aqua" | "steel" | "emerald" =
       nearRoot
-        ? (i % 3 === 0 ? "steel" : "coral")
+        ? (i % 3 === 0 ? "steel" : "aqua")
         : i % 5 === 0
-          ? "coral"
+          ? "aqua"
           : i % 2 === 0
             ? "steel"
             : "emerald";
@@ -320,8 +296,8 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
 
     const pts3d = densifyPolarPath(pts);
     const endPt = pts3d[pts3d.length - 1];
-    const trunkPadTone: "coral" | "steel" | "emerald" =
-      tone === "coral" ? "coral" : i % 4 === 0 ? "coral" : tone;
+    const trunkPadTone: "aqua" | "steel" | "emerald" =
+      tone === "aqua" ? "aqua" : i % 4 === 0 ? "aqua" : tone;
 
     traces.push({
       pts3d,
@@ -342,8 +318,8 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
       if (compPts.length >= 2) {
         compPts.push([compPts[compPts.length - 1][0], compEnd]);
         const comp3d = densifyPolarPath(compPts);
-        const compTone: "coral" | "steel" | "emerald" =
-          nearRoot && tone === "coral" ? "steel" : tone === "steel" ? "emerald" : "steel";
+        const compTone: "aqua" | "steel" | "emerald" =
+          nearRoot && tone === "aqua" ? "steel" : tone === "steel" ? "emerald" : "steel";
         traces.push({
           pts3d: comp3d,
           tone: compTone,
@@ -361,8 +337,8 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
     const forkAng1 = forkAng0 + forkSide * (9 + rand() * 5);
     const forkMidPolar = forkStartPolar - (8 + rand() * 4);
     const forkEndPolar = Math.max(31, forkMidPolar - (7 + rand() * 8));
-    const branchTone: "coral" | "steel" | "emerald" =
-      nearRoot && i % 2 === 1 ? "coral" : i % 3 === 0 ? "emerald" : "steel";
+    const branchTone: "aqua" | "steel" | "emerald" =
+      nearRoot && i % 2 === 1 ? "aqua" : i % 3 === 0 ? "emerald" : "steel";
     const branch3d = densifyPolarPath([
       [forkAng0, forkStartPolar],
       [forkAng1, forkMidPolar],
@@ -373,7 +349,7 @@ const SPHERE_TRACES: SphereTraceSpec[] = (() => {
       tone: branchTone,
       isBranch: true,
       phase: (i * 0.193 + 0.31) % 1,
-      pad: { pt: branch3d[branch3d.length - 1], tone: nearRoot ? "coral" : branchTone },
+      pad: { pt: branch3d[branch3d.length - 1], tone: nearRoot ? "aqua" : branchTone },
     });
   }
 
@@ -507,7 +483,7 @@ export class CodexJellyfishRenderer {
     s: number;
     alpha: number;
     beat: number;
-    P: typeof PAL.dark;
+    P: Palette;
     gateMode: CodexGateMode;
     finalGaze: ReturnType<typeof computeEyeballGaze>;
     drawX: number;
@@ -529,6 +505,9 @@ export class CodexJellyfishRenderer {
   private appearAlpha = 0;
   private currentScale = 2.0;
   private lastResolved: ResolvedTarget[] = [];
+  readonly operations=new OperationVessels();
+  operationInput?:ArmInput;
+  operationFocus?:{path:string;angle:number;source:string;point:{x:number;y:number}};
   private lastTentacleCurves = new Map<string, ScreenPoint[]>();
   private activeEditorNodeId: string | null = null;
 
@@ -630,14 +609,19 @@ export class CodexJellyfishRenderer {
   private camNextX: number[] = [];
   private camNextY: number[] = [];
   private camScale = 0;
+  private camOrigin: ScreenPoint | null = null;
   private pendingNudgeX = 0;
   private pendingNudgeY = 0;
   private dropletBoostUntil: { send: number; receive: number } = { send: 0, receive: 0 };
+  private discoveryFrame: DiscoveryFrame | null = null;
+  private discoveryFromX = 0;
+  private discoveryFromY = 0;
+  private irisScale = 1;
   private pupilRatio = 0.17;
   private pupilScreenX = 0;
   private pupilScreenY = 0;
   private hasPupilScreenPt = false;
-  private pupilTintRgb: [number, number, number] = [5, 8, 15];
+  private pupilTintRgb: [number, number, number] = [...triplet("shade")];
   private pupilTintStrength = 0;
   private pupilTargetRgb: [number, number, number] | null = null;
   private pupilTintUntil = 0;
@@ -825,6 +809,7 @@ export class CodexJellyfishRenderer {
           protectedHit: Boolean(t.protectedHit || signal.protectedHit),
         }));
       this.history.push({
+        observerName: signal.observerName,
         ts: nowMs,
         taskId: signal.taskId,
         state: signal.state,
@@ -875,6 +860,9 @@ export class CodexJellyfishRenderer {
     this.resetAttention();
     this.lastEventAt = this.workUntil = 0;
     this.manualFocus = undefined;
+    this.discoveryFrame = null;
+    this.irisScale = 1;
+    this.observerName = undefined;
     this.contextLoad = -1;
     this.targets.clear();
     this.active = false;
@@ -945,41 +933,9 @@ export class CodexJellyfishRenderer {
   public nudgeScreenOffset(dx: number, dy: number): void {
     if (!this.initializedPos) return;
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    this.x += dx;
-    this.y += dy;
-    this.targetX += dx;
-    this.targetY += dy;
-    this.pullStartX += dx;
-    this.pullStartY += dy;
-    this.pullEndX += dx;
-    this.pullEndY += dy;
-    this.body.x += dx;
-    this.body.y += dy;
-    this.body.tripStartX += dx;
-    this.body.tripStartY += dy;
-    this.destX += dx;
-    this.destY += dy;
+    this.applyCameraTransform(1, dx, dy);
     this.pendingNudgeX += dx;
     this.pendingNudgeY += dy;
-    this.grappleHookPt.x += dx;
-    this.grappleHookPt.y += dy;
-    this.overshootX += dx;
-    this.overshootY += dy;
-    this.brakeWakeX += dx;
-    this.brakeWakeY += dy;
-    this.jetRingX += dx;
-    this.jetRingY += dy;
-    // Idle curiosity target is a screen-space point: it must ride the camera pan too,
-    // otherwise the eyeball swims back toward the stale target while the follow camera
-    // re-centers it (positive feedback loop -> endless drift).
-    this.curiosity.targetX += dx;
-    this.curiosity.targetY += dy;
-    this.followHoldX += dx;
-    this.followHoldY += dy;
-    for (const r of this.retracting) {
-      r.pt.x += dx;
-      r.pt.y += dy;
-    }
   }
 
   /** Apply a camera similarity transform (scale k about origin + translation) to every screen-space physics anchor. */
@@ -1012,6 +968,9 @@ export class CodexJellyfishRenderer {
     this.jetRingY = fy(this.jetRingY);
     this.curiosity.targetX = fx(this.curiosity.targetX);
     this.curiosity.targetY = fy(this.curiosity.targetY);
+    for (const p of [this.idlePatrolStation, this.idlePatrolGazePt]) {
+      if (p) { p.x = fx(p.x); p.y = fy(p.y); }
+    }
     this.followHoldX = fx(this.followHoldX);
     this.followHoldY = fy(this.followHoldY);
     this.recoilX *= k;
@@ -1270,15 +1229,15 @@ export class CodexJellyfishRenderer {
         this.pupilTintUntil = nowMs + 480;
       }
     } else if (send) {
-      this.pupilTargetRgb = [220, 38, 38];
+      this.pupilTargetRgb = triplet("blue");
       this.pupilTintUntil = nowMs + 480;
     } else if (receive) {
-      this.pupilTargetRgb = [14, 165, 233];
+      this.pupilTargetRgb = triplet("cyan");
       this.pupilTintUntil = nowMs + 480;
     }
   }
 
-  /** Camera feedback shares the same single caption as local patrol and agent status. */
+  /** Short camera feedback for the eye's hover card. */
   public followCaption(nowMs: number): string {
     return nowMs < this.followToastUntil ? this.followToastText : "";
   }
@@ -1286,6 +1245,11 @@ export class CodexJellyfishRenderer {
   public getBrainScreenPoint(): ScreenPoint | null {
     if (!this.active || !this.initializedPos || this.currentAlpha <= 0.02) return null;
     return { x: this.x, y: this.y };
+  }
+
+  public getDrawnEyeCenter(): ScreenPoint | null {
+    const frame = this.pendingDraw;
+    return frame && this.isVisible() ? { x: frame.drawX, y: frame.drawY } : this.getBrainScreenPoint();
   }
 
   /** Live screen-space center of the 2.5D shifted pupil where blood droplets depart and arrive. */
@@ -1296,6 +1260,20 @@ export class CodexJellyfishRenderer {
   }
 
   public takeBeam: (() => boolean) | null = null;
+
+  public getDiscoveryFrame(): Readonly<DiscoveryFrame> | null {
+    return this.discoveryFrame;
+  }
+
+  /** Discovery, patrol, completion fade and playback are not live host work. */
+  public hasObservedWork(): boolean {
+    return !!this.observerName && !this.isTest && !this.terminal &&
+      !this.replayActive && !this.beforeTimeline && this.hasWork();
+  }
+
+  public getObserverName(): string | undefined {
+    return this.observerName;
+  }
 
   public getHistoryLoads(): number[] {
     return this.history.map((h) => h.contextLoad);
@@ -1367,6 +1345,7 @@ export class CodexJellyfishRenderer {
     this.replayLastIndex = idx;
     const entry = this.history[idx];
     this.targets.clear();
+    this.observerName = entry.observerName;
     this.state = entry.state;
     this.contextLoad = entry.contextLoad;
     this.detailLabel = getRuntimeStrings(this.language).jellyReplayLabel(idx + 1, this.history.length, entry.label);
@@ -1477,17 +1456,20 @@ export class CodexJellyfishRenderer {
 
   public getActiveNodeIds(): string[] {
     if (!this.isVisible()) return [];
+    if(this.operationInput)return [...new Set(this.operationInput.jobs.flatMap(j=>j.path&&this.operationInput!.coords.has(j.path)?[j.path]:[]))];
     return this.lastResolved.filter((r) => this.vesselStyleFor(r) !== null).map((r) => r.nodeId);
   }
 
   /** Only include tips actually drawn on this frame, never a queued target or a retracting vessel. */
   public getLinkedTips(): readonly string[] {
     if (!this.isVisible()) return [];
+    if(this.operationInput)return Array.from(this.lastTentacleCurves.keys());
     return [...this.lastTentacleCurves.keys()].filter(id => (this.vesselDrawn.get(id)?.reach ?? 0) >= 0.8);
   }
 
   public getActiveWriteNodeIds(): string[] {
     if (!this.isVisible()) return [];
+    if(this.operationInput)return this.operationInput.jobs.flatMap(j=>j.path&&j.state!=="intent"&&["create","write","modify","move","copy","delete","rename"].includes(j.op)&&this.operationInput!.coords.has(j.path)?[j.path]:[]);
     return this.lastResolved.filter((r) => this.vesselStyleFor(r) === "write").map((r) => r.nodeId);
   }
 
@@ -1510,7 +1492,7 @@ export class CodexJellyfishRenderer {
     return {
       title: local || this.observerName || rt.jellyCardTitle,
       stateLabel: local || stateMap[this.state] || rt.jellyCardRunning,
-      detail: local ? "" : this.detailLabel || rt.jellyCardDefaultDetail,
+      detail: local ? "" : this.detailLabel || this.observerName || rt.jellyCardDefaultDetail,
       alertReason: this.hasAlert ? this.alertReason : "",
       contextLoadPct: local || this.contextLoad < 0 ? -1 : Math.round(this.contextLoad * 100),
       targets: this.lastResolved.map((r) => ({
@@ -1646,7 +1628,7 @@ export class CodexJellyfishRenderer {
 
     // Crisp inner luminous mint-emerald ring
     ctx.globalAlpha = (isFocused ? 0.96 : 0.72) * alpha;
-    ctx.strokeStyle = isDarkTheme ? "#6EE7B7" : P.emeraldBright;
+    ctx.strokeStyle = P.emeraldBright;
     ctx.lineWidth = Math.max(0.95, 1.2 * s);
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, innerR, 0, Math.PI * 2);
@@ -1656,9 +1638,9 @@ export class CodexJellyfishRenderer {
 
   /**
    * Render the finalized minimalist porcelain-white 2.5D biomechanical eyeball:
-   * - Matte porcelain-white radial 3D shading (#F8FAFC -> #E6EDF5 -> #BAC6D6)
+   * - Matte porcelain-white radial 3D shading
    * - Tri-color 45-degree PCB circuit-board sclera veins with live animated pulses & via pad flashes
-   * - Expressive emerald-cyan radial iris (#47657A -> #0F766E/#14B8A6/#34D399) + deep pupil (#070B12)
+   * - Expressive emerald-cyan radial iris + deep pupil
    * - True 2.5D spherical gaze offset (<= 0.36R) with elliptical foreshortening (1.0 -> 0.76)
    * - ZERO whole-body rotation, ZERO shadowBlur!
    */
@@ -1705,19 +1687,18 @@ export class CodexJellyfishRenderer {
 
     // 1. Subtle outer contact/halo rim so porcelain sphere pops cleanly on both dark & light themes
     ctx.globalAlpha = (isDarkTheme ? 0.22 : 0.16) * alpha;
-    ctx.fillStyle = isDarkTheme ? "#94A3B8" : "#64748B";
+    ctx.fillStyle = ink("muted");
     ctx.beginPath();
     ctx.arc(1.2, 1.8, R + 1.4, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Strong 3D cold-porcelain sphere shading (#F6FBFF highlight -> #D8E4EC midtone -> #6C8090 deep limb shadow)
+    // 2. Strong 3D cold-porcelain sphere shading
     const sphereGrad = ctx.createRadialGradient(-R * 0.32, -R * 0.34, R * 0.05, 0, 0, R);
-    sphereGrad.addColorStop(0.0, isDarkTheme ? "#F6FBFF" : "#FFFFFF");
-    sphereGrad.addColorStop(0.38, isDarkTheme ? "#E8F0F6" : "#F4F7FA");
-    sphereGrad.addColorStop(0.68, isDarkTheme ? "#D8E4EC" : "#E1E9F1");
-    sphereGrad.addColorStop(0.88, isDarkTheme ? "#9EB3C2" : "#BAC8D6");
-    sphereGrad.addColorStop(1.0, isDarkTheme ? "#6C8090" : "#8FA3B5");
-    ctx.globalAlpha = 0.99 * alpha;
+    sphereGrad.addColorStop(0.0, ink("bright"));
+    sphereGrad.addColorStop(0.38, blend("bright", "cyan", .06));
+    sphereGrad.addColorStop(0.68, blend("bright", "muted", .19));
+    sphereGrad.addColorStop(0.88, blend("bright", "muted", .55));
+    sphereGrad.addColorStop(1.0, blend("muted", "blue", .14));
     ctx.fillStyle = sphereGrad;
     ctx.beginPath();
     ctx.arc(0, 0, R, 0, Math.PI * 2);
@@ -1736,29 +1717,27 @@ export class CodexJellyfishRenderer {
     {
       // Traces, via holes and current are painted in the same local space as
       // the sphere. Device pixel ratio must not enlarge the pads on zoom-out.
-      const ink = 1 / Math.max(1, this.currentScale);
-      const traceSize = (v: number) => v * ink;
+      const inverseScale = 1 / Math.max(1, this.currentScale);
+      const traceSize = (v: number) => v * inverseScale;
       const gx = Math.max(-0.92, Math.min(0.92, gaze.offsetX / Math.max(1e-3, R)));
       const gy = Math.max(-0.92, Math.min(0.92, gaze.offsetY / Math.max(1e-3, R)));
       const working = hasSend || hasReceive;
-      const toneRgb = (tone: "coral" | "steel" | "emerald", u: number): string => {
+      const aqua = triplet("cyan"), steel = triplet("blue"), emerald = triplet("green");
+      const toneRgb = (tone: "aqua" | "steel" | "emerald", u: number): string => {
         // u=0 at outer limb -> u=1 toward iris rim:
-        // coral transitions red -> steel-blue -> emerald near iris; steel -> emerald near iris
-        const coral = [214, 68, 68];
-        const steel = [42, 118, 178];
-        const emerald = [22, 166, 134];
+        // aqua transitions to steel-blue -> emerald near iris; steel -> emerald near iris
         let r: number, g: number, b: number;
-        if (tone === "coral") {
+        if (tone === "aqua") {
           if (u < 0.55) {
             const k = u / 0.55;
-            r = coral[0] + (steel[0] - coral[0]) * k * 0.45;
-            g = coral[1] + (steel[1] - coral[1]) * k * 0.45;
-            b = coral[2] + (steel[2] - coral[2]) * k * 0.45;
+            r = aqua[0] + (steel[0] - aqua[0]) * k * 0.45;
+            g = aqua[1] + (steel[1] - aqua[1]) * k * 0.45;
+            b = aqua[2] + (steel[2] - aqua[2]) * k * 0.45;
           } else {
             const k = (u - 0.55) / 0.45;
-            r = (coral[0] * 0.55 + steel[0] * 0.45) * (1 - k) + emerald[0] * k;
-            g = (coral[1] * 0.55 + steel[1] * 0.45) * (1 - k) + emerald[1] * k;
-            b = (coral[2] * 0.55 + steel[2] * 0.45) * (1 - k) + emerald[2] * k;
+            r = (aqua[0] * 0.55 + steel[0] * 0.45) * (1 - k) + emerald[0] * k;
+            g = (aqua[1] * 0.55 + steel[1] * 0.45) * (1 - k) + emerald[1] * k;
+            b = (aqua[2] * 0.55 + steel[2] * 0.45) * (1 - k) + emerald[2] * k;
           }
         } else if (tone === "steel") {
           const k = Math.max(0, Math.min(1, (u - 0.35) / 0.65));
@@ -1770,13 +1749,13 @@ export class CodexJellyfishRenderer {
           g = emerald[1];
           b = emerald[2];
         }
-        return "rgb(" + Math.round(r) + ", " + Math.round(g) + ", " + Math.round(b) + ")";
+        return paintHex(r, g, b);
       };
 
-      const padStroke = (tone: "coral" | "steel" | "emerald"): string =>
+      const padStroke = (tone: "aqua" | "steel" | "emerald"): string =>
         isDarkTheme
-          ? "rgba(112, 132, 148, 0.52)"
-          : tone === "coral" ? "#D64444" : tone === "steel" ? "#2A76B2" : "#16A686";
+          ? ink("muted", 0.52)
+          : ink(tone === "aqua" ? "cyan" : tone === "steel" ? "blue" : "green");
 
       const mood = this.eyeMood;
       const ext = this.externalRepo && mood === "none";
@@ -1792,19 +1771,16 @@ export class CodexJellyfishRenderer {
       if (mood === "error") pulseSpeed = 0.0019;
       const circuitDim = mood === "wait" ? 0.45 : 1;
 
-      const currentArcColor = (tone: "coral" | "steel" | "emerald"): string => {
-        if (mood === "error" || isAlertMode) return "#FF6B3D";
-        if (mood === "wait") return isDarkTheme ? "#b7791f" : "#92600f";
-        if (ext) return isDarkTheme ? "#fbbf24" : "#d97706";
-        if (isDarkTheme) return tone === "steel" ? "#7DD3FC" : "#22D3A8";
-        if (tone === "coral") return "#FF7A7A";
-        if (tone === "steel") return "#38BDF8";
-        return "#34D399";
+      const currentArcColor = (tone: "aqua" | "steel" | "emerald"): string => {
+        if (mood === "error" || this.state === "error" || this.protectedSignal) return ink("red");
+        if (mood === "wait" || ext || isAlertMode) return ink("orange");
+        const role = tone === "aqua" ? "cyan" : tone === "steel" ? "blue" : "green";
+        return blend(role, "bright", isDarkTheme ? .32 : .22);
       };
 
       const mesh = projectCircuits(gx, gy, perfNow * pulseSpeed, surge, packetCount);
       let cursor = 0;
-      const drawPad = (tone: "coral" | "steel" | "emerald") => {
+      const drawPad = (tone: "aqua" | "steel" | "emerald") => {
         const e = { x: mesh[cursor], y: mesh[cursor + 1], z: mesh[cursor + 2] }, charge = mesh[cursor + 3];
         cursor += 4;
         if (e.z <= 0.14) return;
@@ -1819,7 +1795,7 @@ export class CodexJellyfishRenderer {
           ctx.fill();
         }
         ctx.globalAlpha = (0.90 + 0.10 * lit) * limb * alpha;
-        ctx.fillStyle = lit > 0.55 ? "#FFFFFF" : "#F8FAFC";
+        ctx.fillStyle = lit > 0.55 ? ink("bright") : blend("bright", "muted", .08);
         ctx.strokeStyle = lit > 0.45 ? currentArcColor(tone) : padStroke(tone);
         ctx.lineWidth = traceSize(0.75 + lit * 0.35);
         ctx.beginPath();
@@ -1833,7 +1809,7 @@ export class CodexJellyfishRenderer {
         const n = tr.pts3d.length;
         const offset = cursor;
         cursor += 4 * n;
-        const baseWidthPx = tr.isBranch ? 0.72 : tr.tone === "coral" ? 0.96 : 0.88;
+        const baseWidthPx = tr.isBranch ? 0.72 : tr.tone === "aqua" ? 0.96 : 0.88;
         const arcColor = currentArcColor(tr.tone);
 
         for (let k = 0; k < n - 1; k++) {
@@ -1844,7 +1820,7 @@ export class CodexJellyfishRenderer {
           const baseA = (isDarkTheme ? (tr.isBranch ? 0.44 : 0.56) : (tr.isBranch ? 0.76 : 0.88)) * limb * alpha * circuitDim;
           if (baseA < 0.02) continue;
           ctx.globalAlpha = baseA;
-          ctx.strokeStyle = mood === "error" ? (isDarkTheme ? "#e0643a" : "#c2410c") : ext || mood === "wait" ? (isDarkTheme ? "#c08a2a" : "#a86f14") : isDarkTheme ? "rgba(110, 138, 158, 0.86)" : toneRgb(tr.tone, u);
+          ctx.strokeStyle = mood === "error" ? ink("red") : ext || mood === "wait" ? ink("orange") : isDarkTheme ? ink("muted", 0.86) : toneRgb(tr.tone, u);
           ctx.lineWidth = traceSize(isDarkTheme ? (tr.isBranch ? 0.65 : 0.75) : baseWidthPx);
           ctx.beginPath();
           ctx.moveTo(mesh[j] * R, mesh[j + 1] * R);
@@ -1866,7 +1842,7 @@ export class CodexJellyfishRenderer {
             // Razor-thin hot white electric core right at the current packet crest
             if (charge > 0.56) {
               ctx.globalAlpha = Math.min(1, (charge - 0.42) * 1.65) * limb * alpha;
-              ctx.strokeStyle = "#FFFFFF";
+              ctx.strokeStyle = ink("bright");
               ctx.lineWidth = traceSize(Math.max(0.42, baseWidthPx * 0.52));
               ctx.beginPath();
               ctx.moveTo(mesh[j] * R, mesh[j + 1] * R);
@@ -1885,9 +1861,9 @@ export class CodexJellyfishRenderer {
     {
       const irisEdge = R * 0.44;
       const halo = ctx.createRadialGradient(gaze.offsetX, gaze.offsetY, irisEdge * 0.88, gaze.offsetX, gaze.offsetY, irisEdge * 1.48);
-      halo.addColorStop(0, "rgba(28, 184, 152, 0.24)");
-      halo.addColorStop(0.5, "rgba(42, 138, 168, 0.10)");
-      halo.addColorStop(1, "rgba(42, 138, 168, 0)");
+      halo.addColorStop(0, ink("green", 0.24));
+      halo.addColorStop(0.5, ink("cyan", 0.10));
+      halo.addColorStop(1, ink("cyan", 0));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -1909,7 +1885,12 @@ export class CodexJellyfishRenderer {
     // The mechanical aperture briefly contracts within its titanium bezel.
     // This leaves every sclera circuit and the tracked gaze point intact.
     pupilTarget *= 1 - 0.72 * this.aperture;
-    const pupilR = irisR * Math.max(moodP === "pending" ? 0.1 : 0.14, Math.min(0.9, pupilTarget));
+    const restingRatio = Math.max(moodP === "pending" ? 0.1 : 0.14, Math.min(0.9, pupilTarget));
+    const pupilR = irisR * restingRatio * this.irisScale;
+    if (this.discoveryFrame) {
+      this.discoveryFrame.restingRatio = restingRatio;
+      this.discoveryFrame.pupilRatio = restingRatio * this.irisScale;
+    }
     const pupilLoad = Math.max(0, Math.min(1, (pupilRatio - 0.17) / 0.63));
 
     ctx.save();
@@ -1923,18 +1904,18 @@ export class CodexJellyfishRenderer {
     // tiny involuntary movements can change the angle by almost a half turn.
     ctx.rotate(-gaze.angle);
 
-    // Dark titanium outer mechanical iris bezel ring (#1e2a36) with precision gear notches
+    // Dark titanium outer mechanical iris bezel ring with precision gear notches
     const bezelOuterR = irisR * 1.17;
     const bezelInnerR = irisR * 1.01;
     ctx.globalAlpha = 0.96 * alpha;
-    ctx.fillStyle = "#1E2A36";
+    ctx.fillStyle = blend("shade", "blue", .15);
     ctx.beginPath();
     ctx.arc(0, 0, bezelOuterR, 0, Math.PI * 2);
     ctx.fill();
 
     // Fine metallic titanium ring lines + 24 gear notches
     ctx.globalAlpha = 0.72 * alpha;
-    ctx.strokeStyle = "#647C8F";
+    ctx.strokeStyle = blend("muted", "blue", .19);
     ctx.lineWidth = 0.75;
     ctx.beginPath();
     ctx.arc(0, 0, bezelOuterR - 0.5, 0, Math.PI * 2);
@@ -1944,7 +1925,7 @@ export class CodexJellyfishRenderer {
     ctx.stroke();
     if (!compactLod) {
       ctx.globalAlpha = 0.52 * alpha;
-      ctx.strokeStyle = "#94B3C7";
+      ctx.strokeStyle = blend("bright", "blue", .42);
       ctx.lineWidth = 0.65;
       ctx.beginPath();
       for (let g = 0; g < 24; g++) {
@@ -1957,15 +1938,12 @@ export class CodexJellyfishRenderer {
 
     // Rich jewel-like emerald-turquoise iris body
     const irisGrad = ctx.createRadialGradient(0, 0, pupilR * 0.82, 0, 0, irisR);
-    const irisStops: Record<string, [string, string, string, string]> = {
-      think: ["#BAE6FD", "#38BDF8", "#1D6FB8", "#1E3A5F"],
-      wait: ["#B8862F", "#8A5E14", "#5E3F0C", "#3B2A0A"],
-      error: ["#FCA5A5", "#EF4444", "#B91C1C", "#5F1D1D"],
-      command: ["#E0E7FF", "#A5B4FC", "#6366F1", "#3730A3"],
-      cancelled: ["#E2E8F0", "#94A3B8", "#64748B", "#334155"],
-      pending: ["#FDE68A", "#FBBF24", "#B7791F", "#6B4A12"],
-    };
-    const st4 = irisStops[moodP] ?? ["#5EEAD4", "#14B8A6", "#0D7A70", "#3D627A"];
+    const moodTone = moodP === "think" ? "cyan" : moodP === "command" ? "blue"
+      : moodP === "error" ? "red" : moodP === "wait" || moodP === "pending" ? "orange"
+      : moodP === "cancelled" ? "muted" : null;
+    const iris = moodTone ?? "cyan";
+    const st4 = [blend(iris, "bright", .64), ink(iris), blend(iris, "shade", .36),
+      blend(moodTone ?? "green", "shade", .62)];
     irisGrad.addColorStop(0.0, st4[0]);
     irisGrad.addColorStop(0.28, st4[1]);
     irisGrad.addColorStop(0.70, st4[2]);
@@ -1984,9 +1962,9 @@ export class CodexJellyfishRenderer {
       const rIn = pupilR * (1.02 + (f % 3) * 0.05);
       const rOut = irisR * (0.80 + (f % 3) * 0.07);
       ctx.globalAlpha = Math.min(1, (f % 3 === 0 ? 0.78 : 0.46) * (1 + 0.35 * pupilLoad)) * alpha;
-      ctx.strokeStyle = moodP !== "none" && irisStops[moodP]
+      ctx.strokeStyle = moodTone
         ? (f % 4 === 0 ? st4[0] : f % 2 === 0 ? st4[1] : st4[2])
-        : f % 4 === 0 ? "#5EFCE8" : f % 2 === 0 ? "#22D3A8" : "#0A5F58";
+        : f % 4 === 0 ? blend("cyan", "bright", .44) : f % 2 === 0 ? ink("green") : blend("green", "shade", .48);
       ctx.lineWidth = f % 3 === 0 ? 0.72 : 0.48;
       ctx.beginPath();
       ctx.moveTo(Math.cos(ang) * rIn, Math.sin(ang) * rIn);
@@ -2000,7 +1978,7 @@ export class CodexJellyfishRenderer {
         const a = sp * 2.39996;
         const rr = pupilR + (irisR - pupilR) * (0.22 + ((sp * 37) % 100) / 180);
         ctx.globalAlpha = (0.55 + 0.35 * Math.sin(perfNow * 0.003 + sp)) * alpha;
-        ctx.fillStyle = moodP !== "none" && irisStops[moodP] ? st4[0] : sp % 2 === 0 ? "#D1FAE5" : "#5EEAD4";
+        ctx.fillStyle = moodTone ? st4[0] : sp % 2 === 0 ? blend("green", "bright", .80) : blend("cyan", "bright", .42);
         ctx.beginPath();
         ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, 0.55, 0, Math.PI * 2);
         ctx.fill();
@@ -2012,7 +1990,7 @@ export class CodexJellyfishRenderer {
     const [tr, tg, tb] = pupilTintRgb;
     ctx.globalAlpha = (0.62 + 0.24 * beat) * alpha;
     // Section 22: the collarette follows the iris state colour.
-    ctx.strokeStyle = moodP === "error" ? "#FECACA" : moodP === "wait" ? "#D9A441" : moodP === "pending" ? "#FDE68A" : moodP === "think" ? "#BAE6FD" : "#99F6E4";
+    ctx.strokeStyle = st4[0];
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.arc(0, 0, pupilR * 1.15, 0, Math.PI * 2);
@@ -2025,18 +2003,15 @@ export class CodexJellyfishRenderer {
     ctx.globalAlpha = 0.99 * alpha;
     if (tintAmt > 0.04) {
       const pGrad = ctx.createRadialGradient(pupilX, pupilY, pupilR * 0.08, pupilX, pupilY, pupilR);
-      const cr = Math.round(5 + (Math.min(255, tr + 38) - 5) * tintAmt);
-      const cg = Math.round(8 + (Math.min(255, tg + 38) - 8) * tintAmt);
-      const cb = Math.round(15 + (Math.min(255, tb + 38) - 15) * tintAmt);
-      const er = Math.round(5 + (tr * 0.58 - 5) * tintAmt);
-      const eg = Math.round(8 + (tg * 0.58 - 8) * tintAmt);
-      const eb = Math.round(15 + (tb * 0.58 - 15) * tintAmt);
-      pGrad.addColorStop(0.0, `rgb(${cr}, ${cg}, ${cb})`);
-      pGrad.addColorStop(0.62, `rgb(${Math.round(tr * tintAmt + 5 * (1 - tintAmt))}, ${Math.round(tg * tintAmt + 8 * (1 - tintAmt))}, ${Math.round(tb * tintAmt + 15 * (1 - tintAmt))})`);
-      pGrad.addColorStop(1.0, `rgb(${er}, ${eg}, ${eb})`);
+      const [r0, g0, b0] = triplet("shade");
+      const [hr, hg, hb] = triplet("bright");
+      const channel = (floor: number, tint: number) => floor + (tint - floor) * tintAmt;
+      pGrad.addColorStop(0.0, paintHex(channel(r0, tr * .8 + hr * .2), channel(g0, tg * .8 + hg * .2), channel(b0, tb * .8 + hb * .2)));
+      pGrad.addColorStop(0.62, paintHex(channel(r0, tr), channel(g0, tg), channel(b0, tb)));
+      pGrad.addColorStop(1.0, paintHex(channel(r0, tr * .58), channel(g0, tg * .58), channel(b0, tb * .58)));
       ctx.fillStyle = pGrad;
     } else {
-      ctx.fillStyle = "#05080F";
+      ctx.fillStyle = ink("shade");
     }
     ctx.beginPath();
     ctx.arc(pupilX, pupilY, pupilR, 0, Math.PI * 2);
@@ -2044,7 +2019,7 @@ export class CodexJellyfishRenderer {
 
     if (this.externalRepo && moodP !== "error" && moodP !== "pending" && moodP !== "wait") {
       ctx.globalAlpha = 0.95 * alpha;
-      ctx.strokeStyle = isDarkTheme ? "#FBBF24" : "#D97706";
+      ctx.strokeStyle = ink("orange");
       ctx.lineWidth = 1.6;
       ctx.lineCap = "butt";
       ctx.beginPath();
@@ -2066,14 +2041,14 @@ export class CodexJellyfishRenderer {
       ctx.arc(0, 0, irisR, 0, Math.PI * 2);
       ctx.clip();
       ctx.globalAlpha = 0.42 * alpha;
-      ctx.fillStyle = "#1C1206";
+      ctx.fillStyle = ink("shade");
       ctx.fillRect(-irisR, -irisR, irisR * 2, irisR);
       ctx.restore();
     }
 
     // Crisp top-left corneal highlight dot (stays aligned to top-left light source)
     ctx.globalAlpha = 0.95 * alpha;
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = ink("bright");
     ctx.beginPath();
     ctx.arc(-irisR * 0.34, -irisR * 0.34, 1.75 * EYE_K, 0, Math.PI * 2);
     ctx.fill();
@@ -2087,9 +2062,9 @@ export class CodexJellyfishRenderer {
 
     // Subtle lower-right porcelain shading vignette inside sphere clip for 3D depth
     const shadeGrad = ctx.createRadialGradient(-R * 0.38, -R * 0.38, R * 0.55, 0, 0, R);
-    shadeGrad.addColorStop(0.0, "rgba(255, 255, 255, 0.0)");
-    shadeGrad.addColorStop(0.75, "rgba(148, 163, 184, 0.08)");
-    shadeGrad.addColorStop(1.0, "rgba(100, 116, 139, 0.16)");
+    shadeGrad.addColorStop(0.0, ink("bright", 0.0));
+    shadeGrad.addColorStop(0.75, ink("faint", 0.08));
+    shadeGrad.addColorStop(1.0, ink("faint", 0.16));
     ctx.globalAlpha = alpha;
     ctx.fillStyle = shadeGrad;
     ctx.beginPath();
@@ -2106,14 +2081,14 @@ export class CodexJellyfishRenderer {
       ctx.arc(gaze.offsetX, gaze.offsetY, R * 0.44 * 1.2, 0, Math.PI * 2, true);
       ctx.clip("evenodd");
     };
-    const bounceRgb = moodB === "error" ? "248, 113, 113" : moodB === "wait" ? "184, 134, 47" : moodB === "pending" ? "251, 191, 36" : null;
+    const bounceRgb = moodB === "error" ? channels("red") : moodB === "wait" || moodB === "pending" ? channels("orange") : null;
     if (isDarkTheme) {
       ctx.save();
       keepOffIris();
       const bounceGrad = ctx.createRadialGradient(R * 0.48, R * 0.48, R * 0.12, R * 0.34, R * 0.34, R * 0.92);
-      bounceGrad.addColorStop(0.0, bounceRgb ? "rgba(" + bounceRgb + ", 0.55)" : "rgba(120, 220, 245, 0.55)");
-      bounceGrad.addColorStop(0.45, bounceRgb ? "rgba(" + bounceRgb + ", 0.18)" : "rgba(120, 220, 245, 0.18)");
-      bounceGrad.addColorStop(1.0, "rgba(120, 220, 245, 0.0)");
+      bounceGrad.addColorStop(0.0, bounceRgb ? tint(bounceRgb, 0.55) : ink("cyan", 0.55));
+      bounceGrad.addColorStop(0.45, bounceRgb ? tint(bounceRgb, 0.18) : ink("cyan", 0.18));
+      bounceGrad.addColorStop(1.0, ink("cyan", 0.0));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = bounceGrad;
       ctx.beginPath();
@@ -2126,7 +2101,7 @@ export class CodexJellyfishRenderer {
     ctx.save();
     ctx.rotate(-0.62);
     ctx.globalAlpha = (isDarkTheme ? 0.58 : 0.42) * alpha;
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = ink("bright");
     ctx.beginPath();
     ctx.ellipse(-R * 0.28, -R * 0.56, R * 0.26, R * 0.082, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -2137,7 +2112,7 @@ export class CodexJellyfishRenderer {
       ctx.save();
       keepOffIris();
       ctx.globalAlpha = 0.62 * alpha;
-      ctx.strokeStyle = bounceRgb ? "rgba(" + bounceRgb + ", 0.72)" : "rgba(94, 252, 232, 0.72)";
+      ctx.strokeStyle = bounceRgb ? tint(bounceRgb, 0.72) : ink("cyan", 0.72);
       ctx.lineWidth = 1.65;
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -2145,9 +2120,9 @@ export class CodexJellyfishRenderer {
       ctx.stroke();
 
       const bounceGrad = ctx.createRadialGradient(R * 0.42, R * 0.46, R * 0.05, R * 0.42, R * 0.46, R * 0.68);
-      bounceGrad.addColorStop(0, bounceRgb ? "rgba(" + bounceRgb + ", 0.28)" : "rgba(94, 252, 232, 0.28)");
-      bounceGrad.addColorStop(0.55, bounceRgb ? "rgba(" + bounceRgb + ", 0.10)" : "rgba(34, 211, 168, 0.10)");
-      bounceGrad.addColorStop(1, bounceRgb ? "rgba(" + bounceRgb + ", 0)" : "rgba(34, 211, 168, 0)");
+      bounceGrad.addColorStop(0, bounceRgb ? tint(bounceRgb, 0.28) : ink("cyan", 0.28));
+      bounceGrad.addColorStop(0.55, bounceRgb ? tint(bounceRgb, 0.10) : ink("green", 0.10));
+      bounceGrad.addColorStop(1, bounceRgb ? tint(bounceRgb, 0) : ink("green", 0));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = bounceGrad;
       ctx.beginPath();
@@ -2160,7 +2135,7 @@ export class CodexJellyfishRenderer {
 
     // 4. Crisp subtle cool-gray / ice-cyan rim highlight around sphere circumference
     ctx.globalAlpha = (isDarkTheme ? 0.80 : 0.64) * alpha;
-    ctx.strokeStyle = isDarkTheme ? "rgba(165, 225, 245, 0.72)" : "#94A3B8";
+    ctx.strokeStyle = isDarkTheme ? ink("cyan", 0.72) : ink("muted");
     ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.arc(0, 0, R, 0, Math.PI * 2);
@@ -2177,7 +2152,7 @@ export class CodexJellyfishRenderer {
       const sweep = floats(2);
       kernel().eye_radar(this.simTime, +(moodR === "command"), +(moodR === "think"));
       const radarRot = sweep[0], marker = sweep[1];
-      const amber = isDarkTheme ? "#FBBF24" : "#D97706";
+      const amber = ink("orange");
       ctx.save();
       if (moodR === "wait") {
         // sparse amber dots
@@ -2192,17 +2167,17 @@ export class CodexJellyfishRenderer {
       } else if (moodR === "complete") {
         const k = Math.max(0, Math.min(1, (perfNow - this.completeAt) / 800));
         ctx.globalAlpha = (k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4) * alpha;
-        ctx.strokeStyle = isDarkTheme ? "#34D399" : "#059669";
+        ctx.strokeStyle = ink("green");
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(0, 0, R * 1.2, 0, Math.PI * 2);
         ctx.stroke();
       } else {
         ctx.rotate(radarRot);
-        const ringCol = moodR === "summon" ? (isDarkTheme ? "#67E8F9" : "#06B6D4")
+        const ringCol = moodR === "summon" ? (ink("cyan"))
           : moodR === "pending" ? amber
           : extR ? amber
-          : isDarkTheme ? "rgba(160, 215, 235, 0.75)" : "rgba(71, 85, 105, 0.65)";
+          : isDarkTheme ? ink("cyan", 0.75) : ink("muted", 0.65);
         ctx.globalAlpha = (moodR === "summon" ? 0.95 : isDarkTheme ? 0.42 + 0.24 * this.radarExpand : 0.30 + 0.20 * this.radarExpand) * alpha;
         ctx.strokeStyle = ringCol;
         ctx.lineWidth = moodR === "summon" ? 1.6 : 0.85;
@@ -2226,7 +2201,7 @@ export class CodexJellyfishRenderer {
         ctx.stroke();
 
         ctx.globalAlpha = (moodR === "summon" ? 1 : 0.65 + 0.22 * this.radarExpand) * alpha;
-        ctx.strokeStyle = moodR === "summon" ? (isDarkTheme ? "#67E8F9" : "#06B6D4") : moodR === "pending" || extR ? amber : "#22D3A8";
+        ctx.strokeStyle = moodR === "summon" ? (ink("cyan")) : moodR === "pending" || extR ? amber : ink("green");
         ctx.lineWidth = moodR === "summon" ? 2 : 1.25;
         ctx.lineCap = "round";
         const arcSpan = 0.36;
@@ -2239,7 +2214,7 @@ export class CodexJellyfishRenderer {
         if (moodR === "command") {
           // Opposed escapements mark a live tool without implying file I/O.
           ctx.globalAlpha = 0.95 * alpha;
-          ctx.strokeStyle = isDarkTheme ? "#C7D2FE" : "#4F46E5";
+          ctx.strokeStyle = ink("blue");
           ctx.lineWidth = 2.25;
           for (let i = 0; i < 2; i++) {
             const a = marker + i * Math.PI;
@@ -2251,7 +2226,7 @@ export class CodexJellyfishRenderer {
           // A collapsing broken ring contrasts with the expanding success pulse.
           const rest = Math.max(0, 1 - (perfNow - this.completeAt) / 950);
           ctx.globalAlpha = rest * alpha;
-          ctx.strokeStyle = isDarkTheme ? "#CBD5E1" : "#475569";
+          ctx.strokeStyle = ink("muted");
           ctx.lineWidth = 2;
           ctx.setLineDash([3, 4]);
           ctx.beginPath();
@@ -2260,7 +2235,7 @@ export class CodexJellyfishRenderer {
         } else if (moodR === "think") {
           // One slower arc across the top for reasoning.
           ctx.globalAlpha = 0.95 * alpha;
-          ctx.strokeStyle = isDarkTheme ? "#7DD3FC" : "#2563EB";
+          ctx.strokeStyle = ink("cyan");
           ctx.lineWidth = 2.4;
           ctx.beginPath();
           ctx.arc(0, 0, radarR + 1.5, marker, marker + 0.9);
@@ -2273,7 +2248,7 @@ export class CodexJellyfishRenderer {
     // 5. Alert / Handover status outer precision ring (only when alert or handover active)
     if (gateMode === "alert" && this.eyeMood !== "wait" && this.state !== "waiting") {
       ctx.globalAlpha = (0.55 + 0.38 * beat) * alpha;
-      ctx.strokeStyle = P.red;
+      ctx.strokeStyle = this.state === "error" || this.eyeMood === "error" || this.protectedSignal ? P.red : ink("orange");
       ctx.lineWidth = 1.75;
       ctx.setLineDash([4.5, 3.5]);
       ctx.beginPath();
@@ -2329,8 +2304,10 @@ export class CodexJellyfishRenderer {
    * BEFORE labels & blood-droplet pulses read getBrainScreenPoint()/getPupilScreenPoint() — zero 1-frame lag!
    */
   public step(opts: {
+    discovery?: DiscoveryCue;
     /** Only the active patrol's visible vessels, in their actual draw order. */
     patrolNodeIds?: readonly string[];
+    cameraOrigin?: ScreenPoint | null;
     perfNow: number;
     nowMs: number;
     isDarkTheme: boolean;
@@ -2340,6 +2317,15 @@ export class CodexJellyfishRenderer {
     graphScale: number;
   }): boolean {
     this.pendingDraw = null;
+    const cue = opts.discovery && !this.hasWork(opts.nowMs) && !this.manualFocus && !this.followLocked
+      ? opts.discovery : undefined;
+    const previousCue = this.discoveryFrame;
+    this.discoveryFrame = null;
+    this.irisScale = 1;
+    if (cue) {
+      this.active = true;
+      this.idleSince = opts.nowMs;
+    }
     if (!this.active) return false;
     if (!this.appearAlpha) this.harvestAngle = this.pausedBearing = NaN;
     const { perfNow, nowMs, isDarkTheme, width, height, coords, graphScale } = opts;
@@ -2420,7 +2406,7 @@ export class CodexJellyfishRenderer {
       if (!nodeId) continue;
       const pt = coords.get(nodeId);
       if (!pt) continue;
-      if (pt.x < -40 || pt.x > width + 40 || pt.y < -40 || pt.y > height + 40) continue;
+      if (!this.followLocked && (pt.x < -40 || pt.x > width + 40 || pt.y < -40 || pt.y > height + 40)) continue;
       const existing = resolvedMap.get(nodeId);
       if (!existing || modePriority(t.mode) > modePriority(existing.mode)) {
         resolvedMap.set(nodeId, {
@@ -2442,7 +2428,25 @@ export class CodexJellyfishRenderer {
     this.currentScale = s;
 
     // Pan/zoom immunity: move all physics anchors rigidly with the graph camera BEFORE comparing targets.
-    this.compensateCamera(coords, gs);
+    const origin = opts.cameraOrigin;
+    if (origin && Number.isFinite(origin.x + origin.y)) {
+      // A real transform also works with one file, moving stars and delayed
+      // PIXI redraws. Never integrate orbital motion into the camera itself.
+      const prev = this.camOrigin;
+      const k = this.camScale > 0 ? gs / this.camScale : 1;
+      if (prev && this.initializedPos) {
+        const tx = origin.x - k * (prev.x + this.pendingNudgeX);
+        const ty = origin.y - k * (prev.y + this.pendingNudgeY);
+        if (k !== 1 || Math.abs(tx) + Math.abs(ty) > 1e-6) this.applyCameraTransform(k, tx, ty);
+      }
+      this.camOrigin = origin;
+      this.camScale = gs;
+      this.camIds.length = 0;
+      this.pendingNudgeX = this.pendingNudgeY = 0;
+    } else {
+      this.camOrigin = null;
+      this.compensateCamera(coords, gs);
+    }
 
     const { cluster, cx, cy } = this.pickClusterAndCentroid(allResolved, coords, width, height, gs);
     this.lastResolved = cluster;
@@ -2467,7 +2471,12 @@ export class CodexJellyfishRenderer {
     let wantX = cx;
     let wantY = cy;
     let curiousGaze: ScreenPoint | null = null;
-    if (cluster.length === 0 && onDuty && this.initializedPos) {
+    if (cue && !coords.size) {
+      // In an empty vault there is no graph point to orbit. Keep clear of the
+      // centre and the right-hand controls without generating a note target.
+      wantX = width * 0.31;
+      wantY = height * 0.5;
+    } else if (cluster.length === 0 && onDuty && this.initializedPos) {
       // No observed file: never pick an unrelated note as a stand-in.
       wantX = this.body.x;
       wantY = this.body.y;
@@ -2585,7 +2594,7 @@ export class CodexJellyfishRenderer {
       kernel().eye_harvest(connected.length, eyeR, this.harvestAngle,
         this.initializedPos ? this.body.x : NaN, this.initializedPos ? this.body.y : NaN,
         gazeDt, current, pass.elapsed,
-        !this.followLocked ? width : 0, height, +patrolling, this.simTime - this.harvestSince, this.gazeTime);
+        !this.followLocked ? width : -width, height, +patrolling, this.simTime - this.harvestSince, this.gazeTime);
       wantX = data[0]; wantY = data[1];
       this.harvestAngle = data[2];
       fixation = connected[data[3]];
@@ -2648,7 +2657,11 @@ export class CodexJellyfishRenderer {
       startY = wantY;
     }
 
-    if (keepInView) {
+    if (cue && !coords.size) {
+      startX = wantX;
+      startY = wantY;
+    }
+    if (keepInView || cue) {
       wantX = kernel().eye_axis(wantX, eyeR, width);
       wantY = kernel().eye_axis(wantY, eyeR, height);
       startX = kernel().eye_axis(startX, eyeR, width);
@@ -3000,6 +3013,37 @@ export class CodexJellyfishRenderer {
     // Build final gaze directly from normalized offset (no second compression)
     let gxN = this.gazeNormX + microX;
     let gyN = this.gazeNormY + microY;
+    if (cue) {
+      if (!previousCue || previousCue.phase !== cue.phase || previousCue.hostId !== cue.hostId) {
+        this.discoveryFromX = this.gazeNormX;
+        this.discoveryFromY = this.gazeNormY;
+      }
+      const motion = floats(4);
+      kernel().host_gaze(+(cue.phase === "sweep"), cue.progress, this.discoveryFromX, this.discoveryFromY,
+        (cue.target?.x ?? drawX) - drawX, (cue.target?.y ?? drawY) - drawY, +cue.reduced);
+      this.saccadeActive = false;
+      this.gazeGoalKey = "host";
+      gxN = this.gazeNormX = motion[0];
+      gyN = this.gazeNormY = motion[1];
+      this.irisScale = motion[2];
+      this.discoveryFrame = {
+        ...cue, origin: { x: drawX, y: drawY }, gazeAngle: Math.atan2(gyN, gxN),
+        restingRatio: this.pupilRatio, pupilRatio: this.pupilRatio * motion[2], intensity: motion[3],
+      };
+    }
+    this.operationFocus=undefined;
+    const arms=this.operationInput;
+    if(arms&&!this.isTest&&!this.replayActive&&!this.beforeTimeline){
+      const jobs=arms.jobs.filter(v=>!!v.path&&arms.coords.has(v.path));
+      const focus=jobs.length?jobs[Math.floor(nowMs/1400)%jobs.length]:arms.recent;
+      const pt=focus?.path?arms.coords.get(focus.path):undefined;
+      if(focus?.path&&pt){
+        const dx=pt.x-drawX,dy=pt.y-drawY;
+        const aim=this.lookNorm(dx,dy,s);
+        gxN=aim.x;gyN=aim.y;
+        this.operationFocus={path:focus.path,source:focus.actor,angle:Math.atan2(dy,dx),point:{x:pt.x,y:pt.y}};
+      }
+    }
     const gMag = Math.hypot(gxN, gyN);
     if (gMag > 1) {
       gxN /= gMag;
@@ -3009,7 +3053,7 @@ export class CodexJellyfishRenderer {
 
     const normDist = Math.min(1, Math.hypot(gxN, gyN));
     if (this.simTime > this.blinkAt + 0.238) this.blinkAt = this.simTime + 3.3 + 3.2 * this.nextIdleRand();
-    this.aperture = startled || this.eyeMood === "wait" ? 0 : kernel().eye_lid(this.simTime - this.blinkAt);
+    this.aperture = cue || startled || this.eyeMood === "wait" ? 0 : kernel().eye_lid(this.simTime - this.blinkAt);
     const finalGaze: EyeballGazeState = {
       offsetX: gxN * maxOffLocal,
       offsetY: gyN * maxOffLocal,
@@ -3025,7 +3069,7 @@ export class CodexJellyfishRenderer {
     this.heartbeatPhase += dt * (this.eyeMood === "think" ? 2.35 : this.eyeMood === "command" ? 4.35 : isWorking ? 3.8 : 1.7);
     const beat = evalHeartbeatDoublePeak(this.heartbeatPhase);
 
-    const P = isDarkTheme ? PAL.dark : PAL.light;
+    const P = eyePalette;
     const gateMode: CodexGateMode =
       this.hasAlert || (onDuty && this.state === "error")
         ? "alert"
@@ -3170,6 +3214,14 @@ export class CodexJellyfishRenderer {
       }
     }
 
+    const ops=this.operationInput;
+    const controlled=ops && !this.replayActive && !this.beforeTimeline && !this.isTest;
+    const drawnCount=controlled?ops.jobs.length:cluster.filter(t=>this.vesselStyleFor(t)!==null).length;
+    if(controlled){
+      this.lastTentacleCurves.clear();
+      this.operations.draw(ctx,ops,{x:drawX,y:drawY},EYEBALL_R*s,alpha,perfNow,isDarkTheme,this.nodeRadii,this.lastTentacleCurves);
+    }else{
+    if(this.operations.rendered.length)this.operations.reset();
     // 1. Grapple blood vessel during cast/latch/pull
     if (
       grappleReach > 0.02 &&
@@ -3191,11 +3243,10 @@ export class CodexJellyfishRenderer {
       );
     }
 
-    // 2. Active node-grabbing blood vessels (strictly split: Artery Red = SEND/WRITE outward, Vein Blue = RECEIVE/READ inward)
+    // 2. Active node-grabbing blood vessels (strictly split: write outward, read inward)
     //    Section 17: only write / read vessels here. Thinking, waiting, error / protected hit and
     //    pending confirmation are expressed by the eyeball itself (section 18), never by a vessel.
     this.lastTentacleCurves.clear();
-    const drawnCount = cluster.filter((t) => this.vesselStyleFor(t) !== null).length;
     // Retracting vessels: drawn shrinking back along the same curve toward the root.
     for (const rt of this.retracting) {
       if (!rt.style || rt.retractAt === undefined) continue;
@@ -3299,7 +3350,7 @@ export class CodexJellyfishRenderer {
       });
       const touch = rec.touchedAt;
       if (touch !== undefined && perfNow - touch < 320) {
-        const hue = style === "read" ? (isDarkTheme ? "#7dd3fc" : "#0284c7") : (isDarkTheme ? "#ff9aa8" : "#d01c45");
+        const hue = ink(style === "read" ? "cyan" : "blue");
         const radius = body ?? 11 * s;
         drawTouchFlash(ctx, target.pt, radius, perfNow - touch, hue, alpha);
         drawContactLight(ctx, target.pt, radius, perfNow - touch, hue, alpha, this.reduceContacts);
@@ -3310,6 +3361,7 @@ export class CodexJellyfishRenderer {
       if (!cluster.some((c) => c.nodeId === id)) this.errorFlashAt.delete(id);
     }
 
+    }
     // 3. Trailing vessels removed; keep only active node-connection vessels and the eyeball.
 
     // Workload-driven pupil reflex (asymmetric damping: dilate tau 0.35s, constrict tau 0.9s)
@@ -3378,7 +3430,7 @@ export class CodexJellyfishRenderer {
       ctx.save();
       const br = EYEBALL_R + 8;
       const arm = Math.max(6, EYEBALL_R * 0.32);
-      ctx.strokeStyle = isDarkTheme ? "#38bdf8" : "#2563eb";
+      ctx.strokeStyle = ink("cyan");
       ctx.lineWidth = 2;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";

@@ -163,9 +163,9 @@ test("phase 2: load / quota ring ratio and colors", () => {
   assert.equal(E.computeLoadRatio({ activeTargets: 3, capacity: 6 }), 0.5);
   assert.equal(E.computeLoadRatio({ activeTargets: 30, capacity: 6 }), 1);
   assert.equal(E.computeLoadRatio({ activeTargets: 0, quotaUsed: 90, quotaLimit: 100 }), 0.9);
-  assert.equal(E.loadRingColor(0.2), "#0891b2");
-  assert.equal(E.loadRingColor(0.7), "#f59e0b");
-  assert.equal(E.loadRingColor(0.9), "#e11d48");
+  assert.equal(E.loadRingColor(0.2), "var(--color-cyan)");
+  assert.equal(E.loadRingColor(0.7), "var(--color-yellow)");
+  assert.equal(E.loadRingColor(0.9), "var(--color-orange)");
 });
 
 test("phase 2: tracker records beams and arcs, expires them, exposes bundle details", () => {
@@ -223,22 +223,22 @@ test("phase 2: module bundles for the browser (no node builtins)", async () => {
   assert.equal(typeof B.layoutGroups, "function");
 });
 
-test("phase 2: wiring present in dock, overlay, settings; version stays 0.16.2; no purple", () => {
+test("phase 2: wiring present in dock, overlay, settings; version stays 0.19.0; no purple", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const dock = rd("src/dockPanel.ts");
   assert.ok(dock.includes("applyPhase2Layout"));
   assert.ok(dock.includes("t1p-p2-blocked"));
   assert.ok(dock.includes("t1p-p2-load"));
-  assert.ok(dock.includes("phase2DisplayAgents"));
+  assert.ok(dock.includes("getActiveAgents"));
   const ov = rd("src/nativeGraphOverlay.ts");
   assert.ok(ov.includes("renderPhase2Visuals"));
   assert.ok(ov.includes("handlePhase2CapsuleClick"));
   assert.ok(ov.includes("recordPhase2"));
-  assert.ok(ov.includes("getDomainFolders"));
+  assert.ok(!dock.includes("getDomainFolders"));
   const st = rd("src/settings.ts");
   for (const k of ["phase2GroupedBar", "phase2WorkflowBeams", "phase2BeamAggregation", "phase2DispatchArcs", "phase2BlockedBadge", "phase2LoadRing"]) assert.ok(st.includes(k), k);
-  for (const s of E.ACTOR_SOURCES) assert.ok(st.includes("ACTOR_SOURCES"), s);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.16.2");
+  assert.ok(st.includes("eventsEnabled") && !st.includes("addAgent"));
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.19.0");
   const css = rd("styles.css");
   assert.ok(dock.includes('cls: "t1p-p2-avatar-wrap"'), "avatar wrapper");
   assert.ok(/\.t1p-p2-avatar-wrap \{[^}]*position: relative;/.test(css), "wrapper relative");
@@ -249,7 +249,7 @@ test("phase 2: wiring present in dock, overlay, settings; version stays 0.16.2; 
   assert.ok(!purple.test(p2.replace(/zero purple/g, "")), "no purple in phase 2 css");
   const eco = rd("src/phase2Ecosystem.ts");
   assert.ok(!purple.test(eco), "no purple in phase 2 ecosystem code");
-  const dStart = dock.indexOf("  private phase2DisplayAgents(");
+  const dStart = dock.indexOf("  private phase2StatusOf(");
   const dEnd = dock.indexOf("  private rebuildCardsIfNeeded(", dStart);
   assert.ok(dStart > 0 && dEnd > dStart, "phase 2 dock block located");
   const dockSrc = dock.slice(dStart, dEnd);

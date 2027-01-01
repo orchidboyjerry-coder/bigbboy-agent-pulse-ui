@@ -38,16 +38,20 @@ buffer!(bytes, WIRE, u8, bytes_mut);
 
 pub(crate) fn request(op: &str, args: Value) -> Option<Value> {
     match op {
+        op if op.starts_with("trace-") => crate::trace::plan(op, &args),
+        "host-list" | "host-facts" | "openai-owner" => crate::discovery::plan(op, &args),
+        "hand-event" => crate::hand::event(&args),
         "abi" => Some(Value::from(7)),
         "policies" => Some(crate::guard::policies()),
-        "hint" => Some(Value::from(crate::status::hint(
-            args[0].as_str()?,
-            args[1].as_array()?,
-        ))),
-        "artifact" | "destination" => crate::artifact::plan(op, &args),
+        "destination" => crate::artifact::destination_request(&args),
         "read-open" => crate::insights::read_open(&args),
         "alerts" => crate::status::alerts(&args),
         "repair-catalog" => crate::health::catalog(&args),
+        "health-folders" => Some(json!(crate::health::template_roots(args.as_str()?))),
+        "toolbar-position" => Some(json!(crate::toolbar::saved_position(
+            args[0].as_str().unwrap_or(""),
+            args[1].as_f64().unwrap_or(-1.),
+        ))),
         "repair" => Some(crate::markdown::repair(
             args[0].as_str()?,
             args[1].as_array()?,
@@ -63,15 +67,12 @@ pub(crate) fn request(op: &str, args: Value) -> Option<Value> {
                 h.tab_lines
             ))))
         }
-        "knowledge-review" => Some(crate::knowledge::review(&args)),
-        "monitor-receipt" | "monitor-site" => crate::monitor::plan(op, &args),
-        "route" | "bot-state" | "normalize" | "stream" => crate::events::plan(op, &args),
-        "candidates" | "cli-version" | "thread-url" => crate::runtime::plan(op, &args),
-        "locale" | "graph-keys" | "migrate" | "health-agents" | "host-match" => {
+        "route" | "bot-state" | "normalize" | "ingest" => crate::events::plan(op, &args),
+        "locale" | "graph-keys" => {
             crate::settings::plan(op, &args)
         }
         "ports" | "tests" | "github" | "channels" => crate::radar::plan(op, &args),
-        "feedback" | "capsule" | "dispatch-text" | "report-link" => crate::session::plan(op, &args),
+        "feedback" | "capsule" | "report-link" => crate::session::plan(op, &args),
         _ => crate::tasks::plan(op, &args),
     }
 }
@@ -90,9 +91,13 @@ pub extern "C" fn compute(size: usize) -> usize {
     let Some(value) = request(&name, args) else {
         return 0;
     };
+    write_result(&value)
+}
+
+pub(crate) fn write_result(value: &Value) -> usize {
     RESULT.with_borrow_mut(|out| {
         out.clear();
-        if serde_json::to_writer(&mut *out, &value).is_ok() {
+        if serde_json::to_writer(&mut *out, value).is_ok() {
             out.len()
         } else {
             0

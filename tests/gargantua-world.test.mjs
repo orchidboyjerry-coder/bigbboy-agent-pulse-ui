@@ -82,6 +82,6 @@ test("overlay anchors the core in world space (no viewport shiftLeft) and wires 
   assert.ok(src.includes("this.graphWorldToScreen(anchor)"));
   assert.ok(!src.includes("drawerWidth() * 0.5"));
   assert.ok(src.includes("this.gargantuaHitAt(x, y)"));
-  assert.ok(src.includes("this.warRoom?.toggle()"));
+  assert.ok(src.includes("this.openHealthResults()") && !src.includes("this.warRoom?.toggle()"));
   assert.ok(src.includes("this.nodeFloat.setRepulsion("));
 });

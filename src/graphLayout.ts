@@ -1,3 +1,4 @@
+import { ink, blend, themeRevision, tint as tintPaint } from "./theme";
 import { kernel, floats, words, putText, eraseText } from "./pulseKernel";
 interface WorldMatrix { a: number; b: number; c: number; d: number; tx: number; ty: number }
 import { WorkspaceLeaf } from "obsidian";
@@ -283,7 +284,7 @@ export function applyTribalPackingAndFit(
     }
     const count = named.length + anonymous.length;
     if (!count) return false;
-    const reserve = dockMode === "collapsed" ? 28 : dockMode === "mini" ? 72 : 276;
+    const reserve = dockMode === "collapsed" ? 0 : dockMode === "mini" ? 72 : 276;
     const buffer = floats(2 * count + 3);
     let k = 0;
     for (const group of [named, anonymous]) {
@@ -491,6 +492,35 @@ export class GalaxyMotion {
   private wakes = new Map<string, Float64Array>();
   private renderer: NativeGraphRendererLike | null = null;
 
+  private pendingGrab = false;
+  public grab: { id: string; node: NativeGraphNodeLike; x: number; y: number } | null = null;
+
+  public grabAt(id: string, x: number, y: number): boolean {
+    const offset = this.index.get(id);
+    if (!this.isActive() || offset === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const node = this.originals[(offset - this.start) / MEMBER];
+    if (!node || node.id !== id || (this.grab && this.grab.node !== node)) return false;
+    this.pendingGrab = true;
+    this.grab = { id, x, y, node };
+    return true;
+  }
+
+  public releaseGrab(): void {
+    if (!this.grab) return;
+    // A quick flick can start and finish between two animation frames.
+    const m = this.model, at = this.index.get(this.grab.id);
+    if (this.pendingGrab && m && at !== undefined && this.originals[(at - this.start) / MEMBER] === this.grab.node) {
+      const data = floats(m.length);
+      data.set(m);
+      kernel().galaxy_drag(at, this.grab.x, this.grab.y, this.clearance);
+      m.set(data.subarray(0, m.length));
+    }
+    this.pendingGrab = false;
+    this.grab = null;
+    this.pull = null;
+    this.renderer?.changed?.();
+  }
+
   public setClearance(r: number) {
     if (Number.isFinite(r) && r > 0) this.clearance = r;
   }
@@ -566,6 +596,7 @@ export class GalaxyMotion {
       this.owner.set(id, model[p]);
       this.setSize(id, nodes[i], model[p + 6]);
     }
+    if (this.grab && !this.grabAt(this.grab.id, this.grab.x, this.grab.y)) this.releaseGrab();
     for (const id of this.wakes.keys()) {
       const p = this.index.get(id);
       if (p === undefined || model[p + 3] !== -2) this.wakes.delete(id);
@@ -603,7 +634,7 @@ export class GalaxyMotion {
     this.lastPerf = perfNow;
     if (frozen) {
       this.pull = null;
-      if (!rebuilt) return;
+      if (!rebuilt && !this.grab) return;
     }
     if (!frozen && !this.introStart) this.introStart = perfNow;
     // Hover is handled per node in apply_nodes. A native drag need not
@@ -614,7 +645,7 @@ export class GalaxyMotion {
     const id = typeof dragging === "string" ? dragging : dragging?.id;
     const node = typeof dragging === "string" ? this.originals.find(n => n.id === id) : dragging;
     const prev = this.pull;
-    if (frozen || held || rebuilt || !id || !node || !this.owner.has(id)) {
+    if (this.grab || frozen || held || rebuilt || !id || !node || !this.owner.has(id)) {
       this.pull = null;
     } else {
       const x = node.fx ?? node.x, y = node.fy ?? node.y;
@@ -637,6 +668,11 @@ export class GalaxyMotion {
       if (zone !== undefined) kernel().galaxy_nudge(zone, prev.vx, prev.vy);
     }
     kernel().galaxy_step(dt, perfNow - this.introStart, +held, this.clearance, +frozen, renderer.scale ?? 1);
+    if (this.grab) {
+      const at = this.index.get(this.grab.id);
+      if (at !== undefined) kernel().galaxy_drag(at, this.grab.x, this.grab.y, this.clearance);
+      this.pendingGrab = false;
+    }
     m.set(data.subarray(0, m.length));
   }
 
@@ -652,19 +688,31 @@ export class GalaxyMotion {
     return { zones, owner: this.owner };
   }
 
-  /** Only neutral, unassigned native fills participate in the system palette. */
+  private paletteRevision = -1;
+  private systemTints: number[] = [];
+
   public isHub(id: string): boolean {
     const m = this.model, p = this.index.get(id);
     return this.enabled && !!m && p !== undefined && m[p] >= 0 && m[p] < m[1] && m[p + 1] === 0;
   }
 
+  /** Only neutral, unassigned native fills participate in the system palette. */
   public accent(node: NativeGraphNodeLike, dark: boolean): number {
     const c = node.circle;
     if (!this.model || !this.enabled || !node.id || node.color != null || !c ||
         c.visible === false || typeof c.tint !== "number" || !Number.isFinite(c.tint)) return 0;
     const rank = this.owner.get(node.id);
     if (rank === undefined) return 0;
-    return kernel().galaxy_accent(c.tint, rank < this.model[1] ? rank : 7, +dark);
+    const slot = kernel().galaxy_accent(c.tint, rank < this.model[1] ? rank : 7, +dark);
+    if (!slot) return 0;
+    const revision = themeRevision();
+    if (revision !== this.paletteRevision) {
+      this.paletteRevision = revision;
+      const palette = [ink("cyan"), ink("orange"), ink("blue"), blend("cyan", "green", .62),
+        ink("yellow"), ink("green"), blend("blue", "cyan", .58), ink("muted")];
+      this.systemTints = palette.map(value => value.startsWith("#") ? Number.parseInt(value.slice(1), 16) : 0);
+    }
+    return this.systemTints[(slot - 1) % 8] || 0;
   }
 
   /** The kernel marks degree-zero notes at topology build. A detached
@@ -677,7 +725,7 @@ export class GalaxyMotion {
     const p = this.index.get(id);
     if (p === undefined || m[p + 3] !== -2) return false;
     const renderer = this.renderer;
-    if (renderer?.dragNode === node || renderer?.dragNode === id) {
+    if (this.grab?.node === node || renderer?.dragNode === node || renderer?.dragNode === id) {
       this.wakes.delete(id);
       return false;
     }
@@ -693,16 +741,18 @@ export class GalaxyMotion {
       m[z + 5] * m[6], m[z + 6] * m[6], m[4], r, +resting, m[5] * 0.72 + m[z + 4]);
     for (let i = 0; i < history.length; i++) history[i] = v[i];
     if (!visible) return false;
-    const rgb = tint || (typeof c?.tint === "number" ? c.tint : dark ? 0x8eafc0 : 0x546f89);
-    const paint = typeof rgb === "string" ? rgb : "#" + (rgb & 0xffffff).toString(16).padStart(6, "0");
+    const rgb = tint || (typeof c?.tint === "number" ? c.tint : ink("muted"));
+    const paint = typeof rgb === "string" ? rgb : "#" + (rgb >>> 0).toString(16).padStart(6, "0").slice(-6);
     const ax = pt.x + v[8], ay = pt.y + v[9], bx = pt.x + v[10], by = pt.y + v[11];
     const cx = pt.x + v[12], cy = pt.y + v[13], nx = v[14], ny = v[15];
     const gradient = ctx.createLinearGradient(ax, ay, cx, cy);
     gradient.addColorStop(0, paint);
     // A short glint keeps a dark-on-dark or light-on-light group readable.
-    gradient.addColorStop(0.14, dark ? "#d7f7ffae" : "#33506aae");
-    gradient.addColorStop(0.56, paint + "84");
-    gradient.addColorStop(1, paint + "00");
+    const value = typeof rgb === "number" ? rgb : Number.parseInt(paint.slice(1), 16);
+    const luma = (value >> 16 & 255) * .213 + (value >> 8 & 255) * .715 + (value & 255) * .072;
+    gradient.addColorStop(0.14, ink(luma < 128 ? "bright" : "shade", .68));
+    gradient.addColorStop(0.56, tintPaint(paint, .52));
+    gradient.addColorStop(1, tintPaint(paint, 0));
     const oldAlpha = ctx.globalAlpha, oldFill = ctx.fillStyle;
     const alpha = v[7] * (c?.alpha ?? 1);
     // Layer a bright jet, diffuse skirt and dust behind native markers.
@@ -747,7 +797,7 @@ export class GalaxyMotion {
   }
   public reset() {
     this.restoreSizes();
-    this.model = null; this.renderer = null;
+    this.model = null; this.renderer = null; this.grab = null; this.pendingGrab = false;
     this.index.clear(); this.owner.clear(); this.wakes.clear();
     this.ids = []; this.originals = []; this.edges = [];
     this.pull = null;
@@ -835,7 +885,12 @@ export class NativeNodeAmbientFloat {
       }
       v[j + 12] = node.x!; v[j + 13] = node.y!;
       const dragging = node === renderer.dragNode || node.id === renderer.dragNode;
-      if (node.fx != null || node.fy != null || dragging) {
+      const held = this.galaxy.grab;
+      if (held?.node === node) {
+        v[j + 16] = 1;
+        v[j + 17] = held.x;
+        v[j + 18] = held.y;
+      } else if (node.fx != null || node.fy != null || dragging) {
         v[j + 16] = 1;
         v[j + 17] = node.fx ?? (dragging ? node.x! : NaN);
         v[j + 18] = node.fy ?? (dragging ? node.y! : NaN);
@@ -935,7 +990,7 @@ export class NativeNodeAmbientFloat {
       if (this.galaxy.enabled) {
         this.galaxy.advance(renderer, perfNow, frozen);
         if (!this.hooked) this.applyRepulsion(renderer);
-        if (!frozen) renderer.changed?.();
+        if (!frozen || this.galaxy.grab) renderer.changed?.();
         return !frozen;
       }
       if (frozen) return false;

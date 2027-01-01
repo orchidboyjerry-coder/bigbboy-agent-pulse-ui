@@ -1,52 +1,65 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="BigBBoy Agent Pulse UI Offizielles Logo" width="112" />
-</p>
+# BigBBoy Agent Pulse UI
 
-<h1 align="center">BigBBoy Agent Pulse UI</h1>
+[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-<p align="center">
-  <strong>Beobachte im Obsidian-Graphen, welche Notizen deine KI gerade liest oder bearbeitet · <code>0.16.2</code></strong>
-</p>
+**0.19.0 · Lokaler Kandidat**
 
-<p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a> · <a href="./README.ja.md">日本語</a> · <a href="./README.ko.md">한국어</a> · <a href="./README.de.md"><strong>Deutsch</strong></a> · <a href="./README.fr.md">Français</a> · <a href="./README.es.md">Español</a> · <a href="./README.pt-BR.md">Português (BR)</a>
-</p>
+## Kernfunktionen
 
-Eine Notiz ist ein Stern. Anhand der sichtbaren Links ordnet BigBBoy die Sterne um bis zu sieben zentrale Notizen an. Öffne die Graphen-Ansicht in Obsidian, um deine eigenen Sternsysteme zu sehen. Dafür brauchst du weder ein KI-Konto noch die Demo.
+Graph und Prüfung benötigen keine externe KI. Die drei Dateien gehören in denselben Plugin-Ordner. Sichere vor einem Update Plugin und Einstellungen und nutze diesen Kandidaten getrennt vom täglichen Vault.
 
-![Dunkle Graphen-Ansicht mit Sternsystemen, Codex-Auge und zwei Bot-Karten](./assets/r16-galaxies.png)
+`.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-*Beispiel mit 257 Testnotizen, 236 Links und simulierter Aktivität. Die Form deiner Systeme hängt von den Links und Filtern in deinem Vault ab.*
+Das Auge in der Graphansicht öffnet das Menü. Die Scanschaltfläche startet die Prüfung und zeigt anschließend alle Ergebnisse an einer Stelle. Cyan steht für Prüfung, Blau für Schreiben, Grün für Reparaturen und Rot für Probleme.
 
-## Installation
+Prüfungen sind schreibgeschützt. Nur gewählte Reparaturen ändern Notizen. Jede Runde lässt sich rückgängig machen. Die Liste geschützter Pfade ist anfangs leer. Trage in den Einstellungen pro Zeile eine Datei oder einen Ordner ein.
 
-**Obsidian für Desktop ab 1.7.2.** Öffne die Community-Erweiterungen in den Einstellungen, suche nach [BigBBoy Agent Pulse UI](https://community.obsidian.md/plugins/bigbboy-agent-pulse-ui) und installiere und aktiviere die Erweiterung. Für ein Update wähle dort die Suche nach Aktualisierungen.
+Im Menü kannst du Aktivitäten abspielen und Tagesberichte erstellen. Die Demo ist nur in den Einstellungen verfügbar und endet nach einer Runde oder beim Neustart.
 
-Für die manuelle Installation schließe Obsidian und lade aus den **Assets** der [Version 0.16.2](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/tag/0.16.2) die Dateien `main.js`, `manifest.json` und `styles.css` herunter. Lege alle drei direkt in `.obsidian/plugins/bigbboy-agent-pulse-ui/` in deinem Vault ab. Behalte beim Update die vorhandene `data.json`. Öffne den Vault erneut und aktiviere die Erweiterung. Der Rust-Kern ist als WebAssembly eingebettet.
+## Hosts und Datenschutz
 
-Alternativ kannst du das [ZIP mit den drei Plug-in-Dateien](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-v0.16.2-R16-Plugin.zip) herunterladen und entpacken.
+Die Desktop-App erkennt beim ersten Öffnen lokale Programme. Chat-Apps erscheinen als Avatare, Programmierwerkzeuge teilen sich ein Auge im Graphen. Eine durchgezogene Linie bedeutet verbunden, eine rotierende Strichlinie steht für die Suche und Grau für offline. Die Erkennung liest keine Chatverläufe aus.
 
-**Die Sternsysteme aus dem Video ausprobieren.** Lade den [Demo-Vault](https://github.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/releases/download/0.16.2/BigBBoy-Demo-Vault-0.16.2.zip) herunter, entpacke ihn und öffne den entpackten Ordner in Obsidian als eigenen Vault. Er enthält 257 fiktive Notizen auf Chinesisch, 236 interne Links und 14 isolierte Notizen. Installiere und aktiviere das Plug-in auch in diesem Vault. Öffne den globalen Graphen und klicke auf **Demo**.
+- ChatGPT · Claude · Grok / Grok Bot
+- Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-## Die ersten Schritte
+Ein Auge zeigt für jede laufende Programmieraktion ein Gefäß mit dem Namen des Hosts. Nur eindeutige Pfade führen zu einer Notiz. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
 
-1. Öffne den Graphen und klicke auf die schwebende Kugel. Wähle bei Bedarf über das Globussymbol Deutsch. Mit **Graph einpassen** siehst du die gesamte Anordnung.
-2. Zoome in eine Gruppe hinein. Ohne den Zentralstern bilden 1–12 Notizen eine Bahn, 13–27 mehrere Bahnen und ab 28 Notizen entstehen 6–9 Spiralarme. Unverlinkte Notizen ziehen einen Kometenschweif hinter sich her. Eigene Gruppenfarben haben Vorrang.
-3. Klicke auf **Demo**. Bei genügend sichtbaren Notizen folgt das Auge jeweils 3–5 Zielen. Die Demo läuft lokal, sendet keine KI-Aufträge und verbraucht kein Modellkontingent. Mit **Stopp** wechselst du zur Live-Ansicht.
-4. Die blaue Bewegung nach innen steht für Lesen, die rote nach außen für Schreiben. Türkis zeigt eine Prüfung an, Gelb eine Wartezeit. Bei aktivierten weichen Verbindungslinien leuchten vorhandene Links gelegentlich auf. Ein dünnes Vieleck markiert die aktuelle Auswahl des Auges. Dabei entstehen keine neuen Notizlinks.
+Auf dem Desktop liest die Erweiterung Installations- und Prozessdaten, strukturierte Entwicklerprotokolle sowie Skill- und Plugin-Verzeichnisse außerhalb des Tresors. Codex-Ziele sind schreibgeschützt. Keine Chatverläufe, Browser-Caches oder Anmeldedaten werden gelesen. Mobil bleiben Erkennung, Hooks und Listener aus. IndexedDB speichert lokal höchstens 50.000 Einträge für sieben Tage. Die Bereinigung läuft beim Start und im Betrieb. Keine Übertragung an externe Analysedienste.
 
-## Mit KI arbeiten
+Hosts und Ordner lassen sich in den Einstellungen wählen. Erst nach Freigabe werden Benutzer-Hooks ergänzt. Vorhandenes Node.js und das lokale Rust-Modul filtern die Eingaben. Optionale Telemetrie von Claude Code und Gemini CLI bleibt auf dem Rechner. Prompts und unnötige Inhalte sind deaktiviert. Bestehende Einstellungen bleiben erhalten. Vertrauen im Host bestätigen. Beim Widerruf oder normalen Entladen werden nur eigene Einträge entfernt.
 
-Über das Pulssymbol öffnest du den **Aktivitätsmonitor**. Im Leerlauf prüft das Auge Notizen lokal. Die Bot-Karten zeigen gemeldete Ereignisse an. Ein offener Port allein bestätigt keine laufende Aufgabe.
+`~/.codex/hooks.json` · `~/.claude/settings.json` · `~/.cursor/hooks.json` · `~/.gemini/settings.json`
 
-- **Codex** braucht eine kompatible lokale Installation mit angemeldetem Konto. Halte die Umschalttaste gedrückt und ziehe eine Notiz auf das Auge. Prüfe die Vorschau und bestätige den Versand. Für einen Textausschnitt wähle **Auswahl an Codex senden**. Die Antworten findest du unter **Codex-Aufgaben und Ergebnisse**.
-- **Grok Bot** benötigt Obsidian ab 1.11.4 mit sicherem Schlüsselspeicher. Öffne **Grok Bot verbinden**, kopiere die Anweisung in eine eigene Webhook-Routine im offiziellen Client und verknüpfe URL und Bearer-Token mit einem Avatar. Der verbundene Rechner muss lokale Rückmeldungen zulassen. Eine HTTP-Antwort 200 bestätigt nur die Zustellung. Fortschritt und Ergebnis erscheinen nach der Rückmeldung des Bots.
-- **Notizen prüfen** hilft dir, isolierte Notizen oder gleichnamige Dateien zu finden. Prüfe vorgeschlagene Links vor dem Einfügen.
+Lokale Zugangsdaten sind nach Tresor und Aufrufer getrennt und kennzeichnen nur den Meldeweg. Das unten genannte Profil enthält die Schlüssel und Filter. Automatische Einrichtung und externe Meldungen sind standardmäßig aus und teilen einen Loopback-Port. Für die Rückkehr Zugriff widerrufen und die drei Dateien sowie Einstellungen aus der Sicherung wiederherstellen.
 
-### Datenschutz
+`~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-Der lokale Ereignisdienst lauscht standardmäßig auf `127.0.0.1:18923`. Die Überwachung kann lesbare lokale Sitzungsprotokolle auswerten. Aufgaben und Ergebnisse können lokal gespeichert werden. Bei bestätigten KI-Aufträgen gehen die in der Vorschau angezeigten Inhalte an den gewählten Anbieter. Dabei kann dein Kontingent belastet werden. Sende nur Daten, die du weitergeben darfst.
+Grok Bot Desktop wird anhand des Prozesses, der Installation und der lokalen App-Daten erkannt. Die aktuellen Namen stehen unter Einstellungen → Hosts → Grok Bot und im Avatar-Hinweis. Die Liste wird mit der aktiven Desktop-Auswahl abgeglichen. Gruppen sowie entfernte oder ausgeblendete Einträge entfallen. Ist die Zuordnung unklar, erscheint ein Hinweis. Der Avatar-Cache wird nicht als Liste genutzt. Namen werden weder in Notizen noch Einstellungen gespeichert.
 
-## Lizenz
+[Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-© 2026 orchidboy92jerry · BigBBoy. Alle Rechte vorbehalten. Die persönliche, nicht kommerzielle Nutzung in Obsidian ist kostenlos. Für kommerzielle Nutzung, Weiterverbreitung und Bearbeitungen ist eine vorherige schriftliche Genehmigung erforderlich. Der Quellcode ist öffentlich einsehbar. Es gilt die [Lizenz](./LICENSE) des Autors, keine Open-Source-Lizenz.
+## Optionale lokale Ereignisse
+
+Der lokale Eingang ist zunächst deaktiviert. Aktiviere ihn und kopiere den Token aus den Einstellungen. Die Loopback-Adresse akzeptiert JSON, Arrays oder JSONL. Gemeldete Rollen verschwinden bei Abschluss. Chat-Apps zeigen ihren eigenen Status. Es werden weder Aufgaben versendet noch empfangene Befehle ausgeführt.
+
+```http
+POST /event HTTP/1.1
+Host: 127.0.0.1:18923
+Authorization: Bearer <TOKEN>
+Content-Type: application/x-ndjson
+
+{"actor":"Editor","action":"reading","note":"Notes/Outline.md","task_id":"example-1","phase":"start"}
+{"actor":"Editor","action":"idle","task_id":"example-1","phase":"done"}
+```
+
+## Build und Tests
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:rust
+```
+
+[LICENSE](./LICENSE) · [Rust dependencies](./rust/THIRD_PARTY_NOTICES.txt)
