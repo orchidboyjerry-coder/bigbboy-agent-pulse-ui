@@ -495,6 +495,8 @@ export class GalaxyMotion {
   // The vault supplies one immutable count map for all its graph views.
   activity:ReadonlyMap<string,number>=new Map();
   cssZoom?:number;
+  private radii = new Float64Array();
+  private lastActivity?:ReadonlyMap<string,number>;
   private pendingGrab = false;
   public grab: { id: string; node: NativeGraphNodeLike; x: number; y: number } | null = null;
 
@@ -591,6 +593,7 @@ export class GalaxyMotion {
       }
     }
     this.model = model;
+    this.radii = new Float64Array(n);
     this.start = HEADER + model[2] * ZONE;
     this.index.clear(); this.owner = new Map();
     for (let i = 0; i < n; i++) {
@@ -610,10 +613,12 @@ export class GalaxyMotion {
     const hadOwn = Object.prototype.hasOwnProperty.call(n, "getSize");
     const orig = typeof n.getSize === "function" ? n.getSize : undefined;
     const self = this;
+    const index=(this.index.get(id)!-this.start)/MEMBER;
     const read = function () {
       const ns = self.renderer?.nodeScale;
       const zoom = self.cssZoom ?? self.renderer?.scale ?? 1;
-      const radius = kernel().star_radius(value, self.activity.get(id) ?? 0, zoom);
+      const radius = self.lastActivity===self.activity && self.radii[index]>0
+        ? self.radii[index] : kernel().star_radius(value,self.activity.get(id)??0,zoom);
       return typeof ns === "number" && ns > 0 ? radius / ns : radius;
     };
     n.getSize = read;
@@ -665,8 +670,8 @@ export class GalaxyMotion {
     }
     // Shared Wasm scratch for spatial buckets and last positions. Grow only
     // on demand; no per-node object construction in the frame loop.
-    words(5 * (m[2] - m[1]));
-    const data = floats(m.length + 2 * m[2]);
+    words(5 * m[0]);
+    const data = floats(m.length + 2 * m[0]);
     data.set(m);
     if (!held && !frozen && !rebuilt && !dragging && prev) {
       const zone = this.owner.get(prev.id);
@@ -679,6 +684,10 @@ export class GalaxyMotion {
       this.pendingGrab = false;
     }
     m.set(data.subarray(0, m.length));
+    for(let i=0;i<this.ids.length;i++)data[m.length+i]=this.activity.get(this.ids[i])??0;
+    kernel().galaxy_sizes(this.cssZoom??renderer.scale??1);
+    this.radii.set(data.subarray(m.length+this.ids.length,m.length+2*this.ids.length));
+    this.lastActivity=this.activity;
   }
 
   public zones(): EyeballZones | null {
@@ -802,6 +811,7 @@ export class GalaxyMotion {
   }
   public reset() {
     this.restoreSizes();
+    this.radii=new Float64Array();this.lastActivity=undefined;
     this.model = null; this.renderer = null; this.grab = null; this.pendingGrab = false;
     this.index.clear(); this.owner.clear(); this.wakes.clear();
     this.ids = []; this.originals = []; this.edges = [];

@@ -483,39 +483,6 @@ export class CrossEnginePulseLayer {
           }
         }
 
-        // Compact floating pill label near curve midpoint
-        if (p.label) {
-          const lx = cx;
-          let ly = cy;
-          ctx.font = "600 11px var(--font-interface, system-ui, sans-serif)";
-          const tw = ctx.measureText(p.label).width;
-          const pw = tw + 14;
-          const ph = 20;
-          if (opts.avoidBoxes) {
-            const avoid = opts.avoidBoxes;
-            const hits = (y: number) => avoid.some((b) => !(lx + pw / 2 < b.x1 - 4 || lx - pw / 2 > b.x2 + 4 || y + ph / 2 < b.y1 - 3 || y - ph / 2 > b.y2 + 3));
-            if (hits(ly)) {
-              const step = ph + 6;
-              for (let k = 1; k <= 6 && hits(ly); k++) {
-                if (!hits(cy - k * step)) ly = cy - k * step;
-                else if (!hits(cy + k * step)) ly = cy + k * step;
-              }
-            }
-            avoid.push({ x1: lx - pw / 2, y1: ly - ph / 2, x2: lx + pw / 2, y2: ly + ph / 2 });
-          }
-          ctx.globalAlpha = 0.92 * fade;
-          ctx.fillStyle = ink("background", isDarkTheme ? 0.88 : 0.92);
-          ctx.strokeStyle = route.wall;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.roundRect(lx - pw / 2, ly - ph / 2, pw, ph, 10);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = ink("muted");
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(p.label, lx, ly + 0.5);
-        }
         drew = true;
       }
       ctx.restore();
@@ -556,22 +523,6 @@ export class CrossEnginePulseLayer {
         ctx.arc(pt.x, pt.y, br, Math.PI * 0.72, Math.PI * 1.28);
         ctx.stroke();
 
-        // Compact collision badge above node
-        const tag = `⚠ ${col.reason}`;
-        ctx.font = "700 10.5px var(--font-interface, system-ui, sans-serif)";
-        const tw = ctx.measureText(tag).width;
-        const pw = tw + 12;
-        const ph = 18;
-        const tx = pt.x;
-        const ty = pt.y - 24;
-        ctx.fillStyle = ink("red", 0.92);
-        ctx.beginPath();
-        ctx.roundRect(tx - pw / 2, ty - ph / 2, pw, ph, 9);
-        ctx.fill();
-        ctx.fillStyle = ink("bright");
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tag, tx, ty + 0.5);
         drew = true;
       }
       ctx.restore();

@@ -73,16 +73,7 @@ export function drawNodeStatus(ctx: CanvasRenderingContext2D, s: NodeStatus, p: 
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
-    const bx = p.x + rr * 0.8, by = p.y - rr * 0.8;
-    ctx.fillStyle = pal.err;
-    ctx.beginPath();
-    ctx.arc(bx, by, 6, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = pal.panel;
-    ctx.font = "700 8px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(Math.min(9, recur)), bx, by + 0.5);
+    for(let i=0;i<Math.min(5,recur);i++)ring(ctx,p.x,p.y,rr+3,pal.err,1.8,-1.5+i*.22,-1.39+i*.22);
   }
   if (has("secrets")) {
     ctx.fillStyle = pal.err;
@@ -128,11 +119,9 @@ export function drawSnooze(ctx: CanvasRenderingContext2D, p: Pt, body: number, r
   ctx.save();
   ctx.globalAlpha = 0.8;
   ring(ctx, p.x, p.y, body + 4, pal.off, 1.6, -Math.PI / 2, -Math.PI / 2 + TAU * remaining);
-  ctx.fillStyle = pal.off;
-  ctx.font = "700 9px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("z", p.x + body + 8, p.y - body - 6);
+  const x=p.x+body+7,y=p.y-body-9;
+  ctx.fillStyle=pal.off;
+  ctx.fillRect(x,y,1.5,6);ctx.fillRect(x+3.5,y,1.5,6);
   ctx.restore();
 }
 

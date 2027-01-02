@@ -1,17 +1,34 @@
 import { ink, blend } from "./theme";
 import { floats, kernel } from "./pulseKernel";
+export interface Flow {phase:number;power:number}
+export class VesselClock implements Flow {
+  phase=0;
+  power=0;
+  hz=0;
+  private energy=0;
+  private last?:number;
+  private signals=0;
+  signal(count=1){this.signals+=count}
+  step(now:number,active:boolean,reduced:boolean){
+    const frame=floats(4);
+    kernel().flow_step(this.phase,this.energy,now-(this.last??now),this.signals,+active,+reduced);
+    this.phase=frame[0];this.energy=frame[1];this.power=frame[2];this.hz=frame[3];
+    this.signals=0;this.last=now;
+  }
+}
+
 type Pt = { x: number; y: number };
 
 /** Section 17: vessels stay only for real traffic between the eyeball and nodes. */
-export type VesselStyle = "patrol" | "write" | "read" | "heal" | "error" | "capillary" | "grapple";
+export type VesselStyle = "patrol" | "write" | "read" | "heal" | "error" | "capillary" | "grapple" | "search";
 
 interface Palette { wall: string; glow: string; core: string }
 
 export function vesselPalette(style: VesselStyle, dark: boolean): Palette {
-  const role = style === "error" ? "red" : style === "heal" ? "green" : style === "write" || style === "capillary" ? "blue" : "cyan";
+  const role = style === "error" ? "red" : style === "heal" ? "green" : style === "write" || style === "grapple" ? "artery" : "vein";
   return {
     wall: ink(role),
-    glow: blend(role, "bright", dark ? .18 : .10),
+    glow: blend(role, "bright", dark ? .14 : .08),
     core: blend(role, "bright", dark ? .52 : .62),
   };
 }
@@ -67,6 +84,7 @@ export interface VesselOpts {
   width: number;
   alpha: number;
   now: number;
+  flow?: Flow;
   seed?: number;
   core?: string;
   palette?: Palette;
@@ -87,11 +105,12 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
   if (reach <= 0.005) return;
   const scale = style === "capillary" ? 0.5 : 1;
   const W = o.width * scale;
-  const inward = style === "read" || style === "patrol";
+  const inward = style === "read" || style === "patrol" || style === "search";
   const period = style === "patrol" ? 1480 : 800; // Local checks flow more slowly than file I/O.
-  const phase = now / period + seed * 0.27;
+  const phase=(o.flow?.phase??now/period)+seed*.19;
+  const power=o.flow?.power??(now?0.6:0);
   const profile = floats(n * 7);
-  kernel().vessel_profile(n, W, alpha, inward ? 1 : style === "heal" ? 2 : style === "capillary" ? 3 : 0, phase, reach);
+  kernel().vessel_profile(n,W,alpha,style==="search"?4:inward?1:style==="heal"?2:style==="capillary"?3:0,phase,reach,power);
   const surgeAt = (u: number, ph: number): number => {
     // Heartbeat bulge travelling along the vessel.
     const c = inward ? 1 - ((ph % 1) + 1) % 1 : ((ph % 1) + 1) % 1;
@@ -113,7 +132,7 @@ export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
     ctx.lineTo(p1.x, p1.y);
     ctx.globalAlpha = profile[idx + 1];
     ctx.strokeStyle = pal.glow;
-    ctx.lineWidth = w * 1.6;
+    ctx.lineWidth = w * 1.95;
     ctx.stroke();
     ctx.globalAlpha = profile[idx + 2];
     ctx.strokeStyle = pal.wall;

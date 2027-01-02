@@ -93,7 +93,9 @@ test("R16 branch weight, native hit size, selection and group ownership survive 
     r.scale = scale;
     for (let i = 0; i < 8; i++) draw();
     assert.equal(g.model, m);
-    assert.ok(Math.abs(n.getSize() * r.nodeScale - branch) < 1e-8);
+    const disc=n.getSize()*r.nodeScale;
+    if(scale>=0.4)assert.ok(Math.abs(disc-branch)<1e-8);
+    else assert.ok(disc>=branch && disc*scale>=2.8,"zoomed-out stars remain legible");
     assert.ok(Math.hypot(x - n.x, y - n.y) < 1e-6);
     assert.equal(g.accent(n, true), oldColor);
     assert.equal(g.accent(tagged, true), 0);

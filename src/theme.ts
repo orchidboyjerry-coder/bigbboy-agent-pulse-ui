@@ -4,6 +4,7 @@ const names: Record<string, string> = {
   normal: "--text-normal", muted: "--text-muted", faint: "--text-faint",
   background: "--background-primary", secondary: "--background-secondary",
   border: "--background-modifier-border", icon: "--icon-color", hover: "--icon-color-hover",
+  artery: "--color-red", vein: "--color-blue",
   cyan: "--color-cyan", blue: "--color-blue", green: "--color-green",
   orange: "--color-orange", yellow: "--color-yellow", red: "--color-red",
   bright: "--color-base-00", shade: "--color-base-100",

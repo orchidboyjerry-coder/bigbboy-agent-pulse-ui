@@ -6203,3 +6203,25 @@ body:is(.theme-light,.theme-dark) .t1p-graph-host :is(.t1p-popover,.t1p-hover-ca
 .bbp-preferences :is(.bbp-restricted,.t1p-host-status) {padding:0;max-width:100%;white-space:normal}
 .bbp-preferences .setting-item-description {overflow-wrap:anywhere}
 .bbp-preferences .setting-item-control .checkbox-container.is-enabled {background-color:var(--bbp-accent)}
+
+/* A travelling avatar is part of the graph, never another toolbar or card. */
+.t1p-graph-host > .bbp-demo-rider {
+  position:absolute;left:0;top:0;z-index:20;pointer-events:none;
+  display:grid;place-items:center;width:23px;height:23px;font-size:17px;line-height:1;
+  color:var(--icon-color);will-change:transform;text-shadow:0 1px 2px var(--background-primary);
+}
+.t1p-graph-host > .bbp-demo-rider[hidden] {display:none}
+.bbp-demo-rider :is(img,svg) {width:20px;height:20px;object-fit:contain}
+.theme-light .bbp-demo-rider img.is-light-monochrome {filter:invert(1)}
+.t1p-graph-host .bbp-demo-busy::after {border-color:var(--bbp-accent)}
+@media (prefers-reduced-motion:no-preference) {
+  .t1p-graph-host .bbp-demo-busy {animation:bbp-agent-breath 2.6s ease-in-out infinite}
+}
+@keyframes bbp-agent-breath {
+  0%,100% {scale:1}
+  45% {scale:1.075}
+}
+
+.t1p-graph-host .t1p-v24-legend:not(:hover,:focus-within) :is(.bbp-legend-caption,.t1p-v24-status>span:last-child) {display:none}
+.t1p-graph-host .t1p-v24-legend:not(:hover,:focus-within) .t1p-v24-legend-item {padding:3px 1px}
+.t1p-graph-host .t1p-v24-legend .t1p-v24-legend-item {cursor:help}

@@ -1,10 +1,10 @@
-import {lineCaption} from "./operationVessels";
+import {DemoActors} from "./demoActors";
 import {isWrite,type OperationMonitor} from "./operationMonitor";
 import {eyeAction,productName,type Operation} from "./evidenceLedger";
 import {tr as pulseText} from "./operationI18n";
 import {activityReport} from "./operationReport";
 import { kernel, floats } from "./pulseKernel";
-import { drawVessel, vesselPalette, vesselCurve, vesselWidth, drawHealWrap, drawTouchFlash, trimEnds, vesselGroupReach, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS } from "./livingVessel";
+import { VesselClock, drawVessel, vesselPalette, vesselCurve, vesselWidth, drawHealWrap, drawTouchFlash, trimEnds, vesselGroupReach, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS } from "./livingVessel";
 import { redactExportText } from "./v24Guard";
 import { coreText } from "./coreI18n";
 import { hostText } from "./hostI18n";
@@ -206,6 +206,9 @@ class GraphLeafOverlay {
   private gargantuaCanvasEl: HTMLCanvasElement;
   private gargantuaCtx: CanvasRenderingContext2D | null;
   private gargantua = new GargantuaRenderer();
+  private readonly flow=new VesselClock();
+  private readonly demoActors:DemoActors;
+  public noteTraffic(count:number){this.flow.signal(count)}
   private gargantuaLegendEl: HTMLDivElement;
   private legendKeysEl: HTMLSpanElement;
   private legendStatusEl: HTMLSpanElement;
@@ -439,6 +442,39 @@ class GraphLeafOverlay {
   private hostPointerMoveHandler: (e: PointerEvent) => void;
   private hostPointerUpHandler: (e: PointerEvent) => void;
   private hostWheelHandler: (e: WheelEvent) => void;
+  private lockHold?: number;
+  private graphFocus(target:EventTarget|null):boolean{
+    const doc=this.hostEl.ownerDocument;
+    const el=target as HTMLElement|null;
+    if(this.destroyed||!this.hostEl.isConnected||!this.hostEl.clientHeight)return false;
+    if(el?.isContentEditable||el?.closest?.('input,textarea,select,button,[contenteditable=true],[role=textbox],[role=button],.cm-editor,.modal-container,.menu,.popover,.t1p-popover,.graph-controls,.t1p-dock,.t1p-orb-stage'))return false;
+    if(el&&el!==doc.body&&el!==doc.documentElement&&(el as Node).nodeType===1)return this.hostEl.contains(el);
+    return this.manager.getApp().workspace.activeLeaf===this.leaf&&
+      !doc.querySelector(".modal-container,.menu:not(.is-hidden),.suggestion-container");
+  }
+  private cancelLockHold=()=>{
+    if(this.lockHold!==undefined)this.hostEl.ownerDocument.defaultView?.clearTimeout(this.lockHold);
+    this.lockHold=undefined;
+  };
+  private graphKeys=(e:KeyboardEvent)=>{
+    if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
+      !this.graphFocus(e.target)||!this.graphFocus(this.hostEl.ownerDocument.activeElement))return;
+    if(e.key==="Escape"){
+      this.cancelLockHold();
+      if(!this.eyeballFollowLocked)return;
+      e.preventDefault();e.stopPropagation();
+      if(!e.repeat)this.manager.setEyeLock(false);
+    }else if(e.key===" "||e.code==="Space"){
+      e.preventDefault();e.stopPropagation();
+      if(e.repeat||this.eyeballFollowLocked||this.lockHold!==undefined)return;
+      const doc=this.hostEl.ownerDocument;
+      this.lockHold=doc.defaultView?.setTimeout(()=>{
+        this.lockHold=undefined;
+        if(this.graphFocus(doc.activeElement))this.manager.setEyeLock(true);
+      },220);
+    }
+  };
+  private graphKeyUp=(e:KeyboardEvent)=>{if(e.key===" "||e.code==="Space")this.cancelLockHold()};
 
   constructor(leaf: WorkspaceLeaf, manager: NativeGraphOverlayManager) {
     this.leaf = leaf;
@@ -456,6 +492,7 @@ class GraphLeafOverlay {
     this.canvasEl = this.hostEl.createEl("canvas", { cls: "t1p-overlay-canvas" });
     this.ctx = this.canvasEl.getContext("2d");
     this.renderer = new BeamRenderer();
+    this.demoActors=new DemoActors(this.hostEl);
     this.codexJellyfish = new CodexJellyfishRenderer();
     this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
 
@@ -476,7 +513,21 @@ class GraphLeafOverlay {
       isPresentationMode: () => this.manager.isPresentationMode(),
       isFrozen: () => this.manager.isFrozen(),
       onScan: () => void this.scanNow(),
-      onToggleTest: () => this.manager.toggleTest(),
+      onToggleTest: () => {
+        this.manager.toggleTest();
+        if(this.manager.isTestLoopRunning()){
+          // Return keyboard control to the graph after a toolbar click.
+          const canvas=this.nativeGraphCanvas();
+          if(canvas){
+            const temporary=!canvas.hasAttribute("tabindex");
+            if(temporary)canvas.setAttribute("tabindex","-1");
+            canvas.focus({preventScroll:true});
+            if(temporary)canvas.addEventListener("blur",()=>{
+              if(canvas.getAttribute("tabindex")==="-1")canvas.removeAttribute("tabindex");
+            },{once:true});
+          }
+        }
+      },
       onOperations:this.manager.monitor ? ()=>this.manager.monitor?.open():undefined,
       onTogglePresentationMode: () => this.manager.togglePresentationMode(),
       onSetDockSide: (side) => void this.manager.setDockSide(side),
@@ -604,6 +655,10 @@ class GraphLeafOverlay {
       this.cancelCoast();
       this.noteManualViewport();
     };
+    const ownerWindow=this.hostEl.ownerDocument.defaultView;
+    ownerWindow?.addEventListener("keydown",this.graphKeys,true);
+    ownerWindow?.addEventListener("keyup",this.graphKeyUp,true);
+    ownerWindow?.addEventListener("blur",this.cancelLockHold);
     this.hostEl.addEventListener("click", this.hostClickHandler);
     this.hostEl.addEventListener("click", this.consumeDragClick, true);
     this.hostEl.addEventListener("dblclick", this.hostDblClickHandler);
@@ -1478,15 +1533,19 @@ class GraphLeafOverlay {
     const duty=this.manager.monitor?.eye;
     const live=duty && !this.manager.isTestLoopRunning() && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
       (duty.ongoing.length>0 || (!!duty.completed && duty.until>nowMs));
+    this.flow.step(effPerf,!!(demo||live||this.scanPulse||this.manager.getActiveSessions().size),!!this.motionPreference?.matches);
+    this.codexJellyfish.flow=this.flow;
     const anchored=(r:Operation)=>!!r.path && eyeAction(r).target &&
       coords.has(r.path) && this.visibleNote(r.path,coords.get(r.path)!);
-    this.codexJellyfish.operationInput=live?{jobs:duty.ongoing.filter(anchored),language:settings.language,
+    this.codexJellyfish.operationInput=live?{flow:this.flow,jobs:duty.ongoing.filter(anchored),language:settings.language,
       recent:duty.until>nowMs&&duty.completed&&anchored(duty.completed)?duty.completed:undefined,
       coords,width:this.lastCanvasWidth,height:this.lastCanvasHeight,reduced:!!this.motionPreference?.matches}:undefined;
     const discovery = live?undefined:this.discoveryCue(effPerf, coords);
     const hasJellyStep = this.codexJellyfish.step({
       discovery,
-      realNode:this.realNode,
+      // Off-screen notes can steer a locked camera, but drawing requires a visible sprite.
+      realNode:demo&&this.eyeballFollowLocked?this.routableNote:this.realNode,
+      visibleNode:this.realNode,
       patrolNodeIds,
       cameraOrigin: this.frameOrigin,
       perfNow: effPerf,
@@ -1635,8 +1694,9 @@ class GraphLeafOverlay {
       avoidBoxes: this.labelPillBoxes,
     });
 
+    if(demo)this.demoActors.draw(this.ctx,coords,this.v25Radii,effPerf,isDarkTheme,reduced,this.flow,(id,pt)=>this.visibleNote(id,pt));
     const peerActivity=!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&
-      this.dock.peers.draw(this.ctx,coords,nowMs,reduced);
+      this.dock.peers.draw(this.ctx,coords,nowMs,reduced,this.flow);
     const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
 
@@ -1655,6 +1715,9 @@ class GraphLeafOverlay {
     const tips = !hasJellyStep ? [] : eyeWork.length ? this.codexJellyfish.getLinkedTips() :
       patrolNodeIds?.length ? this.patrolInspectNodes.filter((id,i) => this.harvestNodes.has(id) &&
         this.patrolVesselMotion(i,this.patrolInspectNodes.length,this.frozenAt || nowMs).reach >= .8) : [];
+    if(demo&&hasJellyfish)for(const id of tips){
+      if(this.demoEyes.has(id)&&coords.has(id)&&this.visibleNote(id,coords.get(id)!))this.demoContacts.add(id);
+    }
     this.graphLinks.drawHarvest(this.ctx,tips,coords,this.v25Radii,isDarkTheme,
       this.lastCanvasWidth,this.lastCanvasHeight,eyeWork.length ? undefined : this.patrolCompletedEdges(tips));
     const hasEyeMarks = this.renderV25EyeMarks(this.ctx, nowMs, isDarkTheme);
@@ -1795,7 +1858,9 @@ class GraphLeafOverlay {
 
   public clearCodexTestSignals(): void {
     this.demoEyes.clear();
-    this.demoRemaining = undefined;
+    this.demoOffers?.clear();
+    this.demoContacts?.clear();
+    this.demoActors?.clear();
     this.demoRequested = 0;
     this.demoWrite = false;
     this.codexJellyfish.clearTestSignals();
@@ -1804,7 +1869,8 @@ class GraphLeafOverlay {
   }
 
   private demoEyes = new Set<string>();
-  private demoRemaining?: Set<string>;
+  private demoOffers = new Set<string>();
+  private demoContacts = new Set<string>();
   private demoWrite = false;
   private demoRequested = 0;
   private demoCheckAt = 0;
@@ -1829,47 +1895,37 @@ class GraphLeafOverlay {
     this.demoHarvest(this.demoRequested, visible === this.demoEyes.size, false);
   }
 
-  /** Sample a leaf's visible file nodes. Never invent files, pull offscreen
-   * targets from another leaf, or read private note text to run a demo. */
-  public pickRandomVisibleNodes(count: number, forEye = false, refresh = false): string[] {
-    if (this.destroyed || !this.hostEl.clientWidth || !this.hostEl.clientHeight) return [];
-    const coords = this.lastCoords.size ? this.lastCoords : readNativeNodeCoords(this.leaf, this.hostEl).coords;
-    const bounds = this.hostEl.getBoundingClientRect(), dock = this.dock.dockEl.getBoundingClientRect();
-    const ids: string[] = [];
-    const tracking = forEye && this.eyeballFollowLocked;
-    const busy = forEye ? this.renderer.getActiveLinkedNodeIds(null) : null;
-    const rows = floats(Math.max(4,4 * coords.size));
-    for (const [id,pt] of coords) {
-      if (forEye && this.demoRemaining && !this.demoRemaining.has(id) &&
-          !(refresh && this.demoEyes.has(id))) continue;
-      const {x,y} = pt;
-      const visible = x >= 6 && x <= bounds.width-6 && y >= 6 && y <= bounds.height-6;
-      if (!visible && !tracking) continue;
-      if (!this.manager.markdownFile(id)) continue;
-      const behind = x + bounds.left > dock.left - 8 && x + bounds.left < dock.right + 8 &&
-        y + bounds.top > dock.top - 8 && y + bounds.top < dock.bottom + 8;
-      // A locked close-up can contain no files. Follow the nearest real
-      // offscreen tips in this graph rather than clearing the live demo.
-      const outside = visible ? 0 : 16 + Math.hypot(x - bounds.width/2, y - bounds.height/2) / 80;
-      const cost = outside + (behind ? 8 : 0) + (busy?.has(id) ? 2.7 : 0) + (this.demoEyes.has(id) ? (forEye ? 0.85 : 4) : 0);
-      const i = ids.length * 4;
-      ids.push(id);
-      rows[i]=x; rows[i+1]=y; rows[i+2]=cost; rows[i+3]=Math.random();
+  /** Each leaf hands the complete native graph to Rust. A lock change can
+   * never inherit a camera-clipped list from an earlier unlocked round. */
+  public pickRandomVisibleNodes(count:number,forEye=false,refresh=false):string[]{
+    if(this.destroyed||!this.hostEl.clientWidth||!this.hostEl.clientHeight)return [];
+    const coords=this.lastCoords.size?this.lastCoords:readNativeNodeCoords(this.leaf,this.hostEl).coords;
+    const bounds=this.hostEl.getBoundingClientRect(),dock=this.dock.dockEl.getBoundingClientRect();
+    const tracking=forEye&&this.eyeballFollowLocked;
+    const busy=forEye?this.renderer.getActiveLinkedNodeIds(null):null;
+    const files=Array.from(coords.keys()).filter(id=>this.manager.markdownFile(id));
+    const samples=floats(Math.max(6,files.length*6));
+    for(let i=0;i<files.length;i++){
+      const id=files[i],pt=coords.get(id)!,k=i*6;
+      const behind=pt.x+bounds.left>dock.left-8&&pt.x+bounds.left<dock.right+8&&
+        pt.y+bounds.top>dock.top-8&&pt.y+bounds.top<dock.bottom+8;
+      samples[k]=pt.x;samples[k+1]=pt.y;
+      samples[k+2]=+(forEye&&!!this.demoOffers?.has(id)&&!(refresh&&this.demoEyes.has(id)));
+      samples[k+3]=+!!this.demoContacts?.has(id);
+      samples[k+4]=(behind?8:0)+(busy?.has(id)?2.7:0);
+      samples[k+5]=Math.random();
     }
-    if (forEye && !refresh) {
-      this.demoRemaining ??= new Set(ids);
-      count = kernel().demo_batch_size(ids.length, count);
-    }
-    const n = kernel().demo_targets(ids.length, count, Math.min(bounds.width,bounds.height) * 0.26);
-    return Array.from({length:n}, (_,i)=>ids[rows[i]]);
+    const eye=this.codexJellyfish.getBrainScreenPoint?.();
+    const n=kernel().demo_route(files.length,count,+tracking,eye?.x??bounds.width/2,eye?.y??bounds.height/2,bounds.width,bounds.height);
+    return Array.from({length:n},(_,i)=>files[samples[i]]);
   }
 
   public demoHarvest(count: number, expandOnly = false, newBatch = true): number {
     const paths = this.pickRandomVisibleNodes(count, true, !newBatch);
     if (expandOnly && paths.length <= this.demoEyes.size) return this.demoEyes.size;
     if (!paths.length) {
+      this.demoActors?.clear();
       if (newBatch) {
-        this.demoRemaining = new Set();
         this.demoRequested = 0;
       }
       this.demoEyes.clear();
@@ -1878,7 +1934,7 @@ class GraphLeafOverlay {
       return 0;
     }
     if (!this.demoRequested) this.codexJellyfish.stopReplay();
-    for (const path of paths) this.demoRemaining?.delete(path);
+    for(const path of paths)(this.demoOffers??=new Set()).add(path);
     this.demoRequested = count;
     this.demoCheckAt = performance.now() + 900;
     const demoRound = newBatch;
@@ -1886,10 +1942,13 @@ class GraphLeafOverlay {
     // replacements keep the current action. No demo signal edits a note.
     if (newBatch) this.demoWrite = !!this.demoEyes.size && !this.demoWrite;
     this.demoEyes = new Set(paths);
+    if(newBatch)this.flow?.signal(paths.length);
+    const modes=paths.map((_,i)=>this.demoWrite!==(i%2===1)?"write" as const:"read" as const);
+    this.demoActors?.start(this.dock.demoCast(),paths,modes);
     this.ingestCodexSignal({
       state:this.demoWrite ? "writing" : "reading", isTest:true, replayOnly:true, demoRound, ttlMs:12000,
       label:(this.demoWrite ? getStrings(this.getLang()).writing : getRuntimeStrings(this.getLang()).demoHarvestLabel) + " ×" + paths.length,
-      targets:paths.map(query=>({query, label:basenameOf(query), mode:this.demoWrite ? "write" : "read", dashed:false})),
+      targets:paths.map((query,i)=>({query,label:basenameOf(query),mode:modes[i],dashed:false})),
     });
     return paths.length;
   }
@@ -1948,6 +2007,7 @@ class GraphLeafOverlay {
   public destroy(): void {
     this.destroyed = true;
     this.cancelCoast();
+    this.demoActors.clear();
     this.nativeNodeLabels.reset();
     this.graphLinks.reset();
     if (this.nodesDimmed) {
@@ -1970,6 +2030,11 @@ class GraphLeafOverlay {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.hideHoverCard();
+    this.cancelLockHold();
+    const ownerWindow=this.hostEl.ownerDocument.defaultView;
+    ownerWindow?.removeEventListener("keydown",this.graphKeys,true);
+    ownerWindow?.removeEventListener("keyup",this.graphKeyUp,true);
+    ownerWindow?.removeEventListener("blur",this.cancelLockHold);
     this.hostEl.removeEventListener("click", this.hostClickHandler);
     this.restoreNodeClick?.();
     this.endPlainGrab();
@@ -2932,6 +2997,7 @@ class GraphLeafOverlay {
     }
 
     const followBtn = this.eyeButton(actions, "focus", this.eyeballFollowLocked ? Fv.menuEyeballFollowOff : Fv.menuEyeballFollowOn, "t1p-ip-btn", { "data-v25": "follow" });
+    followBtn.title+=" · "+coreText(lang,"followKeys");
     followBtn.toggleClass("is-primary", this.eyeballFollowLocked);
     followBtn.setAttribute("aria-pressed", String(this.eyeballFollowLocked));
     followBtn.addEventListener("click", (e) => {
@@ -3324,9 +3390,7 @@ class GraphLeafOverlay {
       }
       if (reach <= 0.005) continue;
       const pts=vesselCurve(ends[0],ends[1],"heal",0,p.length);
-      drawVessel(ctx,{pts,style:"heal",dark,width:vesselWidth(R),alpha:a*reach,now:tnow,seed:p.length,forks:0});
-      lineCaption(ctx,pts[12],coreText(this.getLang(),"healAction"),ink("green"),a*reach,
-        {center:eye,radius:R,tip:pt,body,width:this.lastCanvasWidth,height:this.lastCanvasHeight});
+      drawVessel(ctx,{pts,style:"heal",dark,width:vesselWidth(R),alpha:a*reach,now:tnow,seed:p.length,flow:this.flow,forks:0});
       this.nodeSignals.add(p,Action.Heal);
       if (reach >= 0.999) drawHealWrap(ctx, pt, body, eye, dark, a, tnow);
       // Section 22: the touch flash starts once the vessel is fully extended and plays its full 0.32s.
@@ -3418,7 +3482,7 @@ class GraphLeafOverlay {
       for (const [cls, label] of items) {
         const it = el.createSpan({ cls: "t1p-v24-legend-item" });
         it.createSpan({ cls: "t1p-v24-legend-dot " + cls });
-        it.createSpan({ text: label });
+        it.createSpan({ text: label, cls:"bbp-legend-caption" });
         it.title=label;it.setAttribute("aria-label",label);
       }
     }
@@ -4032,33 +4096,10 @@ class GraphLeafOverlay {
         if (bd.phase === "reviewReturn") this.nodeSignals.add(id,Action.Verify);
         if (bd.count > 1) {
           shown = true;
-          const text = Q.bundled(bd.count);
-          ctx.font = "600 10px sans-serif";
-          const w = Math.ceil(ctx.measureText(text).width) + 12;
-          const h = 16;
-          const cx=route.arcX, cy=route.arcY;
-          const spot = this.avoidPillCollisions(cx, cy, w, h, this.labelPillBoxes);
-          const x1 = spot.x - w / 2;
-          const y1 = spot.y - h / 2;
-          ctx.globalAlpha = 0.95;
-          ctx.beginPath();
-          const rr = 8;
-          ctx.moveTo(x1 + rr, y1);
-          ctx.arcTo(x1 + w, y1, x1 + w, y1 + h, rr);
-          ctx.arcTo(x1 + w, y1 + h, x1, y1 + h, rr);
-          ctx.arcTo(x1, y1 + h, x1, y1, rr);
-          ctx.arcTo(x1, y1, x1 + w, y1, rr);
-          ctx.closePath();
-          ctx.fillStyle = ink("background", 0.88);
-          ctx.fill();
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = style.color;
-          ctx.stroke();
-          ctx.fillStyle = ink("normal");
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(text, spot.x, spot.y + 0.5);
-          this.labelPillBoxes.push({ x1, y1, x2: x1 + w, y2: y1 + h });
+          // A small, segmented arc is the hit target for grouped workflow details.
+          const x=route.arcX,y=route.arcY,w=20,h=20,x1=x-w/2,y1=y-h/2;
+          ctx.beginPath();ctx.setLineDash([3,2]);ctx.lineWidth=2;
+          ctx.strokeStyle=style.color;ctx.arc(x,y,6,0,2*Math.PI);ctx.stroke();ctx.setLineDash([]);
           this.p2CapsuleHits.push({ x1, y1, x2: x1 + w, y2: y1 + h, botId: bd.botId, nodeId: bd.nodeId });
         }
       }
@@ -4314,7 +4355,8 @@ class GraphLeafOverlay {
 
   /** Rendered CSS radius of each native graph node circle (for zoom-adaptive markers). */
   private hiddenNodes = new Set<string>();
-  private realNode = (id:string) => !this.hiddenNodes.has(id) && this.manager.markdownFile(id)?.path===id;
+  private routableNote=(id:string)=>this.manager.markdownFile(id)?.path===id;
+  private realNode=(id:string)=>!this.hiddenNodes.has(id)&&this.routableNote(id);
   private visibleNote(id:string,pt:ScreenPoint){
     return this.realNode(id) && !!kernel().graph_visible(pt.x,pt.y,this.lastCanvasWidth,this.lastCanvasHeight);
   }
@@ -4924,12 +4966,10 @@ class GraphLeafOverlay {
           width: vesselWidth(R),
           alpha:vAlpha*ease,
           now:perfNow,
-          seed:i,forks:0,
+          seed:i,forks:0,flow:this.flow,
           palette: problem ? vesselPalette("error", isDark) : undefined,
           concurrent:nV,
           });
-          lineCaption(ctx,pts[12],coreText(this.getLang(),"scanShort"),ink(problem?"red":"cyan"),vAlpha*ease,
-            {center:brain,radius:R,tip:pt,body:bodyR,width:this.lastCanvasWidth,height:this.lastCanvasHeight});
         }
         if (ease >= 0.999 && yieldMs < 0 && (this.patrolPhase === "extend" || this.patrolPhase === "check")) {
           // Section 22: the touch flash plays its full 0.32s, continuing into the check phase.
@@ -5487,7 +5527,11 @@ export class NativeGraphOverlayManager {
         if(r.handoff&&r.delegator)for(const ov of this.overlays.values())ov.triggerCrossPulse(r.delegator,"handoff",productName(r.delegator)+" → "+productName(r.actor));
       }
     }
-    if(changes.length)this.pulseHeatAt=0;
+    if(changes.length){
+      this.pulseHeatAt=0;
+      const traffic=changes.filter(r=>r.path&&eyeAction(r).target&&this.markdownFile(r.path)?.path===r.path);
+      if(traffic.length)for(const ov of this.overlays.values())ov.noteTraffic(traffic.length);
+    }
     const signature=ongoing.map(r=>r.id+"-"+r.state+"-"+r.path).join(",")+(recent?.id??"");
     if(!this.isReplaying()&&!this.isTestLoopRunning()&&(force||signature!==this.armSignature)){
       const lead=ongoing[0]??recent;
@@ -6286,9 +6330,12 @@ export class NativeGraphOverlayManager {
 
   public toggleTest(): void { this.cb.onToggleTest?.(); }
 
-  public toggleEyeLock(): void {
-    const prefs = this.getSettings();
-    prefs.eyeFollowLocked = !prefs.eyeFollowLocked;
+  public toggleEyeLock(): void { this.setEyeLock(!this.getSettings().eyeFollowLocked); }
+
+  public setEyeLock(locked:boolean):void{
+    const prefs=this.getSettings();
+    if(!!prefs.eyeFollowLocked===locked)return;
+    prefs.eyeFollowLocked=locked;
     for (const ov of this.overlays.values()) ov.syncEyeLock();
     void this.saveSettings();
   }

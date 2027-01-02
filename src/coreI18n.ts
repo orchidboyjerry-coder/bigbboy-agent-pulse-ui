@@ -7,6 +7,7 @@ export const coreLabels = {
   scan: ["立即巡检","Scan now","今すぐ点検","지금 검사","Jetzt prüfen","Inspecter maintenant","Revisar ahora","Inspecionar agora"],
   healAction: ["已修复","Repaired","修復済み","복구 완료","Repariert","Réparé","Reparado","Reparado"],
   scanShort: ["巡检中","Scan","点検中","검사 중","Prüfung","Analyse","Revisión","Inspeção"],
+  followKeys: ["按住空格跟随眼球，按 Esc 解锁","Hold Space to follow the eye. Press Esc to unlock.","スペース長押しで追従、Esc で解除","스페이스를 길게 눌러 추적하고 Esc로 해제","Leertaste gedrückt halten zum Folgen, Esc zum Entsperren","Maintenez Espace pour suivre l’œil, Échap pour le libérer","Mantén Espacio para seguir el ojo. Esc para desbloquear.","Segure Espaço para seguir o olho. Esc para desbloquear."],
   testStart: ["测试 · 运行一轮演示","Test · Run one demo","テスト · デモを1回実行","테스트 · 데모 한 번 실행","Test · Demo einmal starten","Test · Lancer une démo","Prueba · Ejecutar una demostración","Teste · Executar uma demonstração"],
   testStop: ["停止测试并返回实况","Stop test and return to live","テストを停止してライブに戻る","테스트 중지 후 실시간으로 복귀","Test beenden und zur Liveansicht zurückkehren","Arrêter le test et revenir au direct","Detener la prueba y volver al modo en vivo","Parar o teste e voltar ao vivo"],
   demoShort: ["演示","Demo","デモ","데모","Demo","Démo","Demo","Demo"],

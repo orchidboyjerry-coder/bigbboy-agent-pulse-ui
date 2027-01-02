@@ -1,3 +1,4 @@
+import type {Flow} from "./livingVessel";
 import {setIcon} from "obsidian";
 import type {Peer,PeerView} from "./brainPeers";
 import {productName} from "./evidenceLedger";
@@ -86,7 +87,7 @@ export class PeerRail{
   }
   // Keep endpoints in the same coordinate space as the live native graph.
   // The connection has no node of its own and cannot claim an ambiguous name.
-  draw(ctx:CanvasRenderingContext2D,coords:Map<string,Point>,now:number,reduce:boolean):boolean{
+  draw(ctx:CanvasRenderingContext2D,coords:Map<string,Point>,now:number,reduce:boolean,flow?:Flow):boolean{
     this.lines.length=0;
     const rays=this.view?.rays;
     if(!rays?.length||!coords.size)return false;
@@ -102,7 +103,7 @@ export class PeerRail{
       if(!box.width||!box.height||cx<visible.left||cx>visible.right||cy<visible.top||cy>visible.bottom)continue;
       const from={x:cx-host.left,y:cy-host.top};
       const dx=end.x-from.x,dy=end.y-from.y,d=Math.hypot(dx,dy)||1;
-      const hue=ink(ray.write?"blue":"cyan");
+      const hue=ink(ray.write?"artery":"vein");
       const bend=Math.min(70,d*.14)*(ray.write?1:-1);
       const mid={x:(from.x+end.x)/2-dy/d*bend,y:(from.y+end.y)/2+dx/d*bend};
       this.lines.push({id:ray.id,path:ray.path,from,to:{...end},write:ray.write});
@@ -115,10 +116,10 @@ export class PeerRail{
       ctx.globalAlpha=.9*fade;ctx.lineWidth=1.7;ctx.stroke();
       ctx.setLineDash([]);ctx.fillStyle=hue;
       if(!reduce){
-        const step=Math.max(0,now-ray.at)%1650/1650;
+        const step=flow?.phase??Math.max(0,now-ray.at)%1650/1650;
         const v=ray.write?step:1-step,u=1-v;
         const qx=u*u*from.x+2*u*v*mid.x+v*v*end.x,qy=u*u*from.y+2*u*v*mid.y+v*v*end.y;
-        ctx.globalAlpha=.18*fade;ctx.beginPath();ctx.arc(qx,qy,6,0,Math.PI*2);ctx.fill();
+        ctx.globalAlpha=(.12+.15*(flow?.power??.4))*fade;ctx.beginPath();ctx.arc(qx,qy,6,0,Math.PI*2);ctx.fill();
         ctx.globalAlpha=fade;ctx.beginPath();ctx.arc(qx,qy,2.8,0,Math.PI*2);ctx.fill();
       }
       ctx.beginPath();ctx.arc(end.x,end.y,9,0,Math.PI*2);ctx.stroke();ctx.restore();

@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-**0.20.3 · Somente para computador**
+**0.20.4 · Somente para computador**
 
 ## Atividade local
 
 Nas configurações, emita ou revogue uma chave para cada IA ou cliente MCP. Consulte até sete dias de comprovantes, alterações, sessões e consumo de tokens por hora. Assinaturas e relatos aparecem como declarações. Custos e limites ausentes ficam indisponíveis. A reprodução segue os horários originais de 0.5× / 1× / 2×.
 
-[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Recursos principais
 
@@ -16,7 +16,7 @@ O grafo e as inspeções funcionam sem IA externa. Mantenha os três arquivos na
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-O olho no grafo abre o painel. O botão de verificação inicia a inspeção e reúne os resultados em um só lugar. Ciano indica inspeção, azul indica escrita, verde indica reparo e vermelho indica um problema.
+O olho no grafo abre o painel. O botão de verificação inicia a inspeção e reúne os resultados em um só lugar. Verde indica reparo e alertas vermelhos indicam problemas.
 
 As inspeções são somente leitura. Só os reparos selecionados alteram notas. Cada rodada pode ser desfeita. A lista de caminhos protegidos começa vazia. Adicione um arquivo ou uma pasta por linha nas configurações.
 
@@ -29,7 +29,7 @@ Ao abrir pela primeira vez no computador, os aplicativos de conversa aparecem co
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Um olho mostra um vaso com o nome do aplicativo para cada operação de programação em andamento. Só caminhos confirmados se ligam a notas. Atividade permite filtrar por executor, arquivo e período. O menu de contexto mostra o histórico de nomes. Apenas operações verificadas entram nas contagens. Assinaturas aparecem em separado. O botão de gravação salva apenas a tela da reprodução.
+Artérias vermelhas levam as gravações para fora e veias azuis trazem as leituras de volta. Linhas azuis tracejadas indicam pesquisas. Passe o mouse para ver os detalhes. Com o grafo em foco, segure Espaço para travar a câmera e pressione Esc para destravar. Os avatares detectados participam do teste. Com a câmera travada, o olho visita todas as notas do grafo, inclusive as que estão fora da tela. Atividade permite filtrar por executor, arquivo e período. O menu de contexto mostra o histórico de nomes. Apenas operações verificadas entram nas contagens. Assinaturas aparecem em separado. O botão de gravação salva apenas a tela da reprodução.
 
 No computador, o plugin lê instalações, processos, registros estruturados de ferramentas de programação e pastas de habilidades e extensões fora do cofre. Os objetivos do Codex são somente leitura. Não há acesso a conversas, caches de navegador ou dados de login. Somente para computadores. Detecção, leitura de registros e porta local exigem Node.js. O IndexedDB retém no aparelho até 50 mil registros dos últimos sete dias, com limpeza ao iniciar e durante o uso. Sem análise externa.
 
@@ -49,7 +49,7 @@ O Grok Bot é detectado pelo processo, pela instalação e pelos dados locais. C
 
 Cada canal MCP do Obsidian e cada cliente local aparece ao lado do seu aplicativo. Apenas nomes, tamanhos e datas dos arquivos de log são verificados. O conteúdo não é lido. A conexão requer confirmação explícita. Os plugins de IA aparecem no grupo Obsidian conforme os manifestos e a lista de ativação. A ativação não comprova autoria. Clique no avatar para ver o histórico.
 
-Ative o envio local ou um canal e copie o endereço e a credencial. Ciano indica leitura relatada e azul indica gravação relatada. O endereço recebe apenas metadados e não fornece nem altera notas.
+Ative o envio local ou um canal e copie o endereço e a credencial. Azul indica leitura relatada e vermelho indica gravação relatada. O endereço recebe apenas metadados e não fornece nem altera notas.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

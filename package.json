@@ -1,6 +1,6 @@
 {
   "name": "bigbboy-agent-pulse-ui",
-  "version": "0.20.3",
+  "version": "0.20.4",
   "description": "Follow verified AI and file activity in your graph, inspect note history, and monitor vault health with local-only evidence.",
   "main": "main.js",
   "scripts": {

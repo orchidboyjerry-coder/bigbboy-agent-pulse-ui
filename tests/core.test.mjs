@@ -518,24 +518,24 @@ test("23. evalIdleGazeStep eases smoothly with C1-like cubic curve and zero abru
 });
 
 // 24. Artery (SEND/WRITE outward) vs Vein (RECEIVE/READ inward) flow mapping
-test("24. getVesselFlowSpec strictly maps write->artery outward theme blue and read->vein inward theme cyan", async () => {
+test("24. getVesselFlowSpec strictly maps write->artery outward theme red and read->vein inward theme blue", async () => {
   const { getVesselFlowSpec } = await loadTsModule("src/jellyfishPhysics.ts");
   const artDark = getVesselFlowSpec("write", true);
   assert.equal(artDark.kind, "artery");
   assert.equal(artDark.direction, "outward");
-  assert.equal(artDark.color, "var(--color-blue)");
-  assert.equal(artDark.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
+  assert.equal(artDark.color, "var(--color-red)");
+  assert.equal(artDark.core, "color-mix(in srgb, var(--color-red), var(--color-base-00) 40%)");
 
   const veinDark = getVesselFlowSpec("read", true);
   assert.equal(veinDark.kind, "vein");
   assert.equal(veinDark.direction, "inward");
-  assert.equal(veinDark.color, "var(--color-cyan)");
-  assert.equal(veinDark.core, "color-mix(in srgb, var(--color-cyan), var(--color-base-00) 40%)");
+  assert.equal(veinDark.color, "var(--color-blue)");
+  assert.equal(veinDark.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
 
   const veinLight = getVesselFlowSpec("read", false);
   assert.equal(veinLight.kind, "vein");
   assert.equal(veinLight.direction, "inward");
-  assert.equal(veinLight.color, "var(--color-cyan)");
+  assert.equal(veinLight.color, "var(--color-blue)");
 });
 
 // 25. Peristaltic blood-vessel wall swelling (1.0x..1.45x) & delayed capillary filling
@@ -588,12 +588,12 @@ test("26. zero trailing vessels, 1.35x eyeball radius, and blood droplets route 
   const send = resolveBloodDropletRoute("send", tips, brain, bot);
   assert.deepEqual(send.from, tips.arteryTip, "send starts at artery tip");
   assert.deepEqual(send.to, bot, "send ends at bot port");
-  assert.equal(send.wall, "var(--color-blue)");
-  assert.equal(send.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
+  assert.equal(send.wall, "var(--color-red)");
+  assert.equal(send.core, "color-mix(in srgb, var(--color-red), var(--color-base-00) 40%)");
   const suck = resolveBloodDropletRoute("suck", tips, brain, bot);
   assert.deepEqual(suck.from, bot, "receive starts at bot port");
   assert.deepEqual(suck.to, tips.veinTip, "receive ends at vein tip");
-  assert.equal(suck.core, "color-mix(in srgb, var(--color-cyan), var(--color-base-00) 40%)");
+  assert.equal(suck.core, "color-mix(in srgb, var(--color-blue), var(--color-base-00) 40%)");
 
   const bridgeSrc = fs.readFileSync(path.join(root, "src/interactiveBridge.ts"), "utf8");
   assert.ok(/resolveBloodDropletRoute\(p\.behavior/.test(bridgeSrc), "bridge routes droplets by send/suck behavior");

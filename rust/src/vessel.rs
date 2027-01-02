@@ -195,44 +195,28 @@ pub extern "C" fn vessel_curve(
 
 #[no_mangle]
 pub extern "C" fn vessel_profile(
-    n: usize,
-    width: f64,
-    alpha: f64,
-    kind: u32,
-    phase: f64,
-    reach: f64,
+    n: usize, width:f64, alpha:f64, kind:u32, phase:f64, reach:f64, power:f64,
 ) {
-    let c = (phase % 1.0 + 1.0) % 1.0;
-    let center = if kind == 1 { 1.0 - c } else { c };
-    let glow = |d: f64| (-(d * d) / 0.012).exp();
+    let strength=unit(power);
+    let inward=kind==1||kind==4;
+    let gain=match kind{0=>1.12,1=>0.91,4=>0.70,_=>1.};
     floats(|v| {
-        for (i, row) in v.chunks_exact_mut(7).take(n).enumerate() {
-            let u = (i as f64 + 0.5) / n as f64 * reach;
-            let pulse = if kind == 2 {
-                let offset = u - phase % 1.;
-                glow(((offset + 1.5) % 1. - 0.5).abs())
-                    .max(0.8 * glow(((offset + 1.) % 1. - 0.5).abs()))
-            } else {
-                let d = (u - center).abs();
-                glow(d.min(1. - d))
-            };
-            let taper = if kind == 3 {
-                1. - 0.25 * (u - 0.5).abs() * 2.
-            } else {
-                1. - 0.6 * u
-            };
-            let w = (width * taper * (1. + 0.4 * pulse)).max(0.9);
+        for (i,row) in v.chunks_exact_mut(7).take(n).enumerate(){
+            let u=(i as f64+0.5)/n as f64*reach;
+            // Writing has a narrow leading beat and a softer echo. Reading
+            // flows back in a broad wave. Search uses a chain of short dashes.
+            let beat=blood(u,phase,inward);
+            let pulse=beat*strength;
+            let opacity=alpha*if kind==4 && i%4==3 {0.24}else{1.};
+            let taper=if kind==3{1.-0.25*(u-0.5).abs()*2.}else{1.-0.52*u};
+            let w=(width*gain*taper*(1.+0.52*pulse)).max(0.9);
             row.copy_from_slice(&[
-                w,
-                (0.14 + 0.16 * pulse) * alpha,
-                (0.88 + 0.1 * pulse) * alpha,
-                ((0.35 + 0.65 * pulse) * alpha).min(1.),
-                (w * (0.3 + 0.25 * pulse)).max(0.6),
-                ((pulse - 0.65) / 0.35) * 0.6 * alpha,
-                (w * 0.14).max(0.4),
+                w,(0.12+0.19*pulse)*opacity,(0.76+0.20*pulse)*opacity,
+                (0.3+0.68*pulse)*opacity,(w*(0.28+0.31*pulse)).max(0.60),
+                ((pulse-0.35)*0.76).max(0.)*opacity,(w*0.18).max(0.48)
             ]);
         }
-    })
+    });
 }
 #[no_mangle]
 pub extern "C" fn trim(ax: f64, ay: f64, bx: f64, by: f64, a: f64, b: f64, gap: f64) -> bool {
@@ -297,66 +281,39 @@ pub extern "C" fn note_route(
     true
 }
 
-// A short connection can be narrower than its caption. Anchor the label
-// beyond the note in that case and keep the full eye silhouette clear.
-// Each prior caption is [x, y, half-width] in CSS pixels.
+// One clock per view, shared by the eye, avatar and native channel links.
+// Impulses are supplied by events, never by the frame rate.
 #[no_mangle]
-pub extern "C" fn note_caption(
-    eye_x: f64,
-    eye_y: f64,
-    eye_r: f64,
-    tx: f64,
-    ty: f64,
-    body: f64,
-    mid_x: f64,
-    mid_y: f64,
-    half: f64,
-    width: f64,
-    height: f64,
-    n: usize,
-) {
-    floats(|v| {
-        let side = if tx >= eye_x { 1. } else { -1. };
-        let vertical = if ty >= eye_y { 1. } else { -1. };
-        let outside = tx + side * (half + body + 6.);
-        let mut best = (mid_x, mid_y, f64::INFINITY);
-        for (x, y) in [
-            (mid_x, mid_y - 11.),
-            (mid_x, mid_y + 11.),
-            (tx, ty + vertical * (body + 15.)),
-            (outside, ty),
-            (outside, ty + vertical * 19.),
-            (outside, ty - vertical * 19.),
-            (tx, ty - vertical * (body + 15.)),
-            (tx - side * (half + body + 6.), ty),
-        ] {
-            let px = x.clamp(half + 3., (width - half - 3.).max(half + 3.));
-            let py = y.clamp(10., (height - 10.).max(10.));
-            let gap = |a: f64, b: f64| {
-                ((a - px).abs() - half)
-                    .max(0.)
-                    .hypot(((b - py).abs() - 8.).max(0.))
-            };
-            let mut penalty = (px - x).abs() + (py - y).abs();
-            if gap(eye_x, eye_y) < eye_r + 6. {
-                penalty += 2000.;
-            }
-            if gap(tx, ty) < body + 3. {
-                penalty += 400.;
-            }
-            for other in v.chunks_exact(3).take(n) {
-                if (other[0] - px).abs() < half + other[2] + 4. && (other[1] - py).abs() < 16. {
-                    penalty += 500.;
-                }
-            }
-            if penalty < best.2 {
-                best = (px, py, penalty)
-            }
-            if penalty == 0. {
-                break;
-            }
-        }
-        v[0] = best.0;
-        v[1] = best.1;
+pub extern "C" fn flow_step(phase:f64,energy:f64,dt_ms:f64,events:f64,active:bool,reduced:bool) {
+    let dt=dt_ms.clamp(0.,100.)*0.001;
+    let level=energy*(-dt/2.8).exp();
+    let level=1.-(1.-level)*(-events.clamp(0.,12.)*0.27).exp();
+    let power=if reduced {0.}else if active{0.30+0.7*level}else{0.055+level*0.305};
+    let hz=if reduced {0.}else{0.13+power*1.14};
+    out(&[(phase+dt*hz).rem_euclid(1.),level,power,hz]);
+}
+
+// Stable smooth out-and-back travel for a real host icon. Coordinates are
+// sampled from exactly the same polyline as its vessel.
+fn actor_progress(age:f64,slot:usize,reduced:bool)->f64{
+    if reduced { return 1. }
+    let t=((age-95.*(slot%5)as f64).max(0.)/3200.).fract();
+    let u=if t<0.38 {t/0.38}else if t<0.66{1.}else{(1.-t)/0.34};
+    u*u*(3.-2.*u)
+}
+
+#[no_mangle]
+pub extern "C" fn actor_position(n:usize,age:f64,slot:usize,reduced:bool,phase:f64,inward:bool){
+    let progress=actor_progress(age,slot,reduced);
+    let f=(n-1) as f64*progress;
+    let k=(f.floor() as usize).min(n-2);
+    floats(|v|{
+        let lerp=|j:usize| v[k*2+j]+(v[k*2+j+2]-v[k*2+j])*(f-k as f64);
+        let (x,y)=(lerp(0),lerp(1));
+        let at=(phase+slot as f64*0.19).fract();
+        let u=if inward{1.-at}else{at};
+        let k=((n-1) as f64*u).floor().min((n-2) as f64) as usize;
+        let flash=blood(u,at,inward)*((std::f64::consts::PI*u).sin()).max(0.);
+        v[..5].copy_from_slice(&[x,y,progress,k as f64,flash]);
     });
 }

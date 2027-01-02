@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.3 · Nur Desktop**
+**0.20.4 · Nur Desktop**
 
 ## Lokale Aktivitäten
 
 In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 0.5× / 1× / 2×.
 
-[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
@@ -16,7 +16,7 @@ Graph und Prüfung benötigen keine externe KI. Die drei Dateien gehören in den
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-Das Auge in der Graphansicht öffnet das Menü. Die Scanschaltfläche startet die Prüfung und zeigt anschließend alle Ergebnisse an einer Stelle. Cyan steht für Prüfung, Blau für Schreiben, Grün für Reparaturen und Rot für Probleme.
+Das Auge in der Graphansicht öffnet das Menü. Die Scanschaltfläche startet die Prüfung und zeigt anschließend alle Ergebnisse an einer Stelle. Grün zeigt eine Reparatur an. Eine rote Warnung weist auf ein Problem hin.
 
 Prüfungen sind schreibgeschützt. Nur gewählte Reparaturen ändern Notizen. Jede Runde lässt sich rückgängig machen. Die Liste geschützter Pfade ist anfangs leer. Trage in den Einstellungen pro Zeile eine Datei oder einen Ordner ein.
 
@@ -29,7 +29,7 @@ Die Desktop-App erkennt beim ersten Öffnen lokale Programme. Chat-Apps erschein
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Ein Auge zeigt für jede laufende Programmieraktion ein Gefäß mit dem Namen des Hosts. Nur eindeutige Pfade führen zu einer Notiz. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
+Rote Arterien zeigen ausgehende Schreibvorgänge, blaue Venen eingehende Lesevorgänge. Die Suche erscheint blau gestrichelt. Details erscheinen beim Überfahren. Halte im fokussierten Graphen die Leertaste zum Sperren gedrückt und drücke Esc zum Entsperren. Erkannte Avatare nehmen am Test teil. Mit Kamerasperre besucht das Auge auch Notizen außerhalb des sichtbaren Bereichs. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
 
 Auf dem Desktop liest die Erweiterung Installations- und Prozessdaten, strukturierte Entwicklerprotokolle sowie Skill- und Plugin-Verzeichnisse außerhalb des Tresors. Codex-Ziele sind schreibgeschützt. Keine Chatverläufe, Browser-Caches oder Anmeldedaten werden gelesen. Nur für Obsidian Desktop. Erkennung, Protokolle und lokaler Empfang benötigen Node.js. IndexedDB speichert lokal höchstens 50.000 Einträge für sieben Tage. Die Bereinigung läuft beim Start und im Betrieb. Keine Übertragung an externe Analysedienste.
 
@@ -49,7 +49,7 @@ Grok Bot Desktop wird anhand des Prozesses, der Installation und der lokalen App
 
 Jeder Obsidian-MCP-Kanal und lokale Melder erhält ein Symbol neben dem Chat-Host. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Ein Klick öffnet den Verlauf.
 
-Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Cyan zeigt gemeldetes Lesen, Blau gemeldetes Schreiben. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
+Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Blau zeigt gemeldetes Lesen, Rot gemeldetes Schreiben. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

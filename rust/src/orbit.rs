@@ -31,7 +31,10 @@ pub extern "C" fn star_radius(base: f64, records: f64, zoom: f64) -> f64 {
     let z = zoom.clamp(0.01, 16.);
     let size = base * VISUAL * (1. + 0.38 * activity / (activity + 2.8));
     // The native hit disc and the star share the same bound, in CSS pixels.
-    (size * z).clamp(1.8, 40.) / z
+    // Keep variation below the normal zoom floor. Otherwise a full-vault
+    // view flattens every ordinary star to exactly the same radius.
+    let low = 2.28 + 1.95 * size / (size + 13.);
+    (size * z * 1.24).clamp(low, 48.) / z
 }
 
 #[no_mangle]
@@ -372,13 +375,13 @@ fn rings(i: usize, h: &Hub, members: &[usize], scale: f64, pts: &mut [f64]) -> f
     if total == 0 {
         return hub + 4.;
     }
-    let planet = scale * 1.15;
+    let planet = scale * 1.42;
     let plane = PLANES[i % PLANES.len()].0;
     // A tilted disc must leave clearance on its projected minor axis,
     // including when two adjacent arms line up in the same direction.
     let pitch_scale = plane.powf(if plane < 0.7 { -0.80 } else { -0.50 });
-    let step = (2. * planet + 6.).max(scale * 8.) * pitch_scale;
-    let r0 = (hub + planet + scale * 6.6) * pitch_scale;
+    let step = (2. * planet + 6.).max(scale * 6.35) * pitch_scale;
+    let r0 = (hub + planet + scale * 4.65) * pitch_scale;
     let omega = TAU / (60. - 9. * h.weight);
     let phase = i as f64 * GOLDEN;
     // Wind real notes into arms. The innermost ellipse sweeps faster, with
@@ -390,9 +393,9 @@ fn rings(i: usize, h: &Hub, members: &[usize], scale: f64, pts: &mut [f64]) -> f
         let arms = if open { if total < 15 { 2 } else { 3 } }
             else { ((total as f64).sqrt().round() as usize).clamp(6, 9) };
         let rows = total.div_ceil(arms).min(11);
-        let core = (hub + planet + scale * 4.55) * pitch_scale;
-        let first = core + step * if open { 0.84 } else { 0.52 };
-        let pitch = step * if open { 0.52 } else { 0.27 };
+        let core = (hub + planet + scale * 3.65) * pitch_scale;
+        let first = core + step * if open { 0.80 } else { 0.58 };
+        let pitch = step * if open { 0.49 } else { 0.325 };
         let edge = first + (rows - 2) as f64 * pitch;
         let twist = if i % 2 == 0 { 1. } else { -1. };
         let rate = omega * (core / (core + (edge - core) * 0.7)).powf(1.5);
@@ -520,13 +523,13 @@ pub extern "C" fn galaxy_build(n: usize, m: usize, clearance: f64) -> usize {
                 ]);
                 outer = outer.max(orbit + extent);
             }
-            let inner = reach + scale * 12.;
+            let inner = reach + scale * 8.6;
             // Reserve area proportional to the population, not the number
             // of hubs. A vault of detached notes still needs room to move.
             let population = other.iter().map(Vec::len).sum::<usize>();
-            let span = (scale * 10.)
+            let span = (scale * 8.)
                 .max(outer - inner - scale * 8.)
-                .max(scale * 2.3 * (population as f64).sqrt());
+                .max(scale * 2.08 * (population as f64).sqrt());
             for (i, group) in other.iter().enumerate() {
                 let id = g.names[group[0]];
                 let s = seed(id, &[]);
@@ -537,7 +540,7 @@ pub extern "C" fn galaxy_build(n: usize, m: usize, clearance: f64) -> usize {
                 for (j, &idx) in group.iter().enumerate() {
                     // Two linked notes in a detached group need the same
                     // room for their coloured status rings as two satellites.
-                    let dist = scale * 7.4 * (j as f64).sqrt();
+                    let dist = scale * 6.35 * (j as f64).sqrt();
                     let a = j as f64 * 2.4 + s * 6.;
                     ext = ext.max(dist);
                     pts[idx * N..idx * N + 4].copy_from_slice(&[
@@ -950,8 +953,8 @@ pub extern "C" fn galaxy_step(dt: f64, age: f64, held: bool, clearance: f64, fro
         // Reserve room for both health rings in screen pixels. Bound the
         // world-space correction so a long zoom-out never explodes the graph.
         let pixels = if zoom > 0. { 1. / zoom } else { 1. };
-        let gap = (18. * pixels).clamp(scale * 4., scale * 8.);
-        let island_gap = (11.5 * pixels).clamp(scale * 1.4, scale * 5.4);
+        let gap = (13.5 * pixels).clamp(scale * 3.2, scale * 6.3);
+        let island_gap = (9.2 * pixels).clamp(scale * 1.3, scale * 4.8);
         let mut cell = scale;
         let mut fresh = false;
         let (systems, islands) = zones.split_at_mut(ns * Z);
@@ -1043,4 +1046,59 @@ pub extern "C" fn galaxy_step(dt: f64, age: f64, held: bool, clearance: f64, fro
             }
         }
     })
+}
+
+// Use the same packed model as the orbit solver. A local spatial hash
+// shares the available diameter proportionally between close neighbours.
+// The returned world radii are used by the native hit target as well.
+#[no_mangle]
+pub extern "C" fn galaxy_sizes(zoom: f64) {
+    floats(|data| {
+        let n = data[0] as usize;
+        if n == 0 { return; }
+        let start = H + Z * data[2] as usize;
+        let (model, result) = data.split_at_mut(start + N * n);
+        let pos = &model[start..];
+        let (raw, sizes) = result.split_at_mut(n);
+        let mut largest = 0_f64;
+        for (i, row) in pos.chunks_exact(N).enumerate() {
+            raw[i] = star_radius(row[6], raw[i], zoom);
+            sizes[i] = raw[i];
+            largest = largest.max(raw[i]);
+        }
+        let gutter = 0.9 / zoom.max(0.01);
+        let pitch = 2. * largest + gutter;
+        crate::bridge::words(|scratch| {
+            let (next, bins) = scratch[..n * 5].split_at_mut(n);
+            bins.fill(0);
+            let bin = |x: i32, y: i32| {
+                ((x as usize).wrapping_mul(73856093) ^ (y as usize).wrapping_mul(19349663)) % (4 * n)
+            };
+            for (i, p) in pos.chunks_exact(N).enumerate() {
+                let (x,y) = ((p[4] / pitch).floor() as i32, (p[5] / pitch).floor() as i32);
+                for ix in x - 1..=x + 1 {
+                    for iy in y - 1..=y + 1 {
+                        let mut cursor = bins[bin(ix,iy)];
+                        while cursor != 0 {
+                            let j = cursor as usize - 1;
+                            cursor = next[j];
+                            let dx = p[4]-pos[j*N+4];
+                            let dy = p[5]-pos[j*N+5];
+                            let total = raw[i]+raw[j];
+                            let sq = dx*dx+dy*dy;
+                            if sq < (total+gutter).powi(2) && sq > 0. {
+                                let d = sq.sqrt();
+                                let f = (d - gutter.min(d * 0.12)) / total;
+                                sizes[i] = sizes[i].min(f * raw[i]);
+                                sizes[j] = sizes[j].min(f * raw[j]);
+                            }
+                        }
+                    }
+                }
+                let k=bin(x,y);
+                next[i]=bins[k];
+                bins[k]=i as u32+1;
+            }
+        });
+    });
 }

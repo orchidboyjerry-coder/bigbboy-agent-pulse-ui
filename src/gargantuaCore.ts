@@ -32,8 +32,8 @@ export interface GargantuaFrame {
 export const GARGANTUA_WORLD_ANCHOR = Object.freeze({ x: 0, y: 0 });
 
 /** Clearance ellipse around the core, as fractions of the core's world width. */
-export const GARGANTUA_CLEAR_X = 0.24;
-export const GARGANTUA_CLEAR_Y = 0.24;
+export const GARGANTUA_CLEAR_X = 0.196;
+export const GARGANTUA_CLEAR_Y = 0.196;
 /** Repulsion fades out at this multiple of the clearance ellipse. */
 export const GARGANTUA_FIELD_REACH = 2.4;
 
@@ -239,7 +239,7 @@ export class GargantuaRenderer {
       const trail = floats(14 * 7);
       const n = kernel().horizon_light(t, f.horizonR);
       ctx.save();
-      ctx.strokeStyle = ink("cyan");
+      ctx.strokeStyle=ctx.fillStyle=ink(isDarkTheme?"cyan":"normal");
       ctx.lineWidth = Math.min(1.25, Math.max(0.65, f.horizonR * 0.027));
       ctx.lineCap = "round";
       for (let i = 0; i < n * 7; i += 7) {
@@ -249,6 +249,8 @@ export class GargantuaRenderer {
         ctx.moveTo(trail[i],trail[i+1]);
         ctx.quadraticCurveTo(trail[i+2],trail[i+3],trail[i+4],trail[i+5]);
         ctx.stroke();
+        ctx.globalAlpha=trail[i+6]*1.6;
+        ctx.beginPath();ctx.arc(trail[i+4],trail[i+5],ctx.lineWidth*.95,0,Math.PI*2);ctx.fill();
       }
       ctx.restore();
     }

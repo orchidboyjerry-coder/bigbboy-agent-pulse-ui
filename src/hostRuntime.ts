@@ -40,6 +40,11 @@ export class HostRuntime {
       if(old?.detected && row.status==="searching" && !row.detected && (old.directory===row.directory || !row.directory && !pref[row.id]?.directory))
         row={...old,status:"searching"};
       if(old?.detected && old.directory===row.directory && row.detected){
+        // The install probe arrives before the roster and CPU sample.
+        // Keep the current rail during this intermediate same-directory event.
+        if(row.status==="searching"&&row.profile===undefined){
+          row={...row,profile:old.profile,bots:old.bots,process:old.process};
+        }
         row.icon ||= old.icon;
         row.detectedAt=old.detectedAt;
       }

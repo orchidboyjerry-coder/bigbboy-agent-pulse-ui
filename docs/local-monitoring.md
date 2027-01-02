@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.3
+# Local activity in BigBBoy Agent Pulse UI 0.20.4
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -73,7 +73,7 @@ Enable the existing local receiver or a dedicated chat-host channel. Use the cop
 {"plugin_id":"copilot","operation_id":"example-2","op":"write","path":"Field/Notes.md","status":"success"}
 ```
 
-Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read pulses toward the child avatar in cyan. A reported write pulses toward the note in blue. Dashed lines indicate a pending or unconfirmed outcome. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to inspect its declared history and separate read and write totals. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
+Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read pulses toward the child avatar in blue. A reported write pulses toward the note in red. Dashed lines indicate a pending or unconfirmed outcome. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to inspect its declared history and separate read and write totals. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
 
 ## Individual clients
 
@@ -127,9 +127,9 @@ See [Obsidian developer policies](https://docs.obsidian.md/Developer%20policies)
 
 ## Reading the graph and history
 
-Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock. Motion settings that request reduced animation also disable release momentum.
+Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock or press Esc in the graph. Hold Space in the focused graph to lock. A locked demo visits each eligible note in this graph, including notes outside the original frame. Detected avatars participate visually without submitting work to any host. Motion settings that request reduced animation also disable release momentum.
 
-The graph uses distinct adjacent nodes and seven days of successful, attributed reads, writes and targeted searches. The journal excludes duplicates, misses, unknown sources and unresolved paths from this measure. A vessel needs an actual visible Markdown note. Its caption identifies the action. Unlocated work remains visible in the activity panel.
+The graph uses distinct adjacent nodes and seven days of successful, attributed reads, writes and targeted searches. The journal excludes duplicates, misses, unknown sources and unresolved paths from this measure. A vessel needs an actual visible Markdown note. Hover over a connection for details. Red travels outward for writes, blue inward for reads and dashed blue indicates a search. Bursts of work increase the pulse rate. Unlocated work remains visible in the activity panel.
 
 The session tree uses explicit titles when available. For the default Codex sessions directory, opening the tree may read the local session_index.jsonl metadata for matching IDs. Titles stay in memory. The fallback is the first eight characters. Use the copy icon to put the full identifier on the clipboard.
 

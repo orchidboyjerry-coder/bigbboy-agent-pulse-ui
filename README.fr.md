@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.3 · Ordinateur uniquement**
+**0.20.4 · Ordinateur uniquement**
 
 ## Activité locale
 
 Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 0.5× / 1× / 2×.
 
-[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Fonctions principales
 
@@ -16,7 +16,7 @@ Le graphe et les inspections fonctionnent sans IA externe. Réunissez les trois 
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-Dans le graphe, l’œil ouvre le panneau. Le bouton d’inspection lance la vérification et regroupe les résultats au même endroit. Le cyan indique une inspection, le bleu une écriture, le vert une réparation et le rouge un problème.
+Dans le graphe, l’œil ouvre le panneau. Le bouton d’inspection lance la vérification et regroupe les résultats au même endroit. Le vert indique une réparation et les alertes rouges signalent les problèmes.
 
 Les inspections sont en lecture seule. Chaque réparation choisie peut être annulée. La liste des chemins protégés est vide au départ. Indiquez un fichier ou un dossier par ligne dans les paramètres.
 
@@ -29,7 +29,7 @@ Au premier démarrage sur ordinateur, les applications de discussion apparaissen
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Un seul œil affiche un vaisseau par opération de programmation en cours, avec le nom de son hôte. Seuls les chemins confirmés rejoignent une note. Activité filtre les opérations par auteur, fichier et période. Le clic droit retrouve les anciens noms. Le décompte retient les actions vérifiées. Les signatures restent séparées. Un clic enregistre uniquement le canevas de relecture.
+Les artères rouges indiquent les écritures sortantes, les veines bleues les lectures entrantes et les pointillés bleus les recherches. Survolez pour voir les détails. Dans le graphe actif, maintenez Espace pour verrouiller le suivi et appuyez sur Échap pour le libérer. Les avatars détectés participent au test. Le suivi verrouillé permet de visiter toutes les notes du graphe, même hors écran. Activité filtre les opérations par auteur, fichier et période. Le clic droit retrouve les anciens noms. Le décompte retient les actions vérifiées. Les signatures restent séparées. Un clic enregistre uniquement le canevas de relecture.
 
 Sur ordinateur, la détection lit les installations, les processus, les événements des outils de programmation et les dossiers de compétences et d’extensions hors du coffre. Les objectifs Codex restent en lecture seule. Aucun accès aux discussions, au cache du navigateur ou aux identifiants. La version pour ordinateur est requise. La détection, la lecture des journaux et le port local utilisent Node.js. IndexedDB garde localement sept jours de métadonnées, au plus 50 000 lignes, avec purge au démarrage et pendant l’utilisation. Aucune analyse externe.
 
@@ -49,7 +49,7 @@ Grok Bot est détecté via le processus, le dossier d’installation et les donn
 
 Chaque canal MCP Obsidian et chaque émetteur local apparaît près de son hôte. Seuls le nom, la taille et la date de modification des journaux sont consultés. Le contenu reste privé. La connexion doit être confirmée explicitement. Les extensions IA sont regroupées sous Obsidian selon les manifestes et la liste d’activation. Leur présence ne permet pas d’attribuer une modification. Cliquez pour voir l’historique.
 
-Activez les rapports locaux ou un canal, puis copiez l’adresse et l’identifiant. Cyan indique une lecture déclarée, bleu une écriture déclarée. Le point d’entrée accepte des métadonnées sans fournir ni modifier les notes.
+Activez les rapports locaux ou un canal, puis copiez l’adresse et l’identifiant. Le bleu indique une lecture déclarée, le rouge une écriture déclarée. Le point d’entrée accepte des métadonnées sans fournir ni modifier les notes.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

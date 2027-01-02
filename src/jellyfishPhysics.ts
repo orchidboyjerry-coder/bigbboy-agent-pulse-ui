@@ -225,7 +225,7 @@ export function getVesselFlowSpec(
   mode: "read" | "write" | "amber" | "error",
   isDarkTheme: boolean
 ): VesselFlowSpec {
-  const role = mode === "read" ? "cyan" : mode === "write" ? "blue" : mode === "amber" ? "orange" : "red";
+  const role = mode === "read" ? "vein" : mode === "write" ? "artery" : mode === "amber" ? "orange" : "red";
   return {
     kind: mode === "read" ? "vein" : mode === "write" ? "artery" : mode,
     direction: mode === "read" ? "inward" : "outward",
@@ -327,9 +327,9 @@ export function resolveBloodDropletRoute(
       from: { x: botPt.x, y: botPt.y },
       to: { x: vein.x, y: vein.y },
       vesselKind: "vein",
-      wall: ink("cyan"),
-      core: blend("cyan", "bright", .40),
-      rgb: channels("cyan"),
+      wall: ink("vein"),
+      core: blend("vein", "bright", .40),
+      rgb: channels("vein"),
     };
   }
   const artery = tips ? tips.arteryTip : brainPt;
@@ -337,9 +337,9 @@ export function resolveBloodDropletRoute(
     from: { x: artery.x, y: artery.y },
     to: { x: botPt.x, y: botPt.y },
     vesselKind: "artery",
-    wall: ink("blue"),
-    core: blend("blue", "bright", .40),
-    rgb: channels("blue"),
+    wall: ink("artery"),
+    core: blend("artery", "bright", .40),
+    rgb: channels("artery"),
   };
 }
 

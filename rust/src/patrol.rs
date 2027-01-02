@@ -346,3 +346,70 @@ fn demo_uses_visible_distinct_endpoints_before_busy_ones() {
     assert_ne!(pts[0], pts[1]);
     assert_eq!(sample_visible(&mut [], 5, 60.), 0);
 }
+
+// The caller supplies every real note in this graph, never a pre-cut camera list.
+// Rows are x, y, offered, contact confirmed, occupied, random. On lock, an
+// earlier unlocked offer does not count as a visit. Distance affects order only.
+fn route(data:&mut [f64],requested:usize,locked:bool,x:f64,y:f64,width:f64,height:f64)->usize{
+    let eligible=|r:&[f64]| r[0].is_finite() && r[1].is_finite() &&
+        if locked {r[3]==0.}else{r[2]==0. && r[0]>=6. && r[1]>=6. && r[0]<=width-6. && r[1]<=height-6.};
+    let mut ids=data.chunks_exact(6).enumerate().filter_map(|(i,r)|eligible(r).then_some(i)).collect::<Vec<_>>();
+    let count=demo_batch_size(ids.len(),requested);
+    if count==0{return 0;}
+    if !locked{
+        let mut samples=Vec::with_capacity(ids.len()*4);
+        for &i in &ids{
+            let r=&data[6*i..];
+            samples.extend_from_slice(&[r[0],r[1],r[4],r[5]]);
+        }
+        let num=sample_visible(&mut samples,count,width.min(height)*0.26);
+        for (out,idx) in data.iter_mut().zip(samples.iter().take(num)){*out=ids[*idx as usize] as f64;}
+        return num;
+    }
+    // A tight group can be inspected from a single stop. A distant or
+    // isolated note always has a stop of its own, even outside the viewport.
+    let dist=|id:usize,x:f64,y:f64| (data[6*id]-x).hypot(data[6*id+1]-y);
+    let lead=*ids.iter().min_by(|&&a,&&b|dist(a,x,y).total_cmp(&dist(b,x,y))).unwrap();
+    let (cx,cy)=(data[6*lead],data[6*lead+1]);
+    let radius=width.min(height)*0.42;
+    ids.retain(|&id|dist(id,cx,cy)<=radius);
+    let num=count.min(ids.len());
+    if ids.len()>num{
+        ids.select_nth_unstable_by(num,|&a,&b|dist(a,cx,cy).total_cmp(&dist(b,cx,cy)));
+    }
+    ids.truncate(num);
+    ids.sort_by(|&a,&b|dist(a,cx,cy).total_cmp(&dist(b,cx,cy)));
+    for (out,id) in data.iter_mut().zip(ids){*out=id as f64;}
+    num
+}
+
+#[no_mangle]
+pub extern "C" fn demo_route(n:usize,count:usize,locked:bool,x:f64,y:f64,w:f64,h:f64)->usize{
+    floats(|v|route(&mut v[..6*n],count,locked,x,y,w,h))
+}
+
+#[test]
+fn lock_after_inline_start_covers_the_entire_graph_once() {
+    let mut records = [[180.,180.,0.,0.,0.,0.],[230.,185.,0.,0.,0.,0.],
+        [-900.,-130.,0.,0.,0.,0.],[1800.,310.,0.,0.,0.,0.],
+        [2350.,-150.,0.,0.,0.,0.],[810.,1200.,0.,0.,0.,0.]];
+    let mut next=records;
+    assert_eq!(route(next.as_flattened_mut(),5,false,400.,300.,800.,600.),2);
+    // One visible offer never made contact. A lock must not lose it either.
+    records[0][2]=1.;records[0][3]=1.;records[1][2]=1.;
+    let mut seen=vec![0];
+    for _ in 0..records.len(){
+        let mut scratch=records;
+        let buf=scratch.as_flattened_mut();
+        let n=route(buf,5,true,400.,300.,800.,600.);
+        if n==0{break}
+        for &i in &buf[..n]{
+            let k=i as usize;
+            assert!(!seen.contains(&k));
+            seen.push(k);records[k][3]=1.;
+        }
+    }
+    seen.sort_unstable();
+    assert_eq!(seen,(0..records.len()).collect::<Vec<_>>());
+    assert_eq!(route(records.as_flattened_mut(),5,true,400.,300.,800.,600.),0);
+}

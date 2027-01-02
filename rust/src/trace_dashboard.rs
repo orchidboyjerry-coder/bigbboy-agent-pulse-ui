@@ -606,6 +606,7 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
         "trace-panel-layout" => json!({"icons":num(a,"needed")>num(a,"room"),
             "filters":!matches!(s(a,"page"),"hosts"|"daily"|"sessionTree")}),
         "trace-cards" => cards(a),
+        "trace-actor-icons" => json!(rows(a).iter().map(|name|role_label(name.as_str().unwrap_or_default()).0).collect::<Vec<_>>()),
         "trace-process-sample" => process_sample(a),
         "trace-eye-action" => {
             json!({"target":note_action(a),"interrupt":note_action(a)&&matches!(s(a,"via"),"hook"|"session"|"codex")})

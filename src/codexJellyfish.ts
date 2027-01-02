@@ -1,9 +1,7 @@
-import { tr as operationText } from "./operationI18n";
-import { coreText } from "./coreI18n";
-import { OperationVessels, lineCaption, type ArmInput } from "./operationVessels";
+import { OperationVessels, type ArmInput } from "./operationVessels";
 import { ink, channels, tint, blend, triplet, paintHex } from "./theme";
 import { kernel, floats } from "./pulseKernel";
-import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
+import { type Flow, drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
 import { getRuntimeStrings, getStrings, getExtStrings } from "./i18n";
 import { cx as codexLabel } from "./codexI18n";
 import { chooseZoneStation, pushOutOfZones, EyeballZones } from "./graphLayout";
@@ -507,6 +505,8 @@ export class CodexJellyfishRenderer {
   private lastResolved: ResolvedTarget[] = [];
   readonly operations=new OperationVessels();
   operationInput?:ArmInput;
+  flow?:Flow;
+  private visibleNode?: (path:string)=>boolean;
   operationFocus?:{path:string;angle:number;source:string;point:{x:number;y:number}};
   private lastTentacleCurves = new Map<string, ScreenPoint[]>();
   private activeEditorNodeId: string | null = null;
@@ -1531,6 +1531,7 @@ export class CodexJellyfishRenderer {
   /** Only confirmed file observations can carry a directional flow. */
   private vesselStyleFor(t: { mode: CodexTargetMode; dashed: boolean; protectedHit: boolean }): VesselStyle | null {
     if (this.pendingNodeId || this.protectedSignal || t.protectedHit || t.dashed) return null;
+    if(this.isTest&&(this.state==="reading"||this.state==="writing")&&(t.mode==="read"||t.mode==="write"))return t.mode;
     if (this.state === "reading" && t.mode === "read") return "read";
     if (this.state === "writing" && t.mode === "write") return "write";
     return null;
@@ -2252,6 +2253,7 @@ export class CodexJellyfishRenderer {
   public step(opts: {
     discovery?: DiscoveryCue;
     realNode?: (path:string)=>boolean;
+    visibleNode?: (path:string)=>boolean;
     /** Only the active patrol's visible vessels, in their actual draw order. */
     patrolNodeIds?: readonly string[];
     cameraOrigin?: ScreenPoint | null;
@@ -2343,6 +2345,7 @@ export class CodexJellyfishRenderer {
     const alpha = this.appearAlpha * fadeOut;
     this.currentAlpha = alpha;
 
+    this.visibleNode=opts.visibleNode;
     const resolvedMap = new Map<string, ResolvedTarget>();
     let aliases: Map<string, string | null | undefined> | undefined;
     for (const t of this.targets.values()) {
@@ -3162,12 +3165,6 @@ export class CodexJellyfishRenderer {
 
     const visible=(pt:ScreenPoint)=>kernel().graph_visible(pt.x,pt.y,frame.width,frame.height);
     const sourceVisible=kernel().graph_visible(drawX,drawY,frame.width,frame.height);
-    const prior:number[]=[];
-    const caption=(style:string,pts:ScreenPoint[],opacity:number,tip:ScreenPoint,body?:number)=>{
-      const label=operationText(this.language,style);
-      lineCaption(ctx,pts[12],this.isTest?coreText(this.language,"demoShort")+" · "+label:label,ink(style==="write"?"blue":"cyan"),opacity,
-        {center:{x:drawX,y:drawY},radius:EYEBALL_R*s,tip,body:body??5,width:frame.width,height:frame.height,prior});
-    };
     const ops=this.operationInput;
     const controlled=ops && !this.replayActive && !this.beforeTimeline && !this.isTest;
     const drawnCount=controlled?ops.jobs.length:cluster.filter(t=>this.vesselStyleFor(t)!==null).length;
@@ -3182,7 +3179,7 @@ export class CodexJellyfishRenderer {
     this.lastTentacleCurves.clear();
     // Fade across the complete curve, following the current note even during a pan.
     for (const rt of this.retracting) {
-      if (!rt.style || rt.retractAt === undefined || !sourceVisible || !visible(rt.pt)) continue;
+      if (!rt.style || rt.retractAt === undefined || !sourceVisible || !visible(rt.pt) || (this.visibleNode&&!this.visibleNode(rt.nodeId))) continue;
       const grp = rt.group ?? 1;
       const order = Math.max(0, grp - 1 - (rt.order ?? 0));
       const u = (perfNow - rt.retractAt - order * VESSEL_STAGGER_MS) / VESSEL_RETRACT_MS;
@@ -3204,14 +3201,13 @@ export class CodexJellyfishRenderer {
         alpha: alpha * g.alpha * g.reach,
         now: perfNow,
         seed: rt.seed ?? 0,
-        forks:0,
+        flow:this.flow,forks:0,
       });
-      caption(rt.style,path,alpha*g.alpha*g.reach,rt.pt,body);
     }
     let vIdx = 0;
     for (let idx = 0; idx < cluster.length; idx++) {
       const target = cluster[idx];
-      if(!sourceVisible||!visible(target.pt))continue;
+      if(!sourceVisible||!visible(target.pt)||(this.visibleNode&&!this.visibleNode(target.nodeId)))continue;
       const style = this.vesselStyleFor(target);
       const body = this.nodeRadii?.get(target.nodeId);
       const isErrorNode = target.protectedHit || target.mode === "error" || this.state === "error";
@@ -3281,13 +3277,12 @@ export class CodexJellyfishRenderer {
         alpha: alpha * g.alpha * reach,
         now: vNow,
         seed: rec.seed,
-        forks:0,
+        flow:this.flow,forks:0,
         concurrent: drawnCount,
       });
-      caption(style,pts,alpha*g.alpha*reach,target.pt,body);
       const touch = rec.touchedAt;
       if (touch !== undefined && perfNow - touch < 320) {
-        const hue = ink(style === "read" ? "cyan" : "blue");
+        const hue = ink(style === "read" ? "vein" : "artery");
         const radius = body ?? 11 * s;
         drawTouchFlash(ctx, target.pt, radius, perfNow - touch, hue, alpha);
         drawContactLight(ctx, target.pt, radius, perfNow - touch, hue, alpha, this.reduceContacts);

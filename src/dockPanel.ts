@@ -1,3 +1,4 @@
+import type {DemoActor} from "./demoActors";
 import {groupHosts,type PeerView} from "./brainPeers";
 import {PeerRail} from "./peerRail";
 import {tr as opText} from "./operationI18n";
@@ -1265,7 +1266,7 @@ export class DockPanel {
     const waiting = allAgents.some(a => sessions.get(a.id)?.state === "waiting");
     this.syncStatusDot(error, waiting, testing);
     const tip = coreText(settings.language, "eye") + " · " + (testing ? coreText(settings.language,"demo") : s.orbActionHint);
-    syncAttr(this.orbCoreEl, "title", tip);
+    syncAttr(this.orbCoreEl, "title", tip+" · "+coreText(settings.language,"followKeys"));
     this.toolbar.setLanguage(settings.language);
     const isExpanded = this.dockMode === "full";
 
@@ -1473,6 +1474,24 @@ export class DockPanel {
       this.hostRail.remove();
       this.hostRail = undefined;
     }
+  }
+
+  public demoCast():DemoActor[]{
+    const people:DemoActor[]=[],roles:DemoActor[]=[];
+    for(const host of this.cb.getHosts?.()??[]){
+      const anchor=this.hostAvatars.get(host.id);
+      if(!anchor?.isConnected||!host.enabled||!host.detected)continue;
+      people.push({anchor,glyph:"",name:host.name});
+      const roster=host.profile?.roles??[];
+      if(roster.length){
+        const glyphs=plan<string[]>("trace-actor-icons",roster.map(r=>r.name));
+        roster.forEach((r,i)=>{if(glyphs[i])roles.push({anchor,glyph:glyphs[i],name:r.name})});
+      }
+    }
+    for(const el of Array.from(this.cardsContainerEl.querySelectorAll<HTMLElement>(".bbp-child-avatar"))){
+      if(el.dataset.enabled!=="false")people.push({anchor:el,glyph:"",name:el.title});
+    }
+    return people.concat(roles);
   }
 
   public setScanRunning(active: boolean): void {

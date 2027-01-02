@@ -490,29 +490,13 @@ export class BeamRenderer {
         ctx.quadraticCurveTo(ctrlX, ctrlY, pTo.x, pTo.y);
         ctx.stroke();
 
-        // Clickable midpoint suggestion pill
-        const label = `+ [[${basenameOf(cand.toPath).slice(0, 12)}]]`;
-        ctx.font = "600 10px var(--font-interface, sans-serif)";
-        const tw = ctx.measureText(label).width;
-        const pw = tw + 12;
-        const ph = 18;
-        const px = (pFrom.x + 2 * ctrlX + pTo.x) * 0.25 - pw * 0.5;
-        const py = (pFrom.y + 2 * ctrlY + pTo.y) * 0.25 - ph * 0.5;
-
-        ctx.setLineDash([]);
-        ctx.fillStyle = ink("background", isDarkTheme ? 0.88 : 0.92);
-        ctx.strokeStyle = tint(P25.ok, .5);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(px, py, pw, ph, 9);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = ink("muted");
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, px + pw * 0.5, py + ph * 0.5 + 0.5);
-        ctx.restore();
+        // Preserve the repair hit area without adding a path label over the graph.
+        const pw=22,ph=22;
+        const cx=(pFrom.x+2*ctrlX+pTo.x)*.25,cy=(pFrom.y+2*ctrlY+pTo.y)*.25;
+        const px=cx-pw/2,py=cy-ph/2;
+        ctx.setLineDash([]);ctx.strokeStyle=P25.ok;ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(cx-4,cy);ctx.lineTo(cx+4,cy);
+        ctx.moveTo(cx,cy-4);ctx.lineTo(cx,cy+4);ctx.stroke();ctx.restore();
 
         this.clickableMissingLinks.push({
           x1: px,
@@ -546,20 +530,12 @@ export class BeamRenderer {
         ctx.strokeStyle = cyan;
         ctx.stroke();
         ctx.setLineDash([]);
-        const bx = pt.x + r * 0.72;
-        const by = pt.y - r * 0.72;
-        ctx.beginPath();
-        ctx.fillStyle = cyan;
-        ctx.strokeStyle = ink("background");
-        ctx.lineWidth = 1.5;
-        ctx.arc(bx, by, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = ink("background");
-        ctx.font = "700 9px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(count > 9 ? "9+" : String(count), bx, by + 0.5);
+        // The ring already marks the problem. Indicate multiplicity with ticks.
+        ctx.strokeStyle=cyan;ctx.lineWidth=2;
+        for(let i=0;i<Math.min(count,5);i++){
+          const a=-1.22+.24*i;
+          ctx.beginPath();ctx.arc(pt.x,pt.y,r+4,a,a+.11);ctx.stroke();
+        }
       }
       ctx.restore();
     }

@@ -105,9 +105,12 @@ const scenario = [
 "await sleep(300);",
 "host.dispatchEvent(new WheelEvent('wheel', {bubbles:true,deltaY:-22}));",
 "const lockedThird = ov.isEyeballFollowLocked();",
-"window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
+"host.setAttribute('tabindex','-1');host.focus();",
+"host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable:true }));",
 "const lockedAfterEsc = ov.isEyeballFollowLocked();",
 "await sleep(200);",
+ "host.dispatchEvent(new KeyboardEvent('keydown', { key:' ',code:'Space',bubbles:true,cancelable:true }));",
+"await sleep(310);host.dispatchEvent(new KeyboardEvent('keyup',{key:' ',code:'Space',bubbles:true}));",
 "window.dispatchEvent(new Event('resize'));",
 "const lockedFourth = ov.isEyeballFollowLocked();",
 "const rr = host.getBoundingClientRect();",
@@ -121,7 +124,7 @@ const scenario = [
 "return { followOpened, inspections, ambient, botsPatrolling, busy, early, late, dbg, visibleBefore, patrolHold, lockedAfterClick, samples, lockedAfterWheel, lockedAgain, lockedAfterReclick, lockedThird, lockedAfterEsc, lockedFourth, lockedAfterDrag };",
 ].join("\n");
 
-test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol and galaxy keep moving; only the explicit unlock action releases it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
+test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol and galaxy keep moving; only the explicit unlock action or focused Escape releases it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
   const r = await withPage((evaluate) => evaluate("(async()=>{" + scenario + "\n})()"));
   console.log("DBG", r.dbg, r.early, r.late, "busy", r.busy);
   assert.ok(r.visibleBefore, "eyeball visible in idle");
@@ -167,7 +170,7 @@ test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol a
   assert.equal(r.lockedAgain, false, "explicit click unlocks after zoom");
   assert.equal(r.lockedAfterReclick, true, "explicit click locks again");
   assert.equal(r.lockedThird, true);
-  assert.equal(r.lockedAfterEsc, true, "Escape preserves follow");
+  assert.equal(r.lockedAfterEsc, false, "Escape in the focused graph unlocks follow");
   assert.equal(r.lockedFourth, true);
   assert.equal(r.lockedAfterDrag, true, "drag/pan preserves follow");
   console.log("INSP", JSON.stringify(r.inspections), "ambient", r.ambient, "bots", r.botsPatrolling);

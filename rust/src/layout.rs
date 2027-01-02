@@ -195,7 +195,7 @@ pub extern "C" fn fit(
             topology(n, edges, |graph| graph.pack(v, width / height));
         }
         let (dw, dh, cx, cy, min) = if r > 0.0 {
-            (r * 2., r * 2., 0., 0., 0.12)
+            (r * 2., r * 2., 0., 0., 0.012 * ratio)
         } else {
             let trim = if total >= 20 {
                 (total as f64 * 0.07) as usize
@@ -591,17 +591,17 @@ pub extern "C" fn horizon_light(t: f64, radius: f64) -> usize {
     floats(|buf| {
         for (i, row) in buf[..count*7].chunks_exact_mut(7).enumerate() {
             let seed = i as f64;
-            let lap = 3.2 + (seed * 0.754_877_666).fract() * 2.6;
+            let lap = 6.5 + (seed * 0.754_877_666).fract() * 4.2;
             let u = (t / lap + 0.618_033_989 * seed).rem_euclid(1.);
-            let phase = 2.399_963_23 * seed + 0.16 * t;
-            let intensity = (PI * u).sin().powi(2);
-            row[6] = intensity * (0.10 + 0.17 * u);
+            let phase = 2.399_963_23 * seed + 0.052 * t;
+            let intensity = (PI * u).sin();
+            row[6] = intensity * (0.12 + 0.10 * u);
             // A quadratic follows the local tangent. Its leading point
             // accelerates toward the rim and fades before crossing it.
             for k in 0..3 {
-                let f = (u - (2-k) as f64 * (0.009 + u * 0.020)).max(0.);
-                let r = radius * (1.075 + (1. - f*f) * (1.1 + (seed * 0.37).fract()));
-                let (s, c) = (phase + 0.55*f + 1.78*f*f*f).sin_cos();
+                let f = (u - (2-k) as f64 * (0.008 + u * 0.010)).max(0.);
+                let r = radius * (1.028 + (1. - f).powf(1.35) * (1.45 + (seed * 0.37).fract()));
+                let (s, c) = (phase + 2.95*f + 2.15*f*f).sin_cos();
                 row[k*2] = r*c;
                 row[k*2+1] = r*s;
             }

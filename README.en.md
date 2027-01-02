@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.3 · Desktop only**
+**0.20.4 · Desktop only**
 
 ## Local activity
 
 Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 0.5× / 1× / 2×.
 
-[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
@@ -16,7 +16,7 @@ The graph and inspections work without an external AI. Keep the three files toge
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 
-Open Graph view. The eye icon opens the panel. The scan button starts an inspection and shows one results panel when finished. Cyan marks inspection, blue writing, green a repair and red an issue.
+Open Graph view. The eye icon opens the panel. The scan button starts an inspection and shows one results panel when finished. Green marks a repair. A red warning indicates an issue.
 
 Inspections are read-only. Only repairs you choose change notes. You can undo each repair round. Protected paths start empty. Add the files or folders you need to protect in settings, one per line.
 
@@ -29,7 +29,7 @@ The desktop plugin detects local apps on first open. Chat apps appear on the rai
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-One graph eye shows a labelled vessel for each ongoing coding operation. Only known paths connect to notes. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
+Red arteries carry writes out. Blue veins bring reads back. Dashed blue marks a search. Hover to inspect an action. With the graph focused, hold Space to lock the camera and press Esc to release it. Detected avatars join manual tests. A locked test visits all real note nodes in the graph, including those outside the viewport. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
 
 Desktop discovery reads installation and process metadata, structured coding events, skill and plugin folders outside the vault. Codex goal status is read-only. Chat hosts supply non-conversation signals only. No chat history, browser cache or sign-in data is read. This release supports desktop Obsidian only. Host discovery, log readers and the loopback receiver require Node.js. Local IndexedDB retains up to 50,000 operation records for seven days, pruned at startup and while running. No usage data is sent to external analytics.
 
@@ -49,7 +49,7 @@ Grok Bot Desktop is detected from its local process, installation and app data. 
 
 Each Obsidian MCP channel or local reporter appears beside its chat host. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Select an avatar for its history.
 
-Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Cyan shows a reported read, blue a reported write. The endpoint receives operation metadata only. It cannot serve or modify notes.
+Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Blue shows a reported read, red a reported write. The endpoint receives operation metadata only. It cannot serve or modify notes.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

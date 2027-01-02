@@ -243,9 +243,9 @@ export const enum Action {
   Context = 1, Patrol = 2, Read = 4, Plan = 8, Verify = 16, Write = 32,
   Heal = 64, Wait = 128, Alert = 256,
 }
-const signalInks = ["", "muted", "cyan", "cyan", "yellow", "cyan", "blue", "green", "orange", "red"];
+const signalInks = ["", "muted", "cyan", "vein", "yellow", "cyan", "artery", "green", "orange", "red"];
 function signalPaint(slot: number): string {
-  if (slot === 3) return blend("cyan", "blue", .35);
+  if (slot === 6) return blend("artery", "bright", .18);
   if (slot === 5) return blend("cyan", "green", .48);
   return ink(signalInks[slot]);
 }
