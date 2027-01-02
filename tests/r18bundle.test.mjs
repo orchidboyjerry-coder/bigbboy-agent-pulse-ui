@@ -66,7 +66,7 @@ test("R18 packaged desktop UI: one eye, local-only activity, explicit repair and
     const all=[...controls.querySelectorAll('.clickable-icon')]; const cs=getComputedStyle(eyeButton);
     return {at:Date.now(),boot:h.atLoad,dotError:dot.classList.contains("is-err"),theme:document.body.className,version:plugin.manifest.version,iconVariable:cs.getPropertyValue('--icon-color'),iconColors:all.map(el=>getComputedStyle(el).color),
       buttons:all.map(el=>[el.offsetWidth,el.offsetHeight,el.querySelector('svg')?.getAttribute('class'),el.querySelector('svg')?.getBoundingClientRect().width]),
-      border:getComputedStyle(controls).borderTopColor,
+      border:getComputedStyle(controls).borderTopColor,frameBase:getComputedStyle(controls).backgroundColor,
       eyeRenderers:Object.values(ov).filter(x=>x instanceof eye.constructor).length,eyeFrames:eyeFrames.length,eyePositions:new Set(eyeFrames.map(([,x,y])=>[x.toFixed(2),y.toFixed(2)].join(','))).size,
       toolbarAnimations:eyeButton.getAnimations({subtree:true}).length,oneOverlay:host.querySelectorAll('.t1p-overlay-canvas').length,
       button:scan.getAttribute('aria-pressed'),dotVisible:dot.offsetWidth>0,dotSize:dot.offsetWidth,dotPaint:getComputedStyle(dot).backgroundColor,
@@ -136,7 +136,7 @@ test("R18 packaged desktop UI: one eye, local-only activity, explicit repair and
   findings.lightScan=await scan("light");
   findings.assertions={
    mobileSafe:findings.dark.mobileSafe&&findings.light.mobileSafe,
-   bothThemes:findings.light.iconVariable!==findings.dark.iconVariable&&findings.light.border!==findings.dark.border,
+   bothThemes:findings.light.iconVariable!==findings.dark.iconVariable&&[findings.light,findings.dark].every(s=>s.frameBase==="rgba(0, 0, 0, 0)"),
    staticToolbar:[findings.dark,findings.light].every(x=>x.buttons.length===3&&x.buttons.every(([w,h,,s])=>w===32&&h===32&&s===18)&&x.toolbarAnimations===0&&x.buttons[0][2].includes("lucide-eye")&&x.buttons[2][2].includes("scan-search")),
    oneEye:[findings.dark,findings.light,findings.demo].every(x=>x.eyeRenderers===1&&x.oneOverlay===1&&x.eyePositions>1),
    noExternalDependency:[findings.dark,findings.light].every(x=>x.noCodex&&!x.events&&!x.avatars&&!x.cards&&!x.pending&&!x.protected.length&&x.healthPanels===1&&!x.errors.length),

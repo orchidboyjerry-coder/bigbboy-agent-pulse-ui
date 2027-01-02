@@ -664,6 +664,35 @@ fn cx_frame(a: &V) -> Option<V> {
     .unwrap_or_default();
     let start = outcome == "started";
     let end = !start && outcome != "";
+    // Keep a separate, metadata-only presence cursor. On startup the live
+    // rail needs lifecycle state, never historical tool rows or chat text.
+    if at >= num(&meta, "presenceAt") {
+        if start || kind == "turn_context" && !turn.is_empty() {
+            meta["presenceTurn"] = json!(turn);
+            meta["running"] = json!(true);
+            meta["presenceAt"] = json!(at);
+        } else if end
+            && (explicit.is_empty()
+                || s(&meta, "presenceTurn").is_empty()
+                || explicit == s(&meta, "presenceTurn"))
+        {
+            meta["running"] = json!(false);
+            meta["presenceAt"] = json!(at);
+        } else if !end
+            && matches!(
+                kind,
+                "function_call"
+                    | "custom_tool_call"
+                    | "exec_command_begin"
+                    | "agent_reasoning"
+                    | "token_count"
+            )
+            && (meta["running"] == true || meta["running"].is_null() && kind != "token_count")
+        {
+            meta["running"] = json!(true);
+            meta["presenceAt"] = json!(at);
+        }
+    }
     if end && (explicit.is_empty() || explicit == s(&meta, "turn")) {
         meta["turn"] = V::Null;
         meta["trigger"] = V::Null;
@@ -1059,6 +1088,12 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
                 if [
                     "task_started",
                     "turn_started",
+                    "task_complete",
+                    "turn_complete",
+                    "turn_aborted",
+                    "task_aborted",
+                    "turn_failed",
+                    "turn_cancelled",
                     "turn_context",
                     "session_meta",
                     "thread_settings_applied",
@@ -1076,6 +1111,19 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
                 selected.push(last)
             }
             json!(selected)
+        }
+        "trace-open-sessions" => {
+            let mut active = std::collections::BTreeMap::new();
+            for row in rows(&a["entries"]) {
+                let id = s(row, "session");
+                if token(id)
+                    && row["running"] == true
+                    && (-5000..1800000).contains(&(num(a, "now") - num(row, "at")))
+                {
+                    active.insert(id, num(row, "at"));
+                }
+            }
+            json!(active.keys().collect::<Vec<_>>())
         }
         "trace-snapshots" => {
             let mut snapshots = rows(&a["entries"]).to_vec();

@@ -427,7 +427,7 @@ pub(crate) fn compose(summary: &V, selected: &[&V], alerts: &[V], now: i64) -> V
 }
 // Role labels are supplied by the local roster. No role identifiers,
 // filenames or ordering assumptions are part of the public plugin.
-fn role_label(name: &str) -> (String, String) {
+pub(crate) fn role_label(name: &str) -> (String, String) {
     let Some((pos, c)) = name
         .char_indices()
         .find(|(_, c)| matches!(*c as u32,0x1f300..=0x1faff|0x2600..=0x27bf))
@@ -590,7 +590,7 @@ fn process_sample(a: &V) -> V {
     json!({"sample":{"at":at,"values":values,"percent":percent},"info":info})
 }
 
-fn note_action(r: &V) -> bool {
+pub(crate) fn note_action(r: &V) -> bool {
     !s(r, "path").is_empty()
         && meaningful(s(r, "op"))
         && r["past"] != true
@@ -604,9 +604,8 @@ fn note_action(r: &V) -> bool {
 pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
     Some(match op {
         "trace-panel-layout" => json!({"icons":num(a,"needed")>num(a,"room"),
-            "filters":!matches!(s(a,"page"),"hosts"|"daily"|"sessionTree")}),
+            "filters":s(a,"page")=="overview"}),
         "trace-cards" => cards(a),
-        "trace-actor-icons" => json!(rows(a).iter().map(|name|role_label(name.as_str().unwrap_or_default()).0).collect::<Vec<_>>()),
         "trace-process-sample" => process_sample(a),
         "trace-eye-action" => {
             json!({"target":note_action(a),"interrupt":note_action(a)&&matches!(s(a,"via"),"hook"|"session"|"codex")})

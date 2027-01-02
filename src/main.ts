@@ -147,6 +147,9 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       },
     });
 
+    this.monitor.runningThreads=()=>this.codexWatcher.openSessions();
+    this.monitor.onRail=()=>this.overlayManager.broadcastDomSync();
+    this.monitor.onPanel=active=>this.overlayManager.setPanelActive(active);
     this.monitor.start(rows=>{
       if(this.testLoopActive && rows.some(r=>r.path && eyeAction(r).interrupt &&
           this.overlayManager.markdownFile(r.path)?.path===r.path))this.stopContinuousTestLoop(true);
@@ -333,6 +336,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       if (generation !== this.lifecycle) return;
+      refreshTheme(document.body);
       // Obsidian also emits "create" for all existing notes while opening the vault.
       this.registerEvent(this.app.vault.on("create", file=>{
         this.monitor.witness.change(file,"create");handleVaultChange(file);

@@ -551,6 +551,9 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
     if let Some(answer) = crate::trace_ledger::plan(op, a) {
         return Some(answer);
     }
+    if let Some(answer) = crate::trace_rail::plan(op, a) {
+        return Some(answer);
+    }
     if let Some(answer) = crate::trace_dashboard::plan(op, a) {
         return Some(answer);
     }

@@ -5,11 +5,11 @@ import { isToolbarDrag, placeToolbar } from "./toolbarLayout";
 import type { ToolbarPosition } from "./types";
 
 const nativeFrameStyle = {
-  background: "var(--background-secondary)",
+  background: "transparent",
   "backdrop-filter": "none",
   "box-shadow": "none",
   "border-radius": "var(--radius-m)",
-  border: "1px solid var(--background-modifier-border)",
+  border: "0",
 };
 
 export function graphViewport(host:HTMLElement){
@@ -136,7 +136,14 @@ export class GraphToolbar {
       this.restoreStyle = () => {
         for (const [name, value, priority] of saved) style.setProperty(name, value, priority);
       };
-      for (const [name, value] of Object.entries(nativeFrameStyle)) style.setProperty(name, value, "important");
+      for(const [name,value] of Object.entries(nativeFrameStyle))style.setProperty(name,value,"important");
+      const native=frame.querySelector<HTMLElement>(":scope > .mod-open");
+      if(native){
+        const prev=["background","border","box-shadow","border-radius"].map(name=>[name,native.style.getPropertyValue(name),native.style.getPropertyPriority(name)]);
+        const restore=this.restoreStyle;
+        this.restoreStyle=()=>{restore?.();for(const [n,s,p]of prev)native.style.setProperty(n,s,p)};
+        for(const [name]of prev)native.style.setProperty(name,name==="background"?"transparent":name==="box-shadow"?"none":"0","important");
+      }
     }
     this.fit();
   }
@@ -191,7 +198,7 @@ export class GraphToolbar {
     this.host.classList.toggle("bbp-controls-cover",expanded&&host.width-reserve<160);
     const compact=host.width-reserve<660;
     this.host.classList.toggle("bbp-compact",compact);
-    if (!dock?.isConnected) return;
+    if (!dock?.isConnected||dock.classList.contains("bbp-roster")) return;
     const height=this.cards.getBoundingClientRect().height;
     const data = floats(7);
     data.set([host.width, host.height,

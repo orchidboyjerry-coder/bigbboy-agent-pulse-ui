@@ -1,3 +1,4 @@
+import {plan} from "./pulseKernel";
 import {Notice} from "obsidian";
 import {alertText} from "./operationReport";
 import {BrainPeers} from "./brainPeers";
@@ -12,6 +13,9 @@ import { isPathProtected } from "./types";
 import { tr } from "./operationI18n";
 
 export {isWrite} from "./evidenceLedger";
+export type Participant={key:string;host:string;kind:"thread"|"hand"|"role"|"brain"|"channel";peer?:string;channel?:string;title:string;glyph:string;state:"idle"|"read"|"write";mark:number;paths:string[]};
+export type Owner=Pick<Participant,"key"|"mark"|"title">;
+export type RailState={people:Participant[];owners:Record<string,Owner>};
 export interface EyeWork {
   ongoing: readonly Operation[];
   completed?:Operation;
@@ -24,6 +28,39 @@ export class OperationMonitor {
   readonly audit?:LocalAudit;
   readonly sensors?:HostSensors;
   readonly eye:EyeWork={ongoing:[],until:0};
+  rail:RailState={people:[],owners:{}};
+  runningThreads:()=>string[]=()=>[];
+  onRail?:()=>void;
+  onPanel?:(active:boolean)=>void;
+  private namedThreads="";
+  private titles:Record<string,string>={};
+  private titleRequest=0;
+  private railSignature="";
+  private namesAt=0;
+  private syncRail(){
+    if(this.ending)return;
+    const now=Date.now(),threads=this.runningThreads();
+    const hosts=this.hosts(),cx=hosts.find(h=>h.id==="codex"&&h.enabled&&h.detected);
+    const signature=JSON.stringify([cx?.directory,threads]);
+    if(signature!==this.namedThreads||now-this.namesAt>60000){
+      if(signature!==this.namedThreads)this.titles={};
+      this.namedThreads=signature;this.namesAt=now;
+      const serial=++this.titleRequest;
+      if(cx&&threads.length&&this.sensors)void this.sensors.titles(cx,threads).then(result=>{
+        if(this.ending||serial!==this.titleRequest)return;
+        this.titles=result;this.syncRail();
+      }).catch(()=>{});
+    }
+    const view=this.peers.view;
+    const rail=plan<RailState>("trace-rail",{
+      running:threads,now,titles:this.titles,local:threads.length?this.book.titles():{},
+      hosts:hosts.map(h=>({id:h.id,enabled:h.enabled,detected:h.detected,name:h.name,role:h.role,roles:h.profile?.roles})),
+      jobs:this.eye.ongoing,peers:view.peers,rays:view.rays
+    });
+    const next=JSON.stringify(rail);
+    if(this.railSignature===next)return;
+    this.railSignature=next;this.rail=rail;this.onRail?.();this.hostUpdated();
+  }
   private ending=false;
   private surface?: (rows:Operation[])=>void;
   private openPanel?: (path?:string,peer?:string,principal?:string)=>void;
@@ -44,7 +81,7 @@ export class OperationMonitor {
     const root=desktop?adapter?.getBasePath?.()??"":"";
     this.book=new EvidenceLedger(root,app.vault.configDir,desktop&&typeof process!=="undefined"&&process.platform==="win32",()=>prefs().watchPaths??[]);
     this.peers=new BrainPeers(app,this.book,hosts,()=>{
-      this.surface?.([]);this.settingsUpdated();
+      this.syncRail();this.surface?.([]);this.settingsUpdated();
     });
     this.witness=new VaultWitness(app,this.book,()=>void this.peers.pluginsChanged().catch(()=>{}),p=>this.protected(p));
     if(desktop&&root){
@@ -109,6 +146,7 @@ export class OperationMonitor {
     const changed=this.lastLive!==key;
     this.lastLive=key;
     this.eye.ongoing=live;
+    this.syncRail();
     if(changes.length||changed||!!done||hadRecent!==!!this.eye.completed)this.surface?.(changes);
   }
   hostChange(){
@@ -118,7 +156,7 @@ export class OperationMonitor {
     if(!all.length||all.some(h=>h.status==="searching"))return;
     const mark=all.map(r=>[r.id,r.status,r.enabled,r.detectedAt,r.profile?.runs.length].join("-")).join("|");
     this.audit?.reconcile();this.peers.refresh();
-    if(mark===this.status)return;
+    if(mark===this.status){this.syncRail();return}
     this.status=mark;
     for(const h of all)if(!h.enabled||!h.detected)this.book.release(h.id);
     if(this.sensors)void this.sensors.refresh(all,true).catch(()=>{this.onError=true});
@@ -141,10 +179,12 @@ export class OperationMonitor {
     const now=Date.now();
     this.book.prune(now);this.witness.prune(now);this.peers.refresh(false,now);
     if(this.eye.ongoing.length||this.eye.completed||now-this.lastProbe<20000)this.update([]);
+    else this.syncRail();
     if(this.sensors)void this.sensors.refresh(this.hosts()).catch(()=>{this.onError=true});
   }
   stop(){
     this.ending=true;this.hostListeners.clear();this.unlisten();this.peers.stop();this.witness.stop();this.audit?.stop();this.sensors?.stop();this.book.close();
-    this.surface=undefined;this.openPanel=undefined;
+    this.surface=undefined;this.openPanel=undefined;this.onRail=this.onPanel=undefined;
+    this.rail={people:[],owners:{}};this.titles={};this.titleRequest++;
   }
 }

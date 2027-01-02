@@ -126,16 +126,9 @@ export function drawSnooze(ctx: CanvasRenderingContext2D, p: Pt, body: number, r
 }
 
 export function drawPendingRing(ctx: CanvasRenderingContext2D, c: Pt, horizon: number, n: { l1: number; l2: number; l3: number }, pal: V25Palette): void {
-  const total = n.l1 + n.l2 + n.l3;
-  if (total <= 0) return;
-  const r = horizon * 1.45 + 4;
-  const angles = floats(6);
-  kernel().rings(n.l1, n.l2, n.l3);
   ctx.save();
-  ctx.globalAlpha = 0.95;
-  if (n.l1 > 0) ring(ctx, c.x, c.y, r, pal.ok, 4, angles[0], angles[1]);
-  if (n.l2 > 0) ring(ctx, c.x, c.y, r, pal.warn, 4, angles[2], angles[3]);
-  if (n.l3 > 0) ring(ctx, c.x, c.y, r, pal.off, 4, angles[4], angles[5]);
+  ctx.globalAlpha=.82;
+  ring(ctx,c.x,c.y,horizon+5,pal.warn,2);
   ctx.restore();
 }
 

@@ -13,6 +13,9 @@ function capture(expectedVault) {
   return {time:new Date().toISOString(),pid:process.pid,version:p.manifest.version,dir:p.manifest.dir,
     enabled:app.plugins.enabledPlugins.has(id),testLoopActive:p.testLoopActive,manager:m.isTestLoopRunning(),
     timer:p.codexTestTimer,origin:p.demoRun?.origin??null,activeAgents:m.getActiveAgents().length,
+    participants:p.monitor?.rail.people.length??0,
+    threads:p.monitor?.rail.people.filter(r=>r.kind==="thread").length??0,
+    roles:p.monitor?.rail.people.filter(r=>r.kind==="role").length??0,
     localBrains:p.getHosts().filter(h=>h.enabled && h.detected && h.role==="brain").length,
     views:views.map(o=>({
       eyes:Object.values(o).filter(x=>x instanceof o.codexJellyfish.constructor).length,
@@ -22,7 +25,8 @@ function capture(expectedVault) {
       testButtons:o.hostEl.querySelectorAll('.t1p-orb-test[aria-pressed="false"]').length,
       forbidden:o.hostEl.querySelectorAll(".t1p-orb-test.is-running,.t1p-orb-test.is-active,.t1p-orb-glyph,.bigbboy-orb-demo-ring,.t1p-isolation-pill").length,
       avatarBars:o.hostEl.querySelectorAll(".t1p-dock").length,
-      hostAvatars:o.hostEl.querySelectorAll(".t1p-host-avatar").length
+      hostAvatars:o.hostEl.querySelectorAll(".bbp-people>.bbp-person").length,
+      overflow:Number(o.hostEl.querySelector(".bbp-more-people")?.textContent?.slice(1)??0)
     }))};
 }
 
@@ -33,8 +37,8 @@ export function liveErrors(s) {
   for(const v of s.views||[]) {
     if(v.test||v.targets||v.forbidden||v.testButtons===0)errors.push("Unwanted demo state or controls");
     if(v.eyes!==1||v.eyeButtons!==1||v.scans!==1)errors.push("Eye or native toolbar mismatch");
-    if(!s.activeAgents&&!s.localBrains&&v.avatarBars)errors.push("Empty activity bar");
-    if(v.hostAvatars!==s.localBrains)errors.push("Detected chat hosts and visible avatars differ");
+    if(!s.participants&&v.avatarBars)errors.push("Empty activity bar");
+    if(v.hostAvatars+v.overflow!==s.participants)errors.push("Live roster and displayed participant counts differ");
   }
   return errors;
 }

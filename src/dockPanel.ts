@@ -1,6 +1,7 @@
-import type {DemoActor} from "./demoActors";
+import {protectSurface} from "./surface";
+import type {RailState} from "./operationMonitor";
 import {groupHosts,type PeerView} from "./brainPeers";
-import {PeerRail} from "./peerRail";
+import {ParticipantRail} from "./peerRail";
 import {tr as opText} from "./operationI18n";
 import { byteBuffer, kernel, plan } from "./pulseKernel";
 import { GraphToolbar, graphViewport } from "./graphToolbar";
@@ -52,6 +53,7 @@ export interface DockPanelCallbacks {
   getActiveAgents: () => AgentProfile[];
   getHosts?: () => readonly HostSnapshot[];
   getPeers?:()=>PeerView|undefined;
+  getRail?:()=>RailState|undefined;
   openPeer?:(id:string)=>void;
   getActiveSessions: () => Map<string, BotSession>;
   getActivityTrail: () => ActivityRecord[];
@@ -230,7 +232,7 @@ export class DockPanel {
   private readonly hostAvatars = new Map<string, HTMLElement>();
   private hostRail?: HTMLElement;
   private hostUnits=new Map<string,HTMLElement>();
-  readonly peers:PeerRail;
+  readonly people:ParticipantRail;
   private bottomTabsEl: HTMLElement;
   private readonly tabs = new Map<string, HTMLElement>();
   private stageBadgeEl: HTMLElement;
@@ -271,6 +273,7 @@ export class DockPanel {
   private rankFlushTimer: number | null = null;
   private currentInputPath = "";
   private currentOutputPath = "";
+  private releasePortal?:()=>void;
   private readonly toolbar: GraphToolbar;
   private toolbarLayoutKey = "";
   private snapGuideEl: HTMLElement | null = null;
@@ -281,7 +284,6 @@ export class DockPanel {
   constructor(hostEl: HTMLElement, cb: DockPanelCallbacks) {
     this.hostEl = hostEl;
     this.cb = cb;
-    this.peers=new PeerRail(hostEl,id=>this.cb.openPeer?.(id));
     this.dockMode = cb.getSettings().dockMode === "collapsed" ? "mini" : cb.getSettings().dockMode || "mini";
 
     // Frameless floating column: zero outer box, zero backdrop-filter artifact
@@ -332,7 +334,7 @@ export class DockPanel {
     const orbRowEl = this.orbPanelEl.createDiv({ cls: "t1p-orb-toolbar-row" });
     if(this.cb.onToggleTest)this.addOrbControl(orbRowEl,"test","flask-conical","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "fit", "scan", "t1p-orb-chip");
-    this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
+    if(!this.cb.getRail?.())this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
     if(this.cb.onOperations)this.addOrbControl(orbRowEl,"operations","activity","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "healthCenter", "heart-pulse", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "lang", "globe", "t1p-orb-chip");
@@ -356,6 +358,8 @@ export class DockPanel {
 
     // 2. Frameless Floating Bot Avatars Column
     this.cardsContainerEl = this.dockEl.createDiv({ cls: "t1p-cards t1p-cards-frameless" });
+    this.people=new ParticipantRail(this.hostEl,this.dockEl,this.cardsContainerEl,syncHostIcon,
+      ()=>this.cb.onDockModeChanged(),id=>this.cb.openPeer?.(id));
     const wakeHover = () => {
       this.dockHovered = true;
       this.lastActivityOrHoverAt = Date.now();
@@ -425,6 +429,7 @@ export class DockPanel {
     // 5c. Body-level portal for the Language and More menus so no parent can clip them
     const doc = this.hostEl.ownerDocument;
     this.portalRootEl = doc.body.createDiv({ cls: "t1p-portal-root" });
+    this.releasePortal=protectSurface(this.portalRootEl,"menu");
     this.morePopoverEl = this.portalRootEl.createDiv({
       cls: "t1p-more-popover is-hidden",
       attr: { role: "menu" },
@@ -527,7 +532,7 @@ export class DockPanel {
       onScan: () => { this.setPanelOpen(false); this.cb.onScan(); },
       save: position => this.cb.onToolbarPosition?.(position),
       dismiss: () => { if (this.panelOpen) this.setPanelOpen(false); },
-      alignPanel: () => this.alignOrbPanel(),
+      alignPanel: () => {this.alignOrbPanel();if(this.cb.getRail?.())this.people.fit()},
     });
     this.syncDomState();
   }
@@ -756,7 +761,7 @@ export class DockPanel {
 
   private applyDockClasses(): void {
     const { dockSide, toolbarPosition } = this.cb.getSettings();
-    const side = dockSide || "left";
+    const side = this.cb.getRail?.()?"right":dockSide || "left";
     const key = `${side}:${this.dockMode}:${toolbarPosition?.edge}:${toolbarPosition?.offset}`;
     if (this.toolbarLayoutKey === key) return;
     this.toolbarLayoutKey = key;
@@ -1253,7 +1258,8 @@ export class DockPanel {
     const hosts=groupHosts(this.cb.getHosts?.()??[],view?.peers??[]);
     const {brains, linked} = brainActors(hosts, allAgents);
     const agents = Array.from(linked.values());
-    const visible = brains.length > 0 || !!view?.peers.length;
+    const rail=this.cb.getRail?.();
+    const visible=rail?!!rail.people.length:brains.length>0||!!view?.peers.length;
     if (visible && !this.dockEl.parentElement) this.hostEl.appendChild(this.dockEl);
     if (!visible && this.dockEl.parentElement) this.dockEl.remove();
     const sessions = this.cb.getActiveSessions();
@@ -1418,14 +1424,13 @@ export class DockPanel {
     const trailTitle = this.trailPopoverEl.querySelector<HTMLElement>(".t1p-pop-title");
     if (trailTitle) syncText(trailTitle, s.tabTrail);
 
-    this.rebuildCardsIfNeeded(agents, s);
-    this.syncHostAvatars(brains, linked, settings.language);
-    if(view?.peers.some(peer=>peer.parent==="obsidian")){
-      this.hostRail??=this.cardsContainerEl.createDiv({cls:"t1p-host-rail"});
+    if(rail){
+      this.people.sync(rail,this.cb.getHosts?.()??[],settings.language);
+    }else{
+      this.rebuildCardsIfNeeded(agents,s);
+      this.syncHostAvatars(brains,linked,settings.language);
+      this.updateCardsState(agents,sessions,s);
     }
-    this.peers.sync(view,settings.language,this.hostUnits,this.hostRail);
-    if(this.hostRail&&!this.hostRail.childElementCount){this.hostRail.remove();this.hostRail=undefined}
-    this.updateCardsState(agents, sessions, s);
     if (this.trailOpen) this.rebuildTrailIfNeeded(s);
     this.updateBottomStrip(sessions, s);
   }
@@ -1474,24 +1479,6 @@ export class DockPanel {
       this.hostRail.remove();
       this.hostRail = undefined;
     }
-  }
-
-  public demoCast():DemoActor[]{
-    const people:DemoActor[]=[],roles:DemoActor[]=[];
-    for(const host of this.cb.getHosts?.()??[]){
-      const anchor=this.hostAvatars.get(host.id);
-      if(!anchor?.isConnected||!host.enabled||!host.detected)continue;
-      people.push({anchor,glyph:"",name:host.name});
-      const roster=host.profile?.roles??[];
-      if(roster.length){
-        const glyphs=plan<string[]>("trace-actor-icons",roster.map(r=>r.name));
-        roster.forEach((r,i)=>{if(glyphs[i])roles.push({anchor,glyph:glyphs[i],name:r.name})});
-      }
-    }
-    for(const el of Array.from(this.cardsContainerEl.querySelectorAll<HTMLElement>(".bbp-child-avatar"))){
-      if(el.dataset.enabled!=="false")people.push({anchor:el,glyph:"",name:el.title});
-    }
-    return people.concat(roles);
   }
 
   public setScanRunning(active: boolean): void {
@@ -2110,7 +2097,8 @@ export class DockPanel {
     this.flipTimers.clear();
     for (const t of this.checkTimers.values()) window.clearTimeout(t);
     this.checkTimers.clear();
-    this.peers.clear();this.hostUnits.clear();
+    this.releasePortal?.();
+    this.people.clear();this.hostUnits.clear();
     this.hostAvatars.clear();
     this.toolbar.destroy();
     this.orbStageEl.remove();

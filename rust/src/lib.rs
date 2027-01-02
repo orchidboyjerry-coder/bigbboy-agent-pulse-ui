@@ -33,6 +33,7 @@ mod visual;
 mod trace;
 mod trace_content;
 mod trace_dashboard;
+mod trace_rail;
 mod trace_files;
 mod trace_hosts;
 mod trace_history;

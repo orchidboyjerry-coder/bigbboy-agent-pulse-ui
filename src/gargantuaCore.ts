@@ -139,6 +139,7 @@ export class GargantuaRenderer {
   }
 
   /** Base (zoom = 1) drawn width for a canvas of this size. */
+  public fitScale=0;
   public baseWidth(width: number, height: number): number {
     return kernel().lens_width(width, height);
   }
@@ -146,7 +147,7 @@ export class GargantuaRenderer {
   /** World-anchored layout: fixed world size, so screen size scales 1:1 with the map zoom. */
   public layoutAt(width: number, height: number, sx: number, sy: number, graphScale = 1): GargantuaFrame {
     const z = Number.isFinite(graphScale) && graphScale > 0 ? graphScale : 1;
-    const w = this.baseWidth(width, height) * z;
+    const w=this.fitScale>0 ? kernel().core_diameter(z,this.fitScale)/(2*CORE_R) : this.baseWidth(width,height)*z;
     return { cx: sx, cy: sy, w, h: w, horizonR: w * CORE_R };
   }
 
@@ -194,6 +195,7 @@ export class GargantuaRenderer {
     ctx.translate(f.cx, f.cy);
     let painted = false;
     if (img) {
+      ctx.save();
       ctx.rotate(((t / CORE_TURN_SECONDS) % 1) * Math.PI * 2);
       const mix = Math.max(0, Math.min(1, opts.haloAmber || 0));
       const key = isDarkTheme ? "dark" : "light";
@@ -205,21 +207,26 @@ export class GargantuaRenderer {
       if (mix > 0.001 && this.amber[key] === undefined) this.amber[key] = buildAmberHalo(img, triplet("orange"));
       const tinted = mix > 0.001 ? this.amber[key] : null;
       if (tinted) {
-        ctx.globalAlpha = 1 - mix;
-        ctx.drawImage(img, -f.w / 2, -f.h / 2, f.w, f.h);
+        ctx.globalAlpha = .18*(1-mix);
+        ctx.drawImage(img,-f.w/4,-f.h/4,f.w/2,f.h/2);
         ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = mix;
-        ctx.drawImage(tinted, -f.w / 2, -f.h / 2, f.w, f.h);
+        ctx.globalAlpha = .18*mix;
+        ctx.drawImage(tinted,-f.w/4,-f.h/4,f.w/2,f.h/2);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
       } else {
-        ctx.drawImage(img, -f.w / 2, -f.h / 2, f.w, f.h);
+        ctx.globalAlpha=.18;
+        ctx.drawImage(img,-f.w/4,-f.h/4,f.w/2,f.h/2);
       }
+      ctx.restore();
+      ctx.beginPath();ctx.arc(0,0,f.horizonR,0,Math.PI*2);
+      ctx.fillStyle=ink("core");ctx.fill();
+      ctx.strokeStyle=ink("muted",.34);ctx.lineWidth=.9;ctx.stroke();
       painted = true;
     } else {
-      const r = f.w * 0.45;
+      const r = f.w * 0.225;
       const g = ctx.createRadialGradient(0, 0, f.horizonR, 0, 0, r);
-      g.addColorStop(0, ink("blue", 0.7));
+      g.addColorStop(0, ink("blue", 0.18));
       g.addColorStop(1, ink("blue", 0));
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -227,7 +234,7 @@ export class GargantuaRenderer {
       ctx.fill();
       ctx.beginPath();
       ctx.arc(0, 0, f.horizonR, 0, Math.PI * 2);
-      ctx.fillStyle = ink("shade");
+      ctx.fillStyle = ink("core");
       ctx.fill();
       ctx.strokeStyle = ink("bright", 0.8);
       ctx.lineWidth = 1.5;

@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.20.4 · Solo escritorio**
+**0.20.5 · Solo escritorio**
 
 ## Actividad local
 
 Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 0.5× / 1× / 2×.
 
-[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 
@@ -24,12 +24,12 @@ Desde el panel puedes reproducir actividad y generar el informe diario. Inicia u
 
 ## Anfitriones y privacidad
 
-Al abrir por primera vez en el escritorio se detectan aplicaciones locales. Los chats aparecen como avatares y las herramientas de programación comparten un ojo en el grafo. El anillo continuo indica conexión, el de trazos giratorios búsqueda y el gris desconexión. Detectar la aplicación no da acceso al chat.
+Cada conversación activa de Codex y cada función de Grok Bot tiene su propio avatar a la derecha. El anillo cian indica lectura, el verde giratorio escritura y el gris reposo. Pasa el ratón para ver los primeros 20 caracteres del título. Pulsa para destacar un participante y vuelve a pulsar para restaurar. Pasa el ratón por +N para ver la lista completa.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Las arterias rojas llevan las escrituras hacia fuera y las venas azules devuelven las lecturas. Las líneas azules discontinuas indican búsquedas. Pasa el ratón para ver detalles. Con el grafo enfocado, mantén Espacio para bloquear y pulsa Esc para desbloquear. Los avatares detectados participan en la prueba. El ojo bloqueado visita todas las notas del grafo, incluso fuera de la vista. Actividad permite filtrar por ejecutor, archivo y periodo. El menú contextual conserva el historial de nombres. Se cuentan las operaciones verificadas y las firmas se muestran aparte. Al pulsar Grabar solo se guarda el lienzo de reproducción.
+Solo el ojo se conecta a notas verificadas. El rojo sale al escribir y el azul vuelve al leer. Las búsquedas usan una línea más fina. Pasa el ratón para ver el responsable. Con el grafo enfocado, mantén Espacio para bloquear y pulsa Esc para desbloquear. Los avatares detectados participan en la prueba. El ojo bloqueado visita todas las notas del grafo, incluso fuera de la vista. Actividad permite filtrar por ejecutor, archivo y periodo. El menú contextual conserva el historial de nombres. Se cuentan las operaciones verificadas y las firmas se muestran aparte. Al pulsar Grabar solo se guarda el lienzo de reproducción.
 
 En escritorio se leen instalaciones, procesos, registros estructurados de herramientas de programación y carpetas de habilidades y complementos fuera de la bóveda. Los objetivos de Codex son de solo lectura. No se accede a conversaciones, cachés ni datos de inicio de sesión. Solo para Obsidian de escritorio. La detección, los registros y el puerto local requieren Node.js. IndexedDB conserva localmente hasta 50 000 entradas de siete días y se limpia al inicio y durante el uso. No hay análisis externo.
 
@@ -47,9 +47,9 @@ Grok Bot se detecta mediante el proceso, la instalación y los datos locales. Co
 
 ## Subagentes
 
-Cada canal MCP de Obsidian y cada emisor local aparece junto a su anfitrión. Solo se revisan los nombres, tamaños y fechas de los archivos de registro. No se lee su contenido. La conexión requiere confirmación. Los complementos de IA se agrupan en Obsidian según los manifiestos y la lista de activación. La activación no demuestra la autoría de un cambio. Pulsa un avatar para ver su historial.
+Los canales MCP y los emisores locales también aparecen a la derecha. Solo se revisan los nombres, tamaños y fechas de los archivos de registro. No se lee su contenido. La conexión requiere confirmación. Los complementos de IA se agrupan en Obsidian según los manifiestos y la lista de activación. La activación no demuestra la autoría de un cambio. Pulsa un avatar para ver su historial.
 
-Activa el registro local o un canal y copia la dirección y la credencial. Azul indica lectura declarada y rojo escritura declarada. El punto de registro no proporciona ni cambia las notas.
+Activa el registro local o un canal y copia la dirección y la credencial. Solo el anillo indica la actividad del avatar. El punto de registro no proporciona ni cambia las notas.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

@@ -1,9 +1,7 @@
-import type {Flow} from "./livingVessel";
 import {setIcon} from "obsidian";
-import type {Peer,PeerView} from "./brainPeers";
+import type {Peer} from "./brainPeers";
 import {productName} from "./evidenceLedger";
 import {tr} from "./operationI18n";
-import {ink} from "./theme";
 
 const labels:Record<Peer["kind"],string>={mcp:"mcp",plugin:"vaultAI",report:"checkIn"};
 export const peerName=(peer:Peer)=>peer.name===peer.parent?productName(peer.name):peer.name;
@@ -22,109 +20,164 @@ export function describePeer(peer:Peer,lang:string){
   if(peer.reads+peer.writes)detail.push(word("declaredCounts")+" · "+word("read")+" "+peer.reads+" · "+word("write")+" "+peer.writes);
   return detail.join(" · ");
 }
-function icon(peer:Peer){
-  if(peer.kind==="mcp")return "cable";
-  if(peer.kind==="report")return "bot";
-  if(peer.plugin==="similarity")return "binary";
-  if(peer.plugin?.includes("copilot"))return "sparkles";
-  if(peer.plugin?.includes("smart-connections"))return "network";
-  return "blocks";
-}
-type Point={x:number;y:number};
-export type PeerLine={id:string;path:string;from:Point;to:Point;write:boolean};
-export class PeerRail{
-  private holders=new Map<string,HTMLElement>();
-  private children=new Map<string,HTMLElement>();
-  private hub?:HTMLElement;
-  private view?:PeerView;
-  readonly lines:PeerLine[]=[];
-  constructor(private host:HTMLElement,private open:(id:string)=>void){}
-  sync(view:PeerView|undefined,lang:string,parents:Map<string,HTMLElement>,rail?:HTMLElement){
-    this.view=view;
-    const peers=view?.peers??[];
-    const ids=new Set(peers.map(p=>p.id)),groups=new Set(peers.map(p=>p.parent));
-    for(const [id,child]of this.children)if(!ids.has(id)){child.remove();this.children.delete(id)}
-    for(const [id,holder]of this.holders)if(!groups.has(id)){holder.remove();this.holders.delete(id)}
-    if(groups.has("obsidian")&&rail){
-      if(!this.hub){
-        this.hub=rail.createSpan({cls:"bbp-vault-hub",attr:{role:"group"}});
-        setIcon(this.hub,"vault");
-      }
-      if(this.hub.parentElement!==rail)rail.appendChild(this.hub);
-      this.hub.title="Obsidian · "+tr(lang,"vaultAI");
-      this.hub.setAttribute("aria-label",this.hub.title);
-    }else{this.hub?.remove();this.hub=undefined}
-    for(const peer of peers){
-      const anchor=peer.parent==="obsidian"?this.hub:parents.get(peer.parent);
-      if(!anchor)continue;
-      let holder=this.holders.get(peer.parent);
-      if(!holder){
-        holder=anchor.createSpan({cls:"bbp-child-strip",attr:{"data-brain":peer.parent}});
-        holder.addEventListener("pointerdown",e=>e.stopPropagation());
-        holder.addEventListener("dblclick",e=>e.stopPropagation());
-        holder.addEventListener("wheel",e=>{
-          if(holder!.scrollWidth<=holder!.clientWidth)return;
-          holder!.scrollLeft+=e.deltaX||e.deltaY;e.preventDefault();e.stopPropagation();
-        },{passive:false});
-        this.holders.set(peer.parent,holder);
-      }else if(holder.parentElement!==anchor)anchor.appendChild(holder);
-      let chip=this.children.get(peer.id);
-      if(!chip){
-        chip=holder.createSpan({cls:"bbp-child-avatar",attr:{role:"button",tabindex:"0","data-peer-id":peer.id,"data-peer-kind":peer.kind}});
-        setIcon(chip,icon(peer));
-        const open=(e:Event)=>{e.preventDefault();e.stopPropagation();this.open(peer.id)};
-        chip.addEventListener("click",open);
-        chip.addEventListener("keydown",e=>{if(!e.repeat&&(e.key==="Enter"||e.key===" "))open(e)});
-        this.children.set(peer.id,chip);
-      }else if(chip.parentElement!==holder)holder.appendChild(chip);
-      chip.dataset.peerState=peer.state;
-      chip.classList.toggle("is-recent",!!peer.recent);
-      if(peer.enabled!==undefined)chip.dataset.enabled=String(peer.enabled);else delete chip.dataset.enabled;
-      const title=describePeer(peer,lang);
-      if(chip.title!==title){chip.title=title;chip.setAttribute("aria-label",title)}
-    }
-    if(!view?.rays.length)this.lines.length=0;
+
+import { plan } from "./pulseKernel";
+import type { Participant,Owner,RailState } from "./operationMonitor";
+import type { HostSnapshot } from "./hostModel";
+
+type Assignment=Owner&{path:string;state:"read"|"write"};
+type Fit={top:number;direct:number;overflow:number;left:number;height:number;width:number};
+export class ParticipantRail{
+  private entries=new Map<string,HTMLElement>();
+  private selected="";
+  private state:RailState={people:[],owners:{}};
+  private duty:Assignment[]=[];
+  private turn=0;
+  private lang="auto";
+  private hosts:readonly HostSnapshot[]=[];
+  private pop?:HTMLElement;
+  private more?:HTMLElement;
+  private last="";
+  private box?:Fit;
+  private hint?:HTMLElement;
+  private view?:HTMLElement;
+  constructor(private host:HTMLElement,private dock:HTMLElement,private cards:HTMLElement,
+    private renderIcon:(el:HTMLElement,h:HostSnapshot)=>void,private changed:()=>void,private inspect:(id:string)=>void){}
+
+  private hovered?:string;
+  pointAt(key?:string){
+    if(this.hovered===key)return;
+    this.hovered=key;
+    for(const [id,el] of this.entries)el.toggleClass("bbp-pointed",id===key);
+    this.more?.toggleClass("bbp-pointed",!!key&&!this.entries.has(key));
   }
-  // Keep endpoints in the same coordinate space as the live native graph.
-  // The connection has no node of its own and cannot claim an ambiguous name.
-  draw(ctx:CanvasRenderingContext2D,coords:Map<string,Point>,now:number,reduce:boolean,flow?:Flow):boolean{
-    this.lines.length=0;
-    const rays=this.view?.rays;
-    if(!rays?.length||!coords.size)return false;
-    const host=this.host.getBoundingClientRect();
-    for(const ray of rays){
-      if(ray.until<=now)continue;
-      const el=this.children.get(ray.id),end=coords.get(ray.path);
-      if(!end||!el?.isConnected||!el.parentElement||!Number.isFinite(end.x+end.y))continue;
-      if(end.x<0||end.x>host.width||end.y<0||end.y>host.height)continue;
-      if(el.closest(".is-obstructed,.t1p-zen-mode"))continue;
-      const box=el.getBoundingClientRect(),visible=el.parentElement.getBoundingClientRect();
-      const cx=box.left+box.width/2,cy=box.top+box.height/2;
-      if(!box.width||!box.height||cx<visible.left||cx>visible.right||cy<visible.top||cy>visible.bottom)continue;
-      const from={x:cx-host.left,y:cy-host.top};
-      const dx=end.x-from.x,dy=end.y-from.y,d=Math.hypot(dx,dy)||1;
-      const hue=ink(ray.write?"artery":"vein");
-      const bend=Math.min(70,d*.14)*(ray.write?1:-1);
-      const mid={x:(from.x+end.x)/2-dy/d*bend,y:(from.y+end.y)/2+dx/d*bend};
-      this.lines.push({id:ray.id,path:ray.path,from,to:{...end},write:ray.write});
-      ctx.save();
-      const fade=Math.min(1,(ray.until-now)/650);
-      ctx.strokeStyle=hue;ctx.lineCap="round";
-      ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.quadraticCurveTo(mid.x,mid.y,end.x,end.y);
-      ctx.globalAlpha=.16*fade;ctx.lineWidth=6;ctx.stroke();
-      if(ray.pending)ctx.setLineDash([4,5]);
-      ctx.globalAlpha=.9*fade;ctx.lineWidth=1.7;ctx.stroke();
-      ctx.setLineDash([]);ctx.fillStyle=hue;
-      if(!reduce){
-        const step=flow?.phase??Math.max(0,now-ray.at)%1650/1650;
-        const v=ray.write?step:1-step,u=1-v;
-        const qx=u*u*from.x+2*u*v*mid.x+v*v*end.x,qy=u*u*from.y+2*u*v*mid.y+v*v*end.y;
-        ctx.globalAlpha=(.12+.15*(flow?.power??.4))*fade;ctx.beginPath();ctx.arc(qx,qy,6,0,Math.PI*2);ctx.fill();
-        ctx.globalAlpha=fade;ctx.beginPath();ctx.arc(qx,qy,2.8,0,Math.PI*2);ctx.fill();
-      }
-      ctx.beginPath();ctx.arc(end.x,end.y,9,0,Math.PI*2);ctx.stroke();ctx.restore();
-    }
-    return this.lines.length>0;
+  get focus(){return this.selected}
+  get participants(){return this.state.people}
+  get assignments(){return this.duty}
+  get paths(){
+    if(!this.selected)return [];
+    return this.duty.length?this.duty.filter(d=>d.key===this.selected).map(d=>d.path):
+      this.state.people.find(p=>p.key===this.selected)?.paths??[];
   }
-  clear(){this.hub?.remove();this.holders.forEach(e=>e.remove());this.children.clear();this.holders.clear();this.lines.length=0;this.view=undefined}
+  sync(state:RailState,hosts:readonly HostSnapshot[],lang:string){
+    const signature=JSON.stringify([state.people,hosts.map(h=>[h.id,h.icon?.length]),lang]);
+    this.state=state;this.hosts=hosts;this.lang=lang;
+    if(signature===this.last&&this.view?.isConnected)return;
+    this.last=signature;
+    if(this.selected&&!state.people.some(a=>a.key===this.selected)){this.selected="";this.changed()}
+    this.dock.addClass("bbp-roster");this.dock.removeClass("is-rail-left","is-obstructed","bbp-rail-scroll");
+    this.view??=this.cards.createDiv({cls:"bbp-people",attr:{role:"group","aria-label":tr(lang,"actor")}});
+    this.fit();
+  }
+  fit(){
+    if(!this.view||!this.dock.isConnected)return;
+    const area=this.host.getBoundingClientRect(),control=this.host.querySelector<HTMLElement>(".graph-controls");
+    const bar=control?.getBoundingClientRect();
+    const right=!!bar&&bar.right>area.right-56;
+    const expanded=!!control&&!control.classList.contains("is-close");
+    const box=plan<Fit>("trace-rail-fit",{width:area.width,height:area.height,count:this.state.people.length,
+      bottom:bar?bar.bottom-area.top:0,controlRight:right,expanded,inset:bar?area.right-bar.left:0});
+    this.dock.style.setProperty("--t1p-rail-top",box.top+"px");
+    this.dock.style.setProperty("--bbp-rail-space",Math.max(38,area.height-box.top-6)+"px");
+    this.dock.style.setProperty("--bbp-roster-right",box.left+"px");
+    this.dock.style.setProperty("--bbp-list-height",box.height+"px");
+    this.dock.style.setProperty("--bbp-list-width",box.width+"px");
+    this.box=box;this.paint();
+  }
+  private roleFor(p:Participant){return this.duty.find(d=>d.key===p.key)?.state??(this.duty.length?"idle":p.state)}
+  private select(key:string){
+    this.selected=this.selected===key?"":key;
+    this.paint();this.changed();
+  }
+  private update(btn:HTMLElement,p:Participant){
+    const state=this.roleFor(p);
+    btn.dataset.work=state;btn.dataset.kind=p.kind;
+    btn.style.setProperty("--bbp-owner",p.mark*30+"deg");
+    btn.setAttribute("aria-pressed",String(this.selected===p.key));
+    btn.toggleClass("bbp-quiet",!!this.selected&&this.selected!==p.key);
+    btn.title=p.title;btn.setAttribute("aria-label",p.title+" · "+tr(this.lang,state==="idle"?"inactive":state)+" · "+tr(this.lang,"isolateActor"));
+  }
+  private fill(el:HTMLElement,p:Participant){
+    if(p.glyph){el.setText(p.glyph);return}
+    const h=this.hosts.find(v=>v.id===p.host);
+    if(p.kind==="channel")setIcon(el,p.channel==="mcp"?"cable":p.channel==="plugin"?"blocks":"bot");
+    else if(h)this.renderIcon(el,h);else setIcon(el,"bot");
+  }
+  private bind(el:HTMLElement,p:Participant){
+    const select=(e:Event)=>{e.preventDefault();e.stopPropagation();this.select(p.key)};
+    el.addEventListener("click",select);
+    el.addEventListener("keydown",e=>{if(!e.repeat&&(e.key==="Enter"||e.key===" "))select(e)});
+    if(p.peer)el.addEventListener("contextmenu",e=>{e.preventDefault();e.stopPropagation();this.inspect(p.peer!)});
+  }
+  private paint(){
+    const rail=this.view,box=this.box;if(!rail||!box)return;
+    const people=this.state.people;
+    const active=people.slice(0,box.direct);
+    for(const [key,el] of this.entries)if(!active.some(p=>p.key===key)){el.remove();this.entries.delete(key)}
+    for(const [i,p]of active.entries()){
+      let el=this.entries.get(p.key);
+      if(!el){
+        el=rail.createSpan({cls:"t1p-host-avatar bbp-person",attr:{tabindex:"0",role:"button"}});
+        this.entries.set(p.key,el);this.bind(el,p);
+        const show=()=>{
+          if(this.pop)return;
+          this.hideHint();
+          this.hint=this.dock.createSpan({cls:"bbp-person-hint",text:el!.title});
+          this.hint.style.top=(el!.getBoundingClientRect().top-this.dock.getBoundingClientRect().top+3)+"px";
+        };
+        el.addEventListener("mouseenter",show);el.addEventListener("mouseleave",this.hideHint);
+        el.addEventListener("focus",show);el.addEventListener("blur",this.hideHint);
+      }
+      if(rail.children[i]!==el)rail.insertBefore(el,rail.children[i]??null);
+      this.update(el,p);this.fill(el,p);el.toggleClass("bbp-pointed",this.hovered===p.key);
+    }
+    if(box.overflow){
+      if(!this.more){
+        const more=this.more=rail.createSpan({cls:"bbp-more-people",attr:{role:"button",tabindex:"0"}});
+        more.addEventListener("mouseenter",this.expand);
+        more.addEventListener("focus",this.expand);
+        more.addEventListener("keydown",e=>{if(e.key==="Escape")this.collapse()});
+        this.dock.addEventListener("mouseleave",this.collapse);
+        this.dock.addEventListener("focusout",this.focusOut);
+      }
+      this.more.setText("+"+box.overflow);
+      this.more.setAttribute("aria-label",tr(this.lang,"showAllActors")+" · "+people.length);
+      if(this.pop)this.renderList();
+    }else{this.collapse();this.more?.remove();this.more=undefined}
+  }
+  private hideHint=()=>{this.hint?.remove();this.hint=undefined};
+  private focusOut=(e:FocusEvent)=>{if(!this.dock.contains(e.relatedTarget as Node|null))this.collapse()};
+  private collapse=()=>{this.pop?.remove();this.pop=undefined;this.more?.setAttribute("aria-expanded","false")};
+  private expand=()=>{
+    if(this.pop)return;
+    this.hideHint();
+    this.pop=this.dock.createDiv({cls:"bbp-people-popover",attr:{role:"group","aria-label":tr(this.lang,"showAllActors")}});
+    this.pop.addEventListener("wheel",e=>e.stopPropagation(),{passive:true});
+    this.pop.addEventListener("keydown",e=>{if(e.key==="Escape"){e.stopPropagation();this.collapse()}});
+    this.more?.setAttribute("aria-expanded","true");
+    this.renderList();
+  };
+  private renderList(){
+    const list=this.pop;if(!list)return;
+    const top=list.scrollTop;list.empty();
+    for(const p of this.state.people){
+      const row=list.createDiv({cls:"bbp-person-row",attr:{role:"button",tabindex:"0"}});
+      this.fill(row.createSpan({cls:"bbp-small-person"}),p);
+      row.createSpan({text:p.title});this.update(row,p);this.bind(row,p);
+    }
+    list.scrollTop=top;
+  }
+  demo(paths:string[],modes:string[]){
+    this.duty=plan<Assignment[]>("trace-demo-owners",{people:this.state.people,offset:this.turn,
+      tasks:paths.map((path,i)=>({path,mode:modes[i]}))});
+    this.turn+=this.duty.length;this.paint();
+  }
+  end(){
+    this.duty=[];this.turn=0;this.selected="";this.pointAt();this.paint();
+  }
+  clear(){
+    this.dock.removeEventListener("mouseleave",this.collapse);
+    this.dock.removeEventListener("focusout",this.focusOut);
+    this.collapse();this.hideHint();this.view?.remove();this.entries.clear();this.duty=[];
+  }
 }

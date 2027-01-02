@@ -156,7 +156,7 @@ class LocalJournal {
 }
 export interface Receipt extends Operation {receiptId:string}
 type ReceiptUpdate={edits:Operation[];append:Receipt[];drop:string[];forget:string[];clipped:boolean};
-export interface JournalFilter {now?:number;hours?:number;path?:string;actor?:string;principal?:string;peer?:string;q?:string;changes?:boolean;panel?:boolean}
+export interface JournalFilter {now?:number;hours?:number;path?:string;actor?:string;principal?:string;peer?:string;q?:string;note?:string;changes?:boolean;panel?:boolean}
 /** These maps hold JS references for the overlay and the native IndexedDB
  * adapter. All event identity, matching and query decisions belong to Rust. */
 export class EvidenceLedger {

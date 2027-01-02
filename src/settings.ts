@@ -1,3 +1,4 @@
+import {protectSurface} from "./surface";
 import {channelStatus,hostStatus,restricted} from "./panelViews";
 import {operationSettings} from "./operationSettings";
 import { kernel } from "./pulseKernel";
@@ -23,7 +24,10 @@ export class ConstellationSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+  private releaseSurface?:()=>void;
   hide(): void {
+    this.releaseSurface?.();this.releaseSurface=undefined;
+    this.plugin.overlayManager?.setPanelActive(false);
     this.containerEl.removeClass("bbp-preferences");
     this.plugin.watchDemoSetting();
     this.plugin.watchHostSettings();
@@ -121,6 +125,9 @@ export class ConstellationSettingTab extends PluginSettingTab {
     const { containerEl, plugin } = this;
     containerEl.empty();
     containerEl.addClass("bbp-preferences");
+    this.releaseSurface?.();
+    this.releaseSurface=protectSurface(containerEl,"preferences");
+    if(containerEl.closest(".modal-container"))this.plugin.overlayManager?.setPanelActive(true);
     const prefs = plugin.settings;
     const tr = (key: CoreKey) => coreText(prefs.language, key);
     const str = getStrings(prefs.language);

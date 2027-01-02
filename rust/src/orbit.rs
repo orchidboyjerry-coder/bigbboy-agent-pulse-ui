@@ -1102,3 +1102,10 @@ pub extern "C" fn galaxy_sizes(zoom: f64) {
         });
     });
 }
+
+/// Match the black core to 40 CSS pixels at fit. Preserve world-relative
+/// zoom and leave the orbital clearance independent of sprite dimensions.
+#[no_mangle]
+pub extern "C" fn core_diameter(scale:f64, fit:f64)->f64 {
+    40.0*scale.max(0.001)/fit.max(0.001)
+}

@@ -686,7 +686,7 @@ pub(crate) fn query(a: &V, input: Vec<&V>) -> V {
         peak[i] = peak[i].max(concurrent[i]);
     }
     let count = alerts.len();
-    let cut = count.saturating_sub(240);
+    let cut = if a["cmd"]=="report"{0}else{count.saturating_sub(240)};
     let mut result = json!({"actors":by_actor,"files":by_file,"models":models,"total":totals,"hours":hours,"daily":report["activity"],"report":report,"usage":usage,"transfers":transfers,"claims":claim_counts,
   "sessions":sessions.len(),"children":children.len(),"peak":peak,"alerts":&alerts[cut..],"alertsTotal":count,
   "handoffs":handoffs,"attributedLines":changed,"visible":visible});

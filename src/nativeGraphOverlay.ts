@@ -1,4 +1,4 @@
-import {DemoActors} from "./demoActors";
+import {protectSurface} from "./surface";
 import {isWrite,type OperationMonitor} from "./operationMonitor";
 import {eyeAction,productName,type Operation} from "./evidenceLedger";
 import {tr as pulseText} from "./operationI18n";
@@ -177,6 +177,7 @@ export interface OverlayManagerCallbacks {
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
 }
 
+const EMPTY_GRAPH_SESSIONS = new Map<string,BotSession>();
 const EMPTY_HEAT_MAP: Map<string, number> = new Map();
 const EMPTY_ORPHAN_IDS: Set<string> = new Set();
 const EMPTY_MISSING_LINKS: never[] = [];
@@ -207,7 +208,6 @@ class GraphLeafOverlay {
   private gargantuaCtx: CanvasRenderingContext2D | null;
   private gargantua = new GargantuaRenderer();
   private readonly flow=new VesselClock();
-  private readonly demoActors:DemoActors;
   public noteTraffic(count:number){this.flow.signal(count)}
   private gargantuaLegendEl: HTMLDivElement;
   private legendKeysEl: HTMLSpanElement;
@@ -254,6 +254,9 @@ class GraphLeafOverlay {
   private readonly motionPreference?: MediaQueryList;
   private lastFitW = 0;
   private lastFitH = 0;
+  private restoreSurface?:()=>void;
+  private panelObserver?:MutationObserver;
+  private panelPaused=false;
   private frozenPerfNow: number | null = null;
   private frozenAt = 0;
 
@@ -492,7 +495,6 @@ class GraphLeafOverlay {
     this.canvasEl = this.hostEl.createEl("canvas", { cls: "t1p-overlay-canvas" });
     this.ctx = this.canvasEl.getContext("2d");
     this.renderer = new BeamRenderer();
-    this.demoActors=new DemoActors(this.hostEl);
     this.codexJellyfish = new CodexJellyfishRenderer();
     this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
 
@@ -501,6 +503,7 @@ class GraphLeafOverlay {
       getSettings: () => this.manager.getSettings(),
       getHosts: () => this.manager.getHosts(),
       getPeers:()=>this.manager.monitor?.peers.view,
+      getRail:()=>this.manager.monitor?.rail,
       openPeer:key=>this.manager.monitor?.open(undefined,key),
       getActiveAgents: () => this.manager.getActiveAgents(),
       getActiveSessions: () => this.manager.getActiveSessions(),
@@ -573,6 +576,9 @@ class GraphLeafOverlay {
     this.jellyPopEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-jelly-inspect-pop is-hidden" });
     this.botLedgerEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-bot-ledger-pop is-hidden" });
     this.repairPanelEl = this.hostEl.createDiv({ cls: "t1p-popover t1p-repair-panel t1p-health-panel is-hidden" });
+    this.panelObserver=new MutationObserver(()=>this.syncPanelLayer());
+    for(const panel of [this.jellyPopEl,this.repairPanelEl,this.botLedgerEl])
+      this.panelObserver.observe(panel,{attributes:true,attributeFilter:["class"]});
     const legend = this.gargantuaLegendEl = this.hostEl.createDiv({
       cls: "t1p-v24-legend", attr: { role: "button", tabindex: "0" },
     });
@@ -694,6 +700,7 @@ class GraphLeafOverlay {
         }, 280);
       }
     });
+    this.restoreSurface=protectSurface(this.hostEl,"graph");
     this.resizeObserver.observe(this.hostEl);
     this.hostEl.ownerDocument.addEventListener("visibilitychange", this.onVisibility);
 
@@ -1066,6 +1073,7 @@ class GraphLeafOverlay {
       rebalanceNodes && !galaxyRadius,
       galaxyRadius
     );
+    if(ok&&galaxyRadius)this.gargantua.fitScale=this.graphWorldToCssScale();
     if (ok && rebalanceNodes) this.flashGraphLinks();
     if (ok) this.wakeLoop();
     return ok;
@@ -1230,6 +1238,16 @@ class GraphLeafOverlay {
     this.wakeLoop();
   }
 
+  public syncPanelLayer(){
+    const paused=this.manager.panelActive||[this.jellyPopEl,this.repairPanelEl,this.botLedgerEl].some(el=>!el.hasClass("is-hidden"));
+    if(this.panelPaused===paused)return;
+    this.panelPaused=paused;
+    this.hostEl.toggleClass("bbp-panel-open",paused);
+    if(paused){
+      this.cancelFrame();
+      this.frozenPerfNow??=performance.now();this.frozenAt=Date.now();
+    }else this.wakeLoop();
+  }
   public getDiagnostics(): { nativeNodesCount: number; coordTier: string } {
     return {
       nativeNodesCount: this.lastNativeNodeCount,
@@ -1241,7 +1259,7 @@ class GraphLeafOverlay {
   // changing demo targets), goes through this single pending slot per leaf.
   private readonly tick = (perfNow: number): void => {
     this.rafId = null;
-    if (this.destroyed || this.hostEl.ownerDocument.hidden ||
+    if (this.destroyed || this.panelPaused || this.hostEl.ownerDocument.hidden ||
         !this.hostEl.clientWidth || !this.hostEl.clientHeight) return;
     let keepGoing: boolean;
     try { keepGoing = this.renderFrame(perfNow); }
@@ -1264,7 +1282,7 @@ class GraphLeafOverlay {
   }
 
   public wakeLoop(): void {
-    if (this.destroyed || this.rafId !== null || this.hostEl.ownerDocument.hidden) return;
+    if (this.destroyed || this.panelPaused || this.rafId !== null || this.hostEl.ownerDocument.hidden) return;
     this.rafId = (this.hostEl.ownerDocument.defaultView ?? window).requestAnimationFrame(this.tick);
   }
 
@@ -1535,10 +1553,13 @@ class GraphLeafOverlay {
       (duty.ongoing.length>0 || (!!duty.completed && duty.until>nowMs));
     this.flow.step(effPerf,!!(demo||live||this.scanPulse||this.manager.getActiveSessions().size),!!this.motionPreference?.matches);
     this.codexJellyfish.flow=this.flow;
-    const anchored=(r:Operation)=>!!r.path && eyeAction(r).target &&
+    const rail=this.manager.monitor?.rail;
+    this.codexJellyfish.demoOwners=demo?this.dock.people.assignments:[];
+    this.codexJellyfish.focusedOwner=this.dock.people.focus;
+    const anchored=(r:Operation)=>!!r.path && !!rail?.owners[r.id] && eyeAction(r).target &&
       coords.has(r.path) && this.visibleNote(r.path,coords.get(r.path)!);
-    this.codexJellyfish.operationInput=live?{flow:this.flow,jobs:duty.ongoing.filter(anchored),language:settings.language,
-      recent:duty.until>nowMs&&duty.completed&&anchored(duty.completed)?duty.completed:undefined,
+    this.codexJellyfish.operationInput=live&&rail?{flow:this.flow,jobs:duty.ongoing.filter(anchored),language:settings.language,
+      owners:rail.owners,focus:this.dock.people.focus,
       coords,width:this.lastCanvasWidth,height:this.lastCanvasHeight,reduced:!!this.motionPreference?.matches}:undefined;
     const discovery = live?undefined:this.discoveryCue(effPerf, coords);
     const hasJellyStep = this.codexJellyfish.step({
@@ -1578,7 +1599,7 @@ class GraphLeafOverlay {
       width: this.lastCanvasWidth,
       height: this.lastCanvasHeight,
       settings,
-      sessions: this.manager.getActiveSessions(),
+      sessions: this.manager.monitor?EMPTY_GRAPH_SESSIONS:this.manager.getActiveSessions(),
       coords,
       spotlightBotId: this.manager.getSpotlightBotId(),
       repairModeOpen: this.repairModeOpen,
@@ -1589,8 +1610,8 @@ class GraphLeafOverlay {
       nodeRadii: this.v25Radii,
       reducedMotion: reduced,
       resolveTargetNodeIds: (s, c) => this.resolveTargetNodeIds(s, c),
-      getBotAnchorPoint: (id) => this.dock.getBotAnchorPoint(id),
-      getBotHandoffAnchorPoint: (id) => this.dock.getBotHandoffAnchorPoint(id),
+      getBotAnchorPoint: () => null,
+      getBotHandoffAnchorPoint: () => null,
       getOneHopNeighbors: (p) => Array.from(neighbors(p) ?? []),
       hasNativeLink: (a,b) => neighbors(a)?.has(b) === true,
       getNodeTelemetry: (nodeId) => this.manager.getNodeTelemetry(nodeId),
@@ -1653,7 +1674,7 @@ class GraphLeafOverlay {
     this.renderPhase4InsightMarkers(this.ctx, coords);
     const hasPhase2 = this.renderPhase2Visuals(this.ctx, coords);
     const hasIdlePatrol = frozen ? this.patrolActive : this.stepIdlePatrol(this.ctx, coords, effPerf, nowMs, isDarkTheme);
-    if(!live)this.drawEyeballPatrolBeams(this.ctx, coords, effPerf);
+    if(!live&&!demo)this.drawEyeballPatrolBeams(this.ctx, coords, effPerf);
     // Cross-engine map-fixed blood-droplet paths render BELOW the eyeball so nothing ever covers the eyeball
     const planDiff = computePlanVsActual(
       this.manager.getActiveSessions(),
@@ -1675,7 +1696,7 @@ class GraphLeafOverlay {
       brainPt: this.codexJellyfish.getPupilScreenPoint(),
       eyeR: this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS,
       onDropletFlow: (send, receive, activeRgb) => this.codexJellyfish.noteBloodDropletFlow(send, receive, nowMs, activeRgb),
-      getBotAnchorPoint: (id) => this.dock.getBotAnchorPoint(id),
+      getBotAnchorPoint: () => null,
       getBotTargetNodeId: (id) => {
         const s = this.manager.getActiveSessions().get(id);
         if (!s) return null;
@@ -1694,17 +1715,15 @@ class GraphLeafOverlay {
       avoidBoxes: this.labelPillBoxes,
     });
 
-    if(demo)this.demoActors.draw(this.ctx,coords,this.v25Radii,effPerf,isDarkTheme,reduced,this.flow,(id,pt)=>this.visibleNote(id,pt));
-    const peerActivity=!this.manager.isTestLoopRunning()&&!this.manager.isReplaying()&&
-      this.dock.peers.draw(this.ctx,coords,nowMs,reduced,this.flow);
     const hasRelaySparks = this.manager.renderRelaySparks(this.ctx, coords, effPerf, nowMs, isDarkTheme);
     const hasPhysicalFeedback = this.manager.renderPhysicalFeedback(this.ctx, coords, effPerf, nowMs, isDarkTheme);
 
     // Phase 2: Paint eyeball STRICTLY TOPMOST above all map elements & blood-droplet paths
     this.codexJellyfish.takeBeam = null;
-    const hasHealBeam = this.renderV25HealBeam(this.ctx, coords, nowMs, isDarkTheme);
+    const hasHealBeam = !live&&!demo&&this.renderV25HealBeam(this.ctx, coords, nowMs, isDarkTheme);
     if (hasJellyStep) {
-      for (const id of eyeWork) signals.add(id,eyeWrites.includes(id) ? Action.Write : Action.Read);
+      const selected=this.dock.people.focus?new Set(this.dock.people.paths):undefined;
+      for (const id of eyeWork) if(!selected||selected.has(id))signals.add(id,eyeWrites.includes(id)?Action.Write:Action.Read);
       if (this.patrolActive && !this.patrolYield && !eyeWork.length) {
         for (const id of patrolNodeIds ?? []) signals.add(id,Action.Patrol);
       }
@@ -1718,43 +1737,10 @@ class GraphLeafOverlay {
     if(demo&&hasJellyfish)for(const id of tips){
       if(this.demoEyes.has(id)&&coords.has(id)&&this.visibleNote(id,coords.get(id)!))this.demoContacts.add(id);
     }
-    this.graphLinks.drawHarvest(this.ctx,tips,coords,this.v25Radii,isDarkTheme,
-      this.lastCanvasWidth,this.lastCanvasHeight,eyeWork.length ? undefined : this.patrolCompletedEdges(tips));
+    if(!live&&!demo&&!eyeWork.length)this.graphLinks.drawHarvest(this.ctx,tips,coords,this.v25Radii,isDarkTheme,
+      this.lastCanvasWidth,this.lastCanvasHeight,this.patrolCompletedEdges(tips));
     const hasEyeMarks = this.renderV25EyeMarks(this.ctx, nowMs, isDarkTheme);
     const followMoving = this.stepCameraFollow(effPerf, frozen);
-
-    // Idle avatar hover -> faint dashed recent footprint lines
-    let hasIdleFootprint = false;
-    const hoveredBotId = this.manager.getHoveredBotId();
-    if (hoveredBotId && !this.manager.getActiveSessions().has(hoveredBotId)) {
-      const bPt = this.dock.getBotAnchorPoint(hoveredBotId);
-      const recentNodes = this.manager.getRecentNodesForBot(hoveredBotId, 6);
-      const agent = this.manager.getActiveAgents().find((a) => a.id === hoveredBotId);
-      const fpColor = agent?.color || ink("cyan");
-      if (bPt && recentNodes.length > 0) {
-        this.ctx.save();
-        this.ctx.strokeStyle = fpColor;
-        this.ctx.fillStyle = fpColor;
-        this.ctx.lineWidth = 1.25;
-        this.ctx.setLineDash([4, 5]);
-        this.ctx.lineDashOffset = this.v25Budget.take() ? -(effPerf * 0.018) : 0;
-        for (const nid of recentNodes) {
-          const nPt = coords.get(nid);
-          if (!nPt) continue;
-          this.ctx.globalAlpha = isDarkTheme ? 0.36 : 0.32;
-          this.ctx.beginPath();
-          this.ctx.moveTo(bPt.x, bPt.y);
-          this.ctx.lineTo(nPt.x, nPt.y);
-          this.ctx.stroke();
-          this.ctx.globalAlpha = isDarkTheme ? 0.58 : 0.50;
-          this.ctx.beginPath();
-          this.ctx.arc(nPt.x, nPt.y, this.v25BodyR(nid) + 3, 0, Math.PI * 2);
-          this.ctx.stroke();
-          hasIdleFootprint = true;
-        }
-        this.ctx.restore();
-      }
-    }
 
     // Summoned eyeball 1-hop neighbor highlight ring & arcs
     let hasSummonHighlight = false;
@@ -1791,7 +1777,12 @@ class GraphLeafOverlay {
 
     let linkFocus = activeLinkedIds;
     const soloId = this.manager.getFocusedBotId();
-    if (soloId) {
+    if(this.dock.people.focus){
+      const focus=new Set(this.dock.people.paths);
+      if(!focus.size)focus.add("\u0000selected");
+      linkFocus=focus;
+      this.nodesDimmed=applyNativeNodeDimming(this.leaf,focus,this.nodesDimmed,0.16);
+    }else if (soloId) {
       const solo = this.renderer.getActiveLinkedNodeIds(soloId);
       linkFocus = solo;
       const ss = this.manager.getActiveSessions().get(soloId);
@@ -1809,7 +1800,7 @@ class GraphLeafOverlay {
 
     this.nativeNodeLabels.update(native, activeLinkedIds, eyeVesselIds);
     // The demo has no real active graph edges. The collection stays isolated even on hover.
-    if (demo) linkFocus = this.harvestNodes;
+    if (demo&&!this.dock.people.focus) linkFocus = this.harvestNodes;
     const linkFlash = this.graphLinks.render(this.ctx, native, settings.softGraphLinks, linkFocus, coords,
       native?.links || demo ? undefined : this.manager.getApp().metadataCache.resolvedLinks, effPerf, isDarkTheme, demo,
       !frozen && !reduced && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
@@ -1821,7 +1812,7 @@ class GraphLeafOverlay {
       Boolean(settings.showMissingLinks) ||
       Boolean(settings.showHealthAudit) ||
       Boolean(this.manager.getHumanFocusPath());
-    return peerActivity || linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasIdleFootprint || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
+    return linkFlash || hasMotion || hasJellyfish || hasCross || hasRelaySparks || hasPhysicalFeedback || hasRepairOverlay || hasSummonHighlight || hasStaticOverlay || hasIdlePatrol || hasHealthMarkers || hasPhase1 || hasPhase2 || hasCoreMarks || hasEyeMarks || hasHealBeam || followMoving || this.eyeballFollowLocked || nodeFloating;
   }
 
   public ingestCodexSignal(signal: CodexJellyfishSignal): void {
@@ -1860,7 +1851,7 @@ class GraphLeafOverlay {
     this.demoEyes.clear();
     this.demoOffers?.clear();
     this.demoContacts?.clear();
-    this.demoActors?.clear();
+    this.dock.people?.end();
     this.demoRequested = 0;
     this.demoWrite = false;
     this.codexJellyfish.clearTestSignals();
@@ -1924,7 +1915,7 @@ class GraphLeafOverlay {
     const paths = this.pickRandomVisibleNodes(count, true, !newBatch);
     if (expandOnly && paths.length <= this.demoEyes.size) return this.demoEyes.size;
     if (!paths.length) {
-      this.demoActors?.clear();
+      this.dock.people?.end();
       if (newBatch) {
         this.demoRequested = 0;
       }
@@ -1944,7 +1935,7 @@ class GraphLeafOverlay {
     this.demoEyes = new Set(paths);
     if(newBatch)this.flow?.signal(paths.length);
     const modes=paths.map((_,i)=>this.demoWrite!==(i%2===1)?"write" as const:"read" as const);
-    this.demoActors?.start(this.dock.demoCast(),paths,modes);
+    this.dock.people?.demo(paths,modes);
     this.ingestCodexSignal({
       state:this.demoWrite ? "writing" : "reading", isTest:true, replayOnly:true, demoRound, ttlMs:12000,
       label:(this.demoWrite ? getStrings(this.getLang()).writing : getRuntimeStrings(this.getLang()).demoHarvestLabel) + " ×" + paths.length,
@@ -2007,7 +1998,8 @@ class GraphLeafOverlay {
   public destroy(): void {
     this.destroyed = true;
     this.cancelCoast();
-    this.demoActors.clear();
+    this.restoreSurface?.();
+    this.panelObserver?.disconnect();this.hostEl.removeClass("bbp-panel-open");
     this.nativeNodeLabels.reset();
     this.graphLinks.reset();
     if (this.nodesDimmed) {
@@ -2107,6 +2099,7 @@ class GraphLeafOverlay {
     const my = e.clientY - rect.top;
 
     const jellyHit = this.codexJellyfish.hitTest(mx, my);
+    if(jellyHit)this.dock.people.pointAt();
     this.codexJellyfish.setHovered(Boolean(jellyHit));
     if (jellyHit) {
       this.cancelHoverLeaveTimer();
@@ -2121,7 +2114,8 @@ class GraphLeafOverlay {
     const tentHit = this.codexJellyfish.hitTestTentacle(mx, my);
     if (tentHit) {
       this.cancelHoverLeaveTimer();
-      const tentKey = `__codex_tentacle__:${tentHit.nodeId}`;
+      this.dock.people.pointAt(tentHit.ownerKey);
+      const tentKey = `__codex_tentacle__:${tentHit.nodeId}:${tentHit.workId??""}`;
       this.dock.setNodeRelatedBots(new Set(this.manager.getBotsForNode(tentHit.nodeId)));
       if (this.hoverNodeId === tentKey && this.hoverCardEl.hasClass("is-visible")) {
         return;
@@ -2130,6 +2124,7 @@ class GraphLeafOverlay {
       return;
     }
 
+    this.dock.people.pointAt();
     const coreHover = this.gargantuaHitAt(mx, my);
     this.setGargantuaHover(coreHover);
     if (coreHover) {
@@ -2165,6 +2160,7 @@ class GraphLeafOverlay {
   }
 
   private hideHoverCard(): void {
+    this.dock.people?.pointAt();
     this.cancelHoverLeaveTimer();
     if (this.hoverTimer !== null) {
       window.clearTimeout(this.hoverTimer);
@@ -2378,11 +2374,11 @@ class GraphLeafOverlay {
   }
 
   private showTentacleHoverCard(
-    tent: { nodeId: string; label: string; mode: string; dashed: boolean; action?:string },
+    tent: { nodeId: string; label: string; mode: string; dashed: boolean; action?:string;workId?:string },
     mx: number,
     my: number
   ): void {
-    this.hoverNodeId = `__codex_tentacle__:${tent.nodeId}`;
+    this.hoverNodeId = `__codex_tentacle__:${tent.nodeId}:${tent.workId??""}`;
     this.hoverCardEl.removeClass("is-v25");
     this.hoverCardEl.style.removeProperty("width");
     this.hoverCardEl.empty();
@@ -3349,7 +3345,9 @@ class GraphLeafOverlay {
     const pal = v25Palette(dark);
     const c = { x: g.sx, y: g.sy };
     const counts = this.v25CoreSummary();
-    drawPendingRing(ctx, c, g.horizonR, counts, pal);
+    const event=this.manager.isTestLoopRunning()||this.manager.isReplaying()||
+      !!this.manager.monitor?.eye.ongoing.length||this.manager.getActiveSessions().size>0||!!this.scanPulse||!!this.v25Heal;
+    if(event)drawPendingRing(ctx,c,g.horizonR,counts,pal);
     if (this.gargantuaHover) drawCoreHover(ctx, c, g.horizonR, pal.read);
     const t = performance.now();
     this.v25Particles = this.v25Particles.filter((p) => t - p.at - p.delay < PARTICLE_MS);
@@ -4815,28 +4813,6 @@ class GraphLeafOverlay {
       this.patrolTargets = new Map();
       this.dock.setPatrolBots(this.patrolBots);
     }
-    // Fine 1px cool-silver dashed patrol lines (alpha 0.30), never write lightning
-    ctx.save();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = ink("cyan");
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 5]);
-    ctx.lineDashOffset = -(perfNow * 0.012);
-    for (const [botId, nodeId] of this.patrolTargets) {
-      const bPt = this.dock.getBotAnchorPoint(botId);
-      const nPt = coords.get(nodeId);
-      if (!bPt || !nPt) continue;
-      ctx.globalAlpha = 0.3;
-      ctx.beginPath();
-      ctx.moveTo(bPt.x, bPt.y);
-      ctx.lineTo(nPt.x, nPt.y);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(nPt.x, nPt.y, 6.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
     // Eyeball soft ice-cyan scan ring on the node it inspects (alpha 0.28)
     const spot = this.codexJellyfish.getIdlePatrolSpot();
     this.stepEyeballHealthPatrol(spot, coords, nowMs);
@@ -5373,6 +5349,11 @@ export class NativeGraphOverlayManager {
   private relayTracker = new TriPartyRelayTracker(120_000);
   private physicalFeedback = new NodePhysicalFeedbackLayer();
   private frozen = false;
+  public panelActive=false;
+  public setPanelActive(active:boolean){
+    this.panelActive=active;
+    for(const overlay of this.overlays.values())overlay.syncPanelLayer();
+  }
   private presentationMode = false;
   private mutedBotIds = new Set<string>();
   private keydownHandler: (e: KeyboardEvent) => void;
@@ -5749,7 +5730,7 @@ export class NativeGraphOverlayManager {
   }
 
   public isFrozen(): boolean {
-    return this.frozen || this.store.isReplayPaused();
+    return this.frozen || this.panelActive || this.store.isReplayPaused();
   }
 
   public toggleFreeze(): void {

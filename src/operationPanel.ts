@@ -1,3 +1,4 @@
+import {protectSurface} from "./surface";
 import {plan} from "./pulseKernel";
 import {usageChart} from "./usageChart";
 import {sessionHistory} from "./sessionHistory";
@@ -34,12 +35,14 @@ export class OperationPanel extends Modal{
   private removeHostListener?:()=>void;
   private tabResize?:ResizeObserver;
   private actorSelect?:HTMLSelectElement;
+  private fileSelect?:HTMLSelectElement;
   private sessionNames:Record<string,string>={};
   private requestedNames="";
   private pendingTitles=0;
   private replay?:OperationReplay;
   private renderTimer?:number;
   private previousPage="";
+  private openReports=new Set<string>();
   private daily?:{text:string;el:HTMLElement;owner:Component};
   private releaseReport(){
     const prior=this.daily;
@@ -60,6 +63,12 @@ export class OperationPanel extends Modal{
         }
         table.addClass("bbp-report-table");
       }
+      for(const group of Array.from(el.querySelectorAll<HTMLDetailsElement>("details"))){
+        const key=group.querySelector("summary")?.textContent?.split(" × ")[0]??"";
+        group.dataset.bbpKey="day-"+key;
+        group.open=this.openReports.has(key);
+        group.addEventListener("toggle",()=>{if(group.open)this.openReports.add(key);else this.openReports.delete(key)});
+      }
       el.removeAttribute("aria-busy");
       this.body.scrollTop=scroll;
     }).catch(()=>{
@@ -73,13 +82,17 @@ export class OperationPanel extends Modal{
   private state?:TraceSummary;
   private windowSize=65;
   private closed=false;
+  private restoreSurface?:()=>void;
   constructor(app:App,private monitor:OperationMonitor,private focus="",private peer="",private principal=""){
     super(app);this.page=principal?"receipts":(focus||peer)?"timeline":"overview";this.t=k=>monitor.label(k);
   }
   onOpen(){
+    this.monitor.onPanel?.(true);
     this.modalEl.addClass("bbp-history");
     this.titleEl.setText(this.t("monitor"));
     this.build();
+    this.restoreSurface=protectSurface(this.modalEl,"panel");
+    this.fitTabs();
     this.removeListener=this.monitor.book.listen(this.scheduleUpdate);
     this.removeHostListener=this.monitor.onHostsChanged(this.scheduleUpdate);
   }
@@ -99,6 +112,12 @@ export class OperationPanel extends Modal{
       const known=new Set(Array.from(index.options,o=>o.value));
       for(const event of this.monitor.book.list())if(!known.has(event.actor)){
         index.createEl("option",{value:event.actor,text:actorLabel(this.monitor,event.actor)});known.add(event.actor);
+      }
+    }
+    if(this.fileSelect){
+      const list=this.fileSelect,known=new Set(Array.from(list.options,o=>o.value));
+      for(const event of this.monitor.book.list())if(event.path&&!known.has(event.path)&&!this.monitor.protected(event.path)){
+        list.createEl("option",{value:event.path,text:event.path});known.add(event.path);
       }
     }
     this.show(true);
@@ -123,7 +142,7 @@ export class OperationPanel extends Modal{
     if(this.closed||!this.index?.isConnected)return;
     this.index.removeClass("bbp-icons-only");
     const layout=plan<{icons:boolean}>("trace-panel-layout",{needed:this.index.scrollWidth,room:this.index.clientWidth});
-    this.index.toggleClass("bbp-icons-only",layout.icons);
+    this.index.toggleClass("bbp-icons-only",layout.icons||this.index.scrollWidth>this.index.clientWidth+1);
     this.moveSelection();
   };
   private moveSelection(){
@@ -166,7 +185,7 @@ export class OperationPanel extends Modal{
     if(m.degraded||m.book.clipped)restricted(caption,m,"limitedHistory");
     this.live=h.createDiv({cls:"bbp-live"});
     this.index=el.createDiv({cls:"bbp-pages",attr:{role:"tablist","aria-label":t("monitor")}});
-    for(const [name,icon]of [["overview","chart-column"],["usage","chart-no-axes-combined"],["timeline","list"],["sessionTree","git-fork"],["changes","file-diff"],["receipts","receipt-text"],["alerts","bell"],["hosts","plug"],["playback","play"],["daily","calendar"]]){
+    for(const [name,icon]of [["overview","chart-column"],["inProgress","activity"],["usage","chart-no-axes-combined"],["timeline","list"],["sessionTree","git-fork"],["changes","file-diff"],["receipts","receipt-text"],["alerts","bell"],["hosts","plug"],["playback","play"],["daily","calendar"]]){
       const btn=this.button(this.index,t(name),()=>{this.page=name;this.windowSize=65;this.show()},icon);
       btn.dataset.page=name;btn.setAttribute("role","tab");
     }
@@ -185,20 +204,13 @@ export class OperationPanel extends Modal{
       option.selected=id===this.actor;
     }
     filter.onchange=()=>{this.actor=filter.value;this.show()};
-    if(this.principal){
-      const name=m.audit?.clients.find(c=>c.id===this.principal)?.name??actorLabel(m,this.principal);
-      this.button(tools,name+" ×",()=>{this.principal="";this.build()});
+    const files=this.fileSelect=tools.createEl("select",{attr:{"aria-label":t("filter")}});
+    files.createEl("option",{text:t("filter"),value:""});
+    for(const path of [...new Set(m.book.list().flatMap(e=>e.path&&!m.protected(e.path)?[e.path]:[]))].sort()){
+      const option=files.createEl("option",{text:path,value:path});
+      option.selected=path===this.filter;
     }
-    if(this.peer){
-      const selected=m.peers.view.peers.find(p=>p.id===this.peer);
-      this.button(tools,(selected?peerName(selected):t("child"))+" ×",()=>{this.peer="";this.build()});
-    }
-    if(this.focus)this.button(tools,this.focus+" ×",()=>{this.focus="";this.build()});
-    else{
-      const query=tools.createEl("input",{attr:{type:"search",placeholder:t("filter"),"aria-label":t("filter")}});
-      query.value=this.filter;
-      query.onchange=()=>{this.filter=query.value.trim();this.page="timeline";this.show()};
-    }
+    files.onchange=()=>{this.filter=files.value;this.show()};
     this.tabResize=new ResizeObserver(this.fitTabs);
     this.tabResize.observe(this.index);
     this.fitTabs();
@@ -229,7 +241,7 @@ export class OperationPanel extends Modal{
     const markdown=tab==="daily"?activityReport(m):undefined;
     if(markdown!==undefined&&this.daily?.text===markdown&&this.daily.el.parentElement===this.body)return;
     if(auto&&this.replay&&tab==="playback"){
-      const updated=m.book.summary(this.hours,this.focus,this.actor,Date.now(),this.peer,this.principal,{q:this.filter});
+      const updated=m.book.summary(168,this.focus,"",Date.now(),this.peer,this.principal,{});
       if(updated.matches.length){
         this.replay.update(updated.matches.map(id=>m.book.get(id)!));return;
       }
@@ -239,14 +251,32 @@ export class OperationPanel extends Modal{
     this.body.empty();
     this.body.scrollTop=0;
     const layout=plan<{filters:boolean}>("trace-panel-layout",{page:tab});
-    this.contentEl.querySelector<HTMLElement>(".bbp-selectors")?.toggleClass("is-hidden",!layout.filters);
+    const selectors=this.contentEl.querySelector<HTMLElement>(".bbp-selectors");
+    if(selectors){selectors.hidden=!layout.filters;selectors.toggleClass("is-hidden",!layout.filters)}
+    if(!layout.filters&&(this.focus||this.peer||this.principal)){
+      const scope=this.body.createDiv({cls:"bbp-context"});
+      const text=this.focus||this.monitor.peers.view.peers.find(p=>p.id===this.peer)?.name||t("actor");
+      this.button(scope,text,()=>{this.focus=this.peer=this.principal="";this.build()},"x");
+    }
+    if(tab==="inProgress"){
+      const work=m.eye.ongoing;
+      if(!work.length)this.empty();
+      for(const item of work){
+        const owner=m.rail.owners[item.id];
+        const line=this.body.createDiv({cls:"bbp-running-line"});
+        line.createEl("strong",{text:[actorLabel(m,item.actor),owner?.title].filter(Boolean).join(" · ")});
+        line.createSpan({text:operationLabel(m,item)});
+        line.createSpan({cls:"bbp-hint",text:item.path&&!m.protected(item.path)?item.path:t("noTarget")});
+      }
+      return;
+    }
     if(tab==="sessionTree"){this.tree();return}
     if(tab==="hosts"){this.hosts(m.book.summary(168,"","",Date.now(),"","",{panel:true}));return}
     if(markdown!==undefined){this.displayReport(markdown,scroll);return}
     const current=m.peers.view.peers.find(p=>p.id===this.peer);
     if(current)this.peerDetail(this.body,current,false);
-    const filter={hours:this.hours,path:this.focus,actor:this.actor,now:Date.now(),peer:this.peer,
-        principal:this.principal,q:this.filter,changes:tab==="changes",panel:true};
+    const filter={hours:tab==="overview"?this.hours:168,path:this.focus,actor:tab==="overview"?this.actor:"",now:Date.now(),peer:this.peer,
+        principal:this.principal,note:tab==="overview"?this.filter:"",changes:tab==="changes",panel:true};
     const state=this.state=m.book.summary(this.hours,this.focus,this.actor,filter.now,this.peer,this.principal,filter);
     if(tab==="usage"){usageChart(this.body,m,state.dashboard.usage);return}
     if(tab==="overview")this.chart(state);
@@ -442,6 +472,8 @@ export class OperationPanel extends Modal{
     }
   }
   onClose(){
+    this.restoreSurface?.();this.restoreSurface=undefined;
+    this.monitor.onPanel?.(false);
     this.closed=true;this.removeListener?.();this.removeHostListener?.();this.tabResize?.disconnect();this.sessionNames={};this.releaseReport();
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);
     this.replay?.close();this.contentEl.empty();

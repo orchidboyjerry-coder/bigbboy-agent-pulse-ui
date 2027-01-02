@@ -17,7 +17,7 @@ interface TurnHead {
   snapshot?:CodexSnapshot;completed?:string[];
 }
 interface FrameResult{
-  meta:{session:string;cwd?:string};
+  meta:{session:string;cwd?:string;running?:boolean;presenceAt?:number};
   records:TraceData[];
   frame:{thread:string;turn?:string;mode?:string;exit?:number;tool?:string;write?:boolean;paths?:string[];hint?:string};
 }
@@ -133,6 +133,18 @@ export class CodexSessionWatcher {
     }
   }
 
+  // Source is the existing, read-only sessions watcher. Removed or archived
+  // files leave the cursors at discovery, even if a terminal event was missed.
+  public openSessions():string[] {
+    if(!this.enabled)return [];
+    const entries=[] as {session:string;running:boolean;at:number}[];
+    for(const set of [this.tracked,this.cursors])for(const tr of set.values()){
+      const m=tr.meta;
+      if(m?.session)entries.push({session:m.session,running:!!m.running,at:m.presenceAt??0});
+    }
+    return plan<string[]>("trace-open-sessions",{entries,now:Date.now()});
+  }
+
   public monitorSnapshot(): CodexSnapshot[] {
     const rows: CodexSnapshot[] = [];
     if (!this.enabled) return rows;
@@ -221,7 +233,7 @@ export class CodexSessionWatcher {
       for (const e of entries) {
         if (!this.enabled) return;
         const f = path.join(dir, e.name);
-        if (full && e.isDirectory()) await visit(f, depth + 1);
+        if (full && e.isDirectory() && e.name!=="archived_sessions") await visit(f, depth + 1);
         else if (e.isFile() && e.name.toLowerCase().endsWith(".jsonl")) await record(f);
       }
     };
@@ -307,7 +319,7 @@ export class CodexSessionWatcher {
             if (got.bytesRead !== count) throw Error("short read");
             return desktopModule<typeof import("node:crypto")>("node:crypto").createHash("sha256").update(buf).digest("hex");
           };
-          if(!tr.boundary&&tr.offset&&this.trace&&recent.indexOf(item)<3&&now-item.mtimeMs<3600000){
+          if(!tr.boundary&&tr.offset&&this.trace&&now-item.mtimeMs<3600000){
             // Prime only the metadata for a session already open at startup.
             // Do not turn a historical tool, message or pending job into work.
             const length=Math.min(tr.offset,item===recent[0]?1572864:196608);

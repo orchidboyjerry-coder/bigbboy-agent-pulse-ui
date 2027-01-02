@@ -1,3 +1,4 @@
+import type { Owner } from "./operationMonitor";
 import { floats, kernel } from "./pulseKernel";
 import { ink } from "./theme";
 import { drawVessel, vesselCurve, vesselWidth, type Flow } from "./livingVessel";
@@ -5,8 +6,8 @@ import { isWrite, productName, type Operation } from "./evidenceLedger";
 import { tr } from "./operationI18n";
 
 interface Point {x:number;y:number}
-export interface ArmFrame {id:string;actor:string;path:string;tip:Point;reach:number;label:string;op:string;curve:Point[]}
-export interface ArmInput {jobs:readonly Operation[]; recent?:Operation; coords:Map<string,Point>;width:number;height:number;reduced:boolean;language:string;flow?:Flow}
+export interface ArmFrame {id:string;actor:string;path:string;tip:Point;reach:number;label:string;op:string;curve:Point[];owner?:Owner;selected?:boolean}
+export interface ArmInput {jobs:readonly Operation[]; owners:Record<string,Owner>;focus:string; coords:Map<string,Point>;width:number;height:number;reduced:boolean;language:string;flow?:Flow}
 
 /** Receives only exact live vault paths. Every displayed curve touches its note
  * from the first frame. Light travels along that fixed connection. */
@@ -18,7 +19,7 @@ export class OperationVessels {
     const {coords,reduced,language,width,height}=input;
     this.reset();
     if(!kernel().graph_visible(center.x,center.y,width,height))return;
-    const jobs=input.recent&&!input.jobs.some(j=>j.id===input.recent?.id)?[...input.jobs,input.recent]:input.jobs;
+    const jobs=input.jobs;
     const n=jobs.length;
     const seen=new Set<string>();
     const lanes=new Map<string,number>();
@@ -28,10 +29,13 @@ export class OperationVessels {
       if(!path)continue;
       const tip=coords.get(path);
       if(!tip||!kernel().graph_visible(tip.x,tip.y,width,height))continue;
-      const key=[path,j.actor,j.op,j.state].join("\0");
+      const key=j.id;
       if(seen.has(key))continue;
       seen.add(key);
-      const write=isWrite(j.op),wait=j.state==="waiting",done=j===input.recent;
+      const owner=input.owners[key];
+      if(!owner)continue;
+      const selected=!input.focus||input.focus===owner.key;
+      const write=isWrite(j.op),wait=j.state==="waiting";
       const style=wait?"capillary":write?"write":j.op==="search"?"search":"read";
       const lane=lanes.get(path)??0;
       lanes.set(path,lane+1);
@@ -47,14 +51,10 @@ export class OperationVessels {
       }
       curves.set(path,pts);
       const tint=ink("orange");
-      drawVessel(ctx,{pts,style,dark,alpha,width:vesselWidth(radius)*(n>6 ? .78 : 1),now:reduced?0:now,flow:input.flow,seed,reach:1,concurrent:n,forks:0,
+      drawVessel(ctx,{pts,style,dark,alpha:alpha*(selected?1:.12),width:vesselWidth(radius)*(n>6 ? .78 : 1),now:reduced?0:now,flow:input.flow,seed,reach:1,concurrent:n,forks:0,
         ...(wait?{palette:{wall:tint,glow:tint,core:ink("normal")}}:{})});
-      const label=productName(j.actor)+" · "+tr(language,j.op)+(done?" ✓":wait?" · "+tr(language,"waiting"):"");
-      this.rendered.push({id:j.id,actor:j.actor,path,tip:{...tip},reach:1,label,op:j.op,curve:pts});
-      if(done){
-        ctx.beginPath();ctx.strokeStyle=ink("green");ctx.lineWidth=1.5;
-        ctx.arc(tip.x,tip.y,body+5,0,Math.PI*2);ctx.stroke();
-      }
+      const label=[productName(j.actor),owner.title,tr(language,j.op),wait?tr(language,"waiting"):""].filter(Boolean).join(" · ");
+      this.rendered.push({id:j.id,actor:j.actor,path,tip:{...tip},reach:1,label,op:j.op,curve:pts,owner,selected});
     }
     ctx.restore();
   }

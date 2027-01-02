@@ -204,7 +204,7 @@ export class CrossEnginePulseLayer {
         const from =
           (p.fromNodeId ? coords.get(p.fromNodeId) : undefined) ||
           (p.fromWorld && worldToScreen ? worldToScreen(p.fromWorld) : null) ||
-          (p.nodeId && to ? (p.botId === "codex" ? brainPt : opts.getBotAnchorPoint(p.botId)) : null);
+          (p.nodeId && to ? brainPt : null);
         if (!from || !to) continue;
         if (p.fromNodeId && p.toNodeId && (opts.harvestNodes?.has(p.fromNodeId) || opts.harvestNodes?.has(p.toNodeId))) continue;
 
@@ -320,10 +320,10 @@ export class CrossEnginePulseLayer {
         // 3) Dense, continuous train of 18 luminous underwater bubbles bridging from -> to:
         //    SEND = easeOut (gentle push -> glide & slow), born tiny (1.4px) -> grows plump (up to 7.8px)
         //    SUCK = easeIn  (float -> accelerate fast into intake), born plump (6.6px) -> stretches along tangent into teardrop & shrinks (2.0px)
-        const bubbleCount = 18;
+        const bubbleCount = 3;
         const eyeR = opts.eyeR ?? 14;
         const fromEye = !!brainPt && from === brainPt;
-        const useVessel = !!opts.eyeR && (fromEye || !!(p.fromNodeId || p.fromWorld));
+        const useVessel = !!opts.eyeR && fromEye;
         // Section 17: from the eye only the heal vessel remains; summon / error pulses draw no vessel.
         const style: VesselStyle = fromEye ? "heal" : "capillary";
         const eyeVesselOk = !fromEye || p.kind === "heal";

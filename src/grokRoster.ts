@@ -49,7 +49,7 @@ async function readRosterFile(file: string, active: () => boolean): Promise<{gro
   } finally { key.fill(0); await fh.close(); }
 }
 
-export type RosterRole={name:string;unread:number|null;active:number|null};
+export type RosterRole={name:string;source?:string;unread:number|null;active:number|null};
 export interface GrokProfile {
   roles:RosterRole[];
   groups:(RosterRole&{members:string[];membersCount:number})[];

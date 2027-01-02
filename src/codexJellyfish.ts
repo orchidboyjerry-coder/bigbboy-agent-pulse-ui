@@ -506,6 +506,8 @@ export class CodexJellyfishRenderer {
   readonly operations=new OperationVessels();
   operationInput?:ArmInput;
   flow?:Flow;
+  demoOwners:readonly {key:string;path:string;title:string;mark:number}[]=[];
+  focusedOwner="";
   private visibleNode?: (path:string)=>boolean;
   operationFocus?:{path:string;angle:number;source:string;point:{x:number;y:number}};
   private lastTentacleCurves = new Map<string, ScreenPoint[]>();
@@ -1372,11 +1374,11 @@ export class CodexJellyfishRenderer {
 
   public hitTestTentacle(mx:number,my:number) {
     if(!this.active||!this.initializedPos||this.currentAlpha<0.08)return null;
-    let best:{nodeId:string;label:string;mode:CodexTargetMode;dashed:boolean;action?:string}|null=null;
+    let best:{nodeId:string;label:string;mode:CodexTargetMode;dashed:boolean;action?:string;ownerKey?:string;workId?:string}|null=null;
     let bestDist=Math.max(10,8*this.currentScale);
     const hits=this.operations.rendered.length?this.operations.rendered.map(arm=>({
-      nodeId:arm.path,label:basenameOf(arm.path),mode:"read" as const,dashed:false,action:arm.label,curve:arm.curve
-    })):this.lastResolved.map(r=>({...r,curve:this.lastTentacleCurves.get(r.nodeId),action:undefined}));
+      nodeId:arm.path,label:basenameOf(arm.path),mode:"read" as const,dashed:false,action:arm.label,ownerKey:arm.owner?.key,workId:arm.id,curve:arm.curve
+    })):this.lastResolved.map(r=>({...r,curve:this.lastTentacleCurves.get(r.nodeId),action:this.demoOwners.find(p=>p.path===r.nodeId)?.title,ownerKey:this.demoOwners.find(p=>p.path===r.nodeId)?.key,workId:r.nodeId}));
     for(const hit of hits){
       if(!hit.curve)continue;
       const d=hitTestTentacleCurve(mx,my,hit.curve,bestDist,0.12,0.90);
@@ -2987,8 +2989,8 @@ export class CodexJellyfishRenderer {
     this.operationFocus=undefined;
     const arms=this.operationInput;
     if(arms&&!this.isTest&&!this.replayActive&&!this.beforeTimeline){
-      const jobs=arms.jobs.filter(v=>!!v.path&&arms.coords.has(v.path));
-      const focus=jobs.length?jobs[Math.floor(nowMs/1400)%jobs.length]:arms.recent;
+      const jobs=arms.jobs.filter(v=>!!v.path&&arms.coords.has(v.path)&&(!arms.focus||arms.owners[v.id]?.key===arms.focus));
+      const focus=jobs.length?jobs[Math.floor(nowMs/1400)%jobs.length]:undefined;
       const pt=focus?.path?arms.coords.get(focus.path):undefined;
       if(focus?.path&&pt){
         const dx=pt.x-drawX,dy=pt.y-drawY;
@@ -3179,7 +3181,7 @@ export class CodexJellyfishRenderer {
     this.lastTentacleCurves.clear();
     // Fade across the complete curve, following the current note even during a pan.
     for (const rt of this.retracting) {
-      if (!rt.style || rt.retractAt === undefined || !sourceVisible || !visible(rt.pt) || (this.visibleNode&&!this.visibleNode(rt.nodeId))) continue;
+      if (this.isTest || !rt.style || rt.retractAt === undefined || !sourceVisible || !visible(rt.pt) || (this.visibleNode&&!this.visibleNode(rt.nodeId))) continue;
       const grp = rt.group ?? 1;
       const order = Math.max(0, grp - 1 - (rt.order ?? 0));
       const u = (perfNow - rt.retractAt - order * VESSEL_STAGGER_MS) / VESSEL_RETRACT_MS;
@@ -3269,25 +3271,27 @@ export class CodexJellyfishRenderer {
 
       const pts = vesselCurve({ x: ox, y: oy }, { x: endX, y: endY }, style, 0, rec.seed, 1, 24);
       this.lastTentacleCurves.set(target.nodeId, pts);
+      const who=this.demoOwners.find(r=>r.path===target.nodeId);
+      const intensity=this.focusedOwner&&this.isTest&&who?.key!==this.focusedOwner ? .10:1;
       drawVessel(ctx, {
         pts,
         style,
         dark: isDarkTheme,
         width: vesselWidth(EYEBALL_R * s) * rec.widthK,
-        alpha: alpha * g.alpha * reach,
+        alpha: alpha * g.alpha * reach * intensity,
         now: vNow,
         seed: rec.seed,
         flow:this.flow,forks:0,
         concurrent: drawnCount,
       });
       const touch = rec.touchedAt;
-      if (touch !== undefined && perfNow - touch < 320) {
+      if (intensity===1&&touch !== undefined && perfNow - touch < 320) {
         const hue = ink(style === "read" ? "vein" : "artery");
         const radius = body ?? 11 * s;
         drawTouchFlash(ctx, target.pt, radius, perfNow - touch, hue, alpha);
         drawContactLight(ctx, target.pt, radius, perfNow - touch, hue, alpha, this.reduceContacts);
       }
-      this.drawEmeraldTargetHalo(ctx, target.pt, P, isDarkTheme, s, alpha * reach, perfNow, isFocused, body);
+      this.drawEmeraldTargetHalo(ctx, target.pt, P, isDarkTheme, s, alpha * reach * intensity, perfNow, isFocused, body);
     }
     for (const id of this.errorFlashAt.keys()) {
       if (!cluster.some((c) => c.nodeId === id)) this.errorFlashAt.delete(id);
@@ -3358,23 +3362,13 @@ export class CodexJellyfishRenderer {
       currentSurge,
     });
 
-    if (this.followLocked) {
+    if (this.followLocked||isWorking||this.operationInput?.jobs.length) {
       ctx.save();
-      const br = EYEBALL_R + 8;
-      const arm = Math.max(6, EYEBALL_R * 0.32);
-      ctx.strokeStyle = ink("cyan");
-      ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.globalAlpha = 0.95 * alpha;
-      ctx.beginPath();
-      for (const sx of [-1, 1]) {
-        for (const sy of [-1, 1]) {
-          ctx.moveTo(sx * br, sy * (br - arm));
-          ctx.lineTo(sx * br, sy * br);
-          ctx.lineTo(sx * (br - arm), sy * br);
-        }
-      }
+      const br = EYEBALL_R + 5;
+      ctx.strokeStyle=ink(hasSend?"green":"cyan");
+      ctx.lineWidth=1.6/Math.max(.5,s);
+      ctx.globalAlpha=alpha*(this.followLocked ? .85 : .56);
+      ctx.beginPath();ctx.arc(0,0,br,0,Math.PI*2);
       ctx.stroke();
       ctx.restore();
     }

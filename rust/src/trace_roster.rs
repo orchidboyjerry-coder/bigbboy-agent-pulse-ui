@@ -76,6 +76,7 @@ fn project(mount: &[u8], roster: &[u8], automations: &[u8]) -> Option<Value> {
             r["membersCount"] = json!(ids.len());
             groups.push(r)
         } else if raw(row, "isGroup") == "false" {
+            r["source"]=json!(crate::trace::fingerprint(&id));
             if id == selected {
                 roles.insert(0, r)
             } else {

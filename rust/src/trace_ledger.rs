@@ -457,9 +457,14 @@ impl Book {
         let mut f = a.clone();
         f["since"] = json!(start(a));
         let since = start(a);
+        let path = s(a, "note");
         let list = self
             .ordered()
-            .filter(|r| num(r, "at") >= since && accepts(r, a))
+            .filter(|r| {
+                num(r, "at") >= since
+                    && accepts(r, a)
+                    && (path.is_empty() || s(r, "path") == path || s(r, "previous") == path)
+            })
             .collect::<Vec<_>>();
         let mut result = history::query(&f, list);
         let q = s(a, "q").to_lowercase();

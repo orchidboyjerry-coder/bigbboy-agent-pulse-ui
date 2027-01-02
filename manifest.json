@@ -1,7 +1,7 @@
 {
   "id": "bigbboy-agent-pulse-ui",
   "name": "BigBBoy Agent Pulse UI",
-  "version": "0.20.4",
+  "version": "0.20.5",
   "minAppVersion": "1.7.2",
   "description": "Follow verified AI and file activity in your graph, inspect note history, and monitor vault health with local-only evidence.",
   "author": "BigBBoy",

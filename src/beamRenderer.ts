@@ -1,6 +1,6 @@
 import { ink, channels, tint } from "./theme";
 import { kernel, floats } from "./pulseKernel";
-import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselExtendEase, vesselRetractRemain, vesselRetractAlpha, VESSEL_EXTEND_MS, VESSEL_RETRACT_MS } from "./livingVessel";
+import { drawContactLight } from "./livingVessel";
 import {
   AgentActivityState,
   AgentProfile,
@@ -1294,22 +1294,7 @@ export class BeamRenderer {
               ctx.lineTo(endX, endY);
             };
 
-            if (zap.eye) {
-              // Section 20: grow from the origin over 0.18s, retract along the same curve in the last 0.22s.
-              let reach = vesselExtendEase(elapsed / VESSEL_EXTEND_MS);
-              let capA = 1;
-              if (elapsed > ZAP_MS - VESSEL_RETRACT_MS) {
-                const ru = (elapsed - (ZAP_MS - VESSEL_RETRACT_MS)) / VESSEL_RETRACT_MS;
-                reach *= vesselRetractRemain(ru);
-                capA = vesselRetractAlpha(ru);
-              }
-              if (reach <= 0.005) continue;
-              drawVessel(ctx, {
-                pts: vesselCurve(originPt, nbPt, "capillary", perfNow, edgeIdx, reach, 10),
-                style: "capillary", dark: isDarkTheme, width: vesselWidth(input.codexEyeR ?? 14),
-                alpha: capA, now: perfNow, seed: edgeIdx, reach,
-              });
-            } else if (haloAlpha > 0.015) {
+            if (!zap.eye && haloAlpha > 0.015) {
               buildArcPath();
               ctx.strokeStyle = tint(zap.rgb, haloAlpha);
               ctx.lineWidth = haloWidth;

@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.4
+# Local activity in BigBBoy Agent Pulse UI 0.20.5
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -55,7 +55,7 @@ An explicit handoff needs an originating declaration and a matching executor ref
 
 ## Subagents
 
-A chat host can have multiple Obsidian MCP channels. Each has its own small avatar alongside the parent. The Obsidian group holds AI plugins discovered from the current vault's plugin manifests, the presence of main.js, and community-plugins.json. Missing enablement data stays unknown. A listed plugin alone has no authority over any edit. This observer does not load plugin code or read third-party plugin settings.
+A chat host can have multiple Obsidian MCP channels. Each has its own entry in the participant column. A channel with an unambiguous roster match uses the corresponding role. The Obsidian group holds AI plugins discovered from the current vault's plugin manifests, the presence of main.js, and community-plugins.json. Missing enablement data stays unknown. A listed plugin alone has no authority over any edit. This observer does not load plugin code or read third-party plugin settings.
 
 On desktop the monitor checks the host's local logs directory for mcp-server-<name>.log entries. Only names identifying Obsidian and channels explicitly associated by local reports are shown. The file can show recent activity but cannot confirm a connection or identify a note. A channel's own authenticated connection or disconnection notice supplies that status. Generic server names can be linked by reporting their exact name as the channel.
 
@@ -73,7 +73,7 @@ Enable the existing local receiver or a dedicated chat-host channel. Use the cop
 {"plugin_id":"copilot","operation_id":"example-2","op":"write","path":"Field/Notes.md","status":"success"}
 ```
 
-Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read pulses toward the child avatar in blue. A reported write pulses toward the note in red. Dashed lines indicate a pending or unconfirmed outcome. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to inspect its declared history and separate read and write totals. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
+Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read changes the avatar ring to cyan. A reported write sets a rotating green ring. Idle rings are grey. Avatar activity never creates a connector. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to isolate related nodes. Right-click its avatar to inspect the declared history. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
 
 ## Individual clients
 
@@ -127,10 +127,18 @@ See [Obsidian developer policies](https://docs.obsidian.md/Developer%20policies)
 
 ## Reading the graph and history
 
-Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock or press Esc in the graph. Hold Space in the focused graph to lock. A locked demo visits each eligible note in this graph, including notes outside the original frame. Detected avatars participate visually without submitting work to any host. Motion settings that request reduced animation also disable release momentum.
+Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock or press Esc in the graph. Hold Space in the focused graph to lock. A locked demo visits each eligible note in this graph, including notes outside the original frame. The manual test changes avatar rings and simulates eye connections without sending work to any host. Motion settings that request reduced animation also disable release momentum.
 
-The graph uses distinct adjacent nodes and seven days of successful, attributed reads, writes and targeted searches. The journal excludes duplicates, misses, unknown sources and unresolved paths from this measure. A vessel needs an actual visible Markdown note. Hover over a connection for details. Red travels outward for writes, blue inward for reads and dashed blue indicates a search. Bursts of work increase the pulse rate. Unlocated work remains visible in the activity panel.
+The graph uses distinct adjacent nodes and seven days of successful, attributed reads, writes and targeted searches. The journal excludes duplicates, misses, unknown sources and unresolved paths from this measure. Each running file operation with a visible, verified note has one vessel from the eye. Concurrent calls on the same file keep separate lanes. Hover for the owner and action. Red travels outward for writes, blue inward for reads. Targeted searches use a thinner return. Bursts of work increase the pulse rate. Unlocated work remains visible in the activity panel.
 
-The session tree uses explicit titles when available. For the default Codex sessions directory, opening the tree may read the local session_index.jsonl metadata for matching IDs. Titles stay in memory. The fallback is the first eight characters. Use the copy icon to put the full identifier on the clipboard.
+The session tree and right column use explicit titles when available. For the default Codex sessions directory the plugin may read session_index.jsonl metadata to label matching active sessions and session tree entries. Titles stay in memory. The fallback is the first eight characters. Use the copy icon to put the full identifier on the clipboard.
 
-The panel refreshes on journal and host changes. Alerts show the preceding seven days, even with a shorter filter. Hover over a mark for its timestamp and count. Dense groups above 240 records use hourly marks. Only the latest 240 details expand. Growth replay provides 0.5×, 1× and 2× playback.
+The panel refreshes on journal and host changes. Only Overview uses the three selectors. In progress lists current operations, including those with no note to draw. The daily report groups alerts by type. Select a count to expand its details. Alerts show the preceding seven days. Hover over a mark for its timestamp and count. Dense groups above 240 records use hourly marks. Only the latest 240 details expand. Growth replay provides 0.5×, 1× and 2× playback.
+
+## Participant column and privacy
+
+The right column contains one avatar per active Codex thread detected in the configured local sessions folder and one per current Grok Bot role. Directories outside the active sessions tree, including the archive, do not contribute to the Codex roster. Recently active session metadata is sampled through the existing watcher. A thread without fresh evidence for 30 minutes leaves the live column. A missing, unreadable or truncated log can delay identification. Host availability, chat content and tool counts are never used to guess which note changed.
+
+Hover a participant for up to twenty characters of its title. Click once to isolate its work and again to restore the graph. When the available height is limited, hover the remaining count for the full list. The active graph pauses and dims when a panel is open. Switch Obsidian between its light and dark themes to change the graph, charts and panels together.
+
+Session titles, role names, paths and identifiers are local runtime data. Only use a demonstration vault and synthetic identities for public illustrations. Check recordings and exports for sensitive data before sharing them.

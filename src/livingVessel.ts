@@ -1,6 +1,6 @@
 import { ink, blend } from "./theme";
 import { floats, kernel } from "./pulseKernel";
-export interface Flow {phase:number;power:number}
+export interface Flow {phase:number;power:number;hz?:number}
 export class VesselClock implements Flow {
   phase=0;
   power=0;
@@ -90,110 +90,30 @@ export interface VesselOpts {
   palette?: Palette;
   forks?: number;
   reach?: number;
-  /** Number of vessels extending at the same time; 3 or more leaves one fork each. */
+  /** Number of concurrent routes. */
   concurrent?: number;
 }
 
-export function drawVessel(ctx: CanvasRenderingContext2D, o: VesselOpts): void {
-  const { pts, style, alpha, now } = o;
-  const n = pts.length - 1;
-  if (n < 1 || alpha <= 0.01) return;
-  const seed = o.seed ?? 0;
-  const pal = o.palette ?? vesselPalette(style, o.dark);
-  const core = o.core ?? pal.core;
-  const reach = Math.max(0, Math.min(1, o.reach ?? 1));
-  if (reach <= 0.005) return;
-  const scale = style === "capillary" ? 0.5 : 1;
-  const W = o.width * scale;
-  const inward = style === "read" || style === "patrol" || style === "search";
-  const period = style === "patrol" ? 1480 : 800; // Local checks flow more slowly than file I/O.
-  const phase=(o.flow?.phase??now/period)+seed*.19;
-  const power=o.flow?.power??(now?0.6:0);
-  const profile = floats(n * 7);
-  kernel().vessel_profile(n,W,alpha,style==="search"?4:inward?1:style==="heal"?2:style==="capillary"?3:0,phase,reach,power);
-  const surgeAt = (u: number, ph: number): number => {
-    // Heartbeat bulge travelling along the vessel.
-    const c = inward ? 1 - ((ph % 1) + 1) % 1 : ((ph % 1) + 1) % 1;
-    const d = Math.abs(u - c);
-    const dd = Math.min(d, 1 - d);
-    return Math.exp(-(dd * dd) / 0.012);
-  };
-
-  ctx.save();
-  ctx.setLineDash([]);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  for (let k = 0; k < n; k++) {
-    const idx = k * 7, w = profile[idx];
-    const p0 = pts[k], p1 = pts[k + 1];
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(p1.x, p1.y);
-    ctx.globalAlpha = profile[idx + 1];
-    ctx.strokeStyle = pal.glow;
-    ctx.lineWidth = w * 1.95;
-    ctx.stroke();
-    ctx.globalAlpha = profile[idx + 2];
-    ctx.strokeStyle = pal.wall;
-    ctx.lineWidth = w;
-    ctx.stroke();
-    ctx.globalAlpha = profile[idx + 3];
-    ctx.strokeStyle = core;
-    ctx.lineWidth = profile[idx + 4];
-    ctx.stroke();
-    if (profile[idx + 5] > 0) {
-      ctx.globalAlpha = profile[idx + 5];
-      ctx.strokeStyle = ink("bright");
-      ctx.lineWidth = profile[idx + 6];
-      ctx.stroke();
-    }
-  }
-
-  const baseForks = o.forks ?? (style === "capillary" ? 0 : 2);
-  const forkCount = (o.concurrent ?? 1) >= 3 ? Math.min(1, baseForks) : baseForks;
-  if (forkCount > 0) {
-    const at = [0.42, 0.68, 0.86, 0.55];
-    for (let f = 0; f < forkCount; f++) {
-      const fu = at[f % at.length];
-      // Forks grow only after the tip has passed them; on retract they shrink first.
-      const grown = Math.max(0, Math.min(1, (reach - fu) / 0.1));
-      if (grown <= 0.02) continue;
-      const idx = Math.max(1, Math.min(n - 1, Math.round((fu / reach) * n)));
-      const p = pts[idx], q = pts[Math.min(n, idx + 1)], r = pts[Math.max(0, idx - 1)];
-      const side = (f + seed) % 2 === 0 ? 1 : -1;
-      const ang = Math.atan2(q.y - r.y, q.x - r.x) + side * (0.5 + 0.08 * Math.sin(now * 0.002 + f));
-      const L = W * (3.4 - f * 0.45) * grown;
-      const mx = p.x + Math.cos(ang + side * 0.35) * L * 0.55, my = p.y + Math.sin(ang + side * 0.35) * L * 0.55;
-      const tx = p.x + Math.cos(ang) * L, ty = p.y + Math.sin(ang) * L;
-      const fill = surgeAt(fu, phase - (inward ? -0.12 : 0.15));
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.quadraticCurveTo(mx, my, tx, ty);
-      ctx.globalAlpha = 0.85 * alpha;
-      ctx.strokeStyle = pal.wall;
-      ctx.lineWidth = Math.max(0.7, W * 0.3 * (1 - fu * 0.4));
-      ctx.stroke();
-      ctx.globalAlpha = (0.25 + 0.7 * fill) * alpha;
-      ctx.strokeStyle = core;
-      ctx.lineWidth = Math.max(0.4, W * 0.12);
-      ctx.stroke();
-    }
-  }
-
-  // Bright tip while extending or retracting.
-  if (reach < 0.999) {
-    const tip = pts[n];
-    ctx.globalAlpha = 0.95 * alpha;
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, Math.max(0.8, W * 0.8), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 0.8 * alpha;
-    ctx.fillStyle = ink("bright");
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, Math.max(0.4, W * 0.35), 0, Math.PI * 2);
-    ctx.fill();
+export function drawVessel(ctx: CanvasRenderingContext2D,o:VesselOpts):void{
+  const n=o.pts.length;
+  if(n<2||o.alpha<=.005)return;
+  const pal=o.palette??vesselPalette(o.style,o.dark);
+  const inward=o.style==="read"||o.style==="patrol"||o.style==="search";
+  const power=o.flow?.power??.42;
+  const phase=(o.flow?.phase??o.now/1600)+(o.seed??0)*.17;
+  const v=floats(n*6+12);
+  for(let i=0;i<n;i++){v[2*i]=o.pts[i].x;v[2*i+1]=o.pts[i].y}
+  const count=kernel().vessel_profile(n,power,phase,+inward,+(o.style==="search"),+(o.flow?.hz===0));
+  const first=2*n,end=n*6;
+  ctx.save();ctx.globalAlpha=.55*Math.min(1,o.alpha);ctx.fillStyle=pal.wall;
+  ctx.beginPath();
+  ctx.moveTo(v[first],v[first+1]);
+  for(let i=first+4;i<end;i+=4)ctx.lineTo(v[i],v[i+1]);
+  for(let i=end-2;i>first;i-=4)ctx.lineTo(v[i],v[i+1]);
+  ctx.closePath();ctx.fill();
+  for(let i=end;i<end+count*4;i+=4){
+    ctx.globalAlpha=Math.min(1,o.alpha)*v[i+3]*(.46+.42*power);
+    ctx.fillStyle=pal.core;ctx.beginPath();ctx.arc(v[i],v[i+1],v[i+2],0,Math.PI*2);ctx.fill();
   }
   ctx.restore();
 }

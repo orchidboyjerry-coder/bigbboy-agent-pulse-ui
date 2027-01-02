@@ -4,7 +4,7 @@ const names: Record<string, string> = {
   normal: "--text-normal", muted: "--text-muted", faint: "--text-faint",
   background: "--background-primary", secondary: "--background-secondary",
   border: "--background-modifier-border", icon: "--icon-color", hover: "--icon-color-hover",
-  artery: "--color-red", vein: "--color-blue",
+  core:"--bbp-core", artery: "--color-red", vein: "--color-blue",
   cyan: "--color-cyan", blue: "--color-blue", green: "--color-green",
   orange: "--color-orange", yellow: "--color-yellow", red: "--color-red",
   bright: "--color-base-00", shade: "--color-base-100",
@@ -28,6 +28,12 @@ export function refreshTheme(host?: HTMLElement): void {
   const win = node?.ownerDocument?.defaultView;
   if (!node || !win || !win.getComputedStyle) return;
   const style = win.getComputedStyle(node);
+  // Desktop Obsidian may mount a plugin before it attaches its stylesheet.
+  // Critical canvas colours cannot inherit the page's text colour even for
+  // the first frame. These are the same colour values as the CSS tokens.
+  const initial:Record<string,string>={
+    core:paintHex(9,13,22),artery:paintHex(224,96,94),vein:paintHex(76,141,246),
+  };
   const dark = node.ownerDocument.body.classList.contains("theme-dark");
   const canvas = node.ownerDocument.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -49,7 +55,9 @@ export function refreshTheme(host?: HTMLElement): void {
     const key = name === "bright" && dark ? "--color-base-100" : name === "shade" && dark ? "--color-base-00" : names[name];
     const raw = (property: string) => resolve(style.getPropertyValue(property).trim());
     const accent=name==="cyan"||(!dark&&name==="blue") ? raw("--bbp-accent") : undefined;
-    const color = accent ?? raw(key) ?? (name === "background" ? raw("--color-base-00") : name === "secondary" ? raw("--color-base-10") : undefined)
+    const vessel=name==="artery"||name==="vein"?raw("--bbp-"+name):undefined;
+    const lightInk=!dark&&["muted","faint","normal","secondary","background"].includes(name)?raw("--bbp-"+name):undefined;
+    const color = vessel ?? lightInk ?? accent ?? (name==="core"?raw(key):undefined) ?? initial[name] ?? raw(key) ?? (name === "background" ? raw("--color-base-00") : name === "secondary" ? raw("--color-base-10") : undefined)
       ?? resolve(name === "background" || name === "secondary" ? "Canvas" : style.color);
     if (color) {
       paints.set(name, color);

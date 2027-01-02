@@ -121,7 +121,7 @@ pub extern "C" fn sphere_frame(gx: f64, gy: f64, time: f64, surge: f64, packets:
 
 #[no_mangle]
 pub extern "C" fn vessel_width(r: f64) -> f64 {
-    (r * 0.13).clamp(2.4, 5.5)
+    (r * 0.095).clamp(1.4, 3.)
 }
 #[no_mangle]
 pub extern "C" fn growth(u: f64) -> f64 {
@@ -193,30 +193,66 @@ pub extern "C" fn vessel_curve(
     n + 1
 }
 
+// Build a tapered ribbon in one batch. A single canvas fill keeps the
+// requested alpha constant, including along adjacent segment boundaries.
 #[no_mangle]
 pub extern "C" fn vessel_profile(
-    n: usize, width:f64, alpha:f64, kind:u32, phase:f64, reach:f64, power:f64,
-) {
-    let strength=unit(power);
-    let inward=kind==1||kind==4;
-    let gain=match kind{0=>1.12,1=>0.91,4=>0.70,_=>1.};
+    n: usize,
+    power: f64,
+    phase: f64,
+    inward: bool,
+    search: bool,
+    still: bool,
+) -> usize {
+    if n < 2 {
+        return 0;
+    }
     floats(|v| {
-        for (i,row) in v.chunks_exact_mut(7).take(n).enumerate(){
-            let u=(i as f64+0.5)/n as f64*reach;
-            // Writing has a narrow leading beat and a softer echo. Reading
-            // flows back in a broad wave. Search uses a chain of short dashes.
-            let beat=blood(u,phase,inward);
-            let pulse=beat*strength;
-            let opacity=alpha*if kind==4 && i%4==3 {0.24}else{1.};
-            let taper=if kind==3{1.-0.25*(u-0.5).abs()*2.}else{1.-0.52*u};
-            let w=(width*gain*taper*(1.+0.52*pulse)).max(0.9);
-            row.copy_from_slice(&[
-                w,(0.12+0.19*pulse)*opacity,(0.76+0.20*pulse)*opacity,
-                (0.3+0.68*pulse)*opacity,(w*(0.28+0.31*pulse)).max(0.60),
-                ((pulse-0.35)*0.76).max(0.)*opacity,(w*0.18).max(0.48)
+        let (pts, res) = v.split_at_mut(n * 2);
+        let strength = unit(power);
+        let gain = if search { 0.75 } else { 1. };
+        for i in 0..n {
+            let a = i.saturating_sub(1) * 2;
+            let b = (i + 1).min(n - 1) * 2;
+            let (dx, dy) = (pts[b] - pts[a], pts[b + 1] - pts[a + 1]);
+            let t = i as f64 / (n - 1) as f64;
+            let wave = blood(t, phase, inward);
+            let w = 1. + gain * (1. - t) * (0.35 + strength * (1.12 + 0.53 * wave));
+            let half = (w * 0.5) / dx.hypot(dy).max(0.01);
+            let (x, y) = (pts[2 * i], pts[2 * i + 1]);
+            res[i * 4..i * 4 + 4].copy_from_slice(&[
+                x - dy * half,
+                y + dx * half,
+                x + dy * half,
+                y - dx * half,
             ]);
         }
-    });
+        let count = if still {
+            0
+        } else if strength > 0.7 {
+            3
+        } else if strength > 0.3 {
+            2
+        } else {
+            1
+        };
+        let dots = &mut res[n * 4..];
+        for k in 0..count {
+            let u = (phase + k as f64 / count as f64).rem_euclid(1.);
+            let f = if inward { 1. - u } else { u } * (n - 1) as f64;
+            let j = (f.floor() as usize).min(n - 2);
+            let mix = |axis: usize| {
+                pts[2 * j + axis] + (pts[2 * j + axis + 2] - pts[2 * j + axis]) * (f - j as f64)
+            };
+            dots[4 * k..4 * k + 4].copy_from_slice(&[
+                mix(0),
+                mix(1),
+                1.1 + 0.85 * strength,
+                (u * PI).sin(),
+            ]);
+        }
+        count
+    })
 }
 #[no_mangle]
 pub extern "C" fn trim(ax: f64, ay: f64, bx: f64, by: f64, a: f64, b: f64, gap: f64) -> bool {
@@ -264,8 +300,8 @@ pub extern "C" fn note_route(
         return false;
     }
     let (ux, uy) = (dx / d, dy / d);
-    let k = if lane % 2 == 0 { -1. } else { 1. } * f64::from(lane.div_ceil(2));
-    let offset = (k * 22.).clamp(-d * 0.35, d * 0.35);
+    let k = (if lane % 2 == 0 { -1. } else { 1. }) * f64::from(lane.div_ceil(2));
+    let offset = d * 0.48 * (k * 24. / (d * 0.48)).tanh();
     let rim = (body - 0.65).max(0.);
     floats(|v| {
         v[..7].copy_from_slice(&[
@@ -281,39 +317,27 @@ pub extern "C" fn note_route(
     true
 }
 
-// One clock per view, shared by the eye, avatar and native channel links.
+// One clock per graph, shared by all eye connections.
 // Impulses are supplied by events, never by the frame rate.
 #[no_mangle]
-pub extern "C" fn flow_step(phase:f64,energy:f64,dt_ms:f64,events:f64,active:bool,reduced:bool) {
-    let dt=dt_ms.clamp(0.,100.)*0.001;
-    let level=energy*(-dt/2.8).exp();
-    let level=1.-(1.-level)*(-events.clamp(0.,12.)*0.27).exp();
-    let power=if reduced {0.}else if active{0.30+0.7*level}else{0.055+level*0.305};
-    let hz=if reduced {0.}else{0.13+power*1.14};
-    out(&[(phase+dt*hz).rem_euclid(1.),level,power,hz]);
-}
-
-// Stable smooth out-and-back travel for a real host icon. Coordinates are
-// sampled from exactly the same polyline as its vessel.
-fn actor_progress(age:f64,slot:usize,reduced:bool)->f64{
-    if reduced { return 1. }
-    let t=((age-95.*(slot%5)as f64).max(0.)/3200.).fract();
-    let u=if t<0.38 {t/0.38}else if t<0.66{1.}else{(1.-t)/0.34};
-    u*u*(3.-2.*u)
-}
-
-#[no_mangle]
-pub extern "C" fn actor_position(n:usize,age:f64,slot:usize,reduced:bool,phase:f64,inward:bool){
-    let progress=actor_progress(age,slot,reduced);
-    let f=(n-1) as f64*progress;
-    let k=(f.floor() as usize).min(n-2);
-    floats(|v|{
-        let lerp=|j:usize| v[k*2+j]+(v[k*2+j+2]-v[k*2+j])*(f-k as f64);
-        let (x,y)=(lerp(0),lerp(1));
-        let at=(phase+slot as f64*0.19).fract();
-        let u=if inward{1.-at}else{at};
-        let k=((n-1) as f64*u).floor().min((n-2) as f64) as usize;
-        let flash=blood(u,at,inward)*((std::f64::consts::PI*u).sin()).max(0.);
-        v[..5].copy_from_slice(&[x,y,progress,k as f64,flash]);
-    });
+pub extern "C" fn flow_step(
+    phase: f64,
+    energy: f64,
+    dt_ms: f64,
+    events: f64,
+    active: bool,
+    reduced: bool,
+) {
+    let dt = dt_ms.clamp(0., 100.) * 0.001;
+    let level = energy * (-dt / 2.8).exp();
+    let level = 1. - (1. - level) * (-events.clamp(0., 12.) * 0.27).exp();
+    let power = if reduced {
+        0.
+    } else if active {
+        0.30 + 0.7 * level
+    } else {
+        0.055 + level * 0.305
+    };
+    let hz = if reduced { 0. } else { 0.13 + power * 1.14 };
+    out(&[(phase + dt * hz).rem_euclid(1.), level, power, hz]);
 }

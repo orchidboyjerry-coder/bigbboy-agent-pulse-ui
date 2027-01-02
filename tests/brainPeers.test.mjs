@@ -151,25 +151,18 @@ test("R02 caller is bound to its own brain. Generic names do not replace client 
  manager.setBrain("grok",false);
  assert.equal((await request("/check-in",{op:"read",note:"Research/Note.md"})).status,401);
 });
-test("R02 luminous connections use the exact visible file, the actual child center and the current graph coordinates",t=>{
+test("R02 reported child activity stays on its ring and never acquires an eye branch", t=>{
  const j=ledger(t),d=inventory(t,j);report(j,"claude","a");
  d.refresh();
- const host={getBoundingClientRect:()=>({left:20,top:40,width:750,height:540})};
- const rail=new m.PeerRail(host,()=>{});
- rail.view=d.view;
- const source={isConnected:true,closest:()=>null,parentElement:{getBoundingClientRect:()=>({left:60,right:190,top:100,bottom:150})},
- getBoundingClientRect:()=>({left:90,top:120,width:26,height:26})};
- rail.children.set("report:claude:a",source);
- const ctx=new Proxy({},{get:(_,k)=>()=>{}});
- const coords=new Map([["Other/Note.md",{x:200,y:200}]]);
- assert.equal(rail.draw(ctx,coords,Date.now(),false),false);
- coords.set("Research/Note.md",{x:360,y:248});
- assert.ok(rail.draw(ctx,coords,Date.now(),false));assert.equal(rail.lines.length,1);
- assert.deepEqual(rail.lines[0].from,{x:83,y:93});
- assert.deepEqual(rail.lines[0].to,{x:360,y:248});
- coords.set("Research/Note.md",{x:429,y:207});
- rail.draw(ctx,coords,Date.now(),true);assert.equal(rail.lines[0].to.x,429);
- assert.equal(rail.draw(ctx,coords,Date.now()+40000,false),false);
+ const a=m.plan("trace-rail",{peers:d.view.peers,rays:d.view.rays,now:Date.now(),hosts:[info("claude")]});
+ const peer=a.people.find(p=>p.kind==="channel");
+ assert.ok(peer);
+ assert.equal(peer.state,d.view.rays[0].write?"write":"read");
+ assert.deepEqual(peer.paths,["Research/Note.md"]);
+ assert.deepEqual(a.owners,{});
+ assert.equal(m.ParticipantRail.prototype.draw,undefined);
+ const quiet=m.plan("trace-rail",{peers:d.view.peers,rays:d.view.rays,now:Date.now()+40000,hosts:[info("claude")]});
+ assert.equal(quiet.people.find(p=>p.kind==="channel").state,"idle");
 });
 test("R02 child status labels localized in eight languages",()=>{
  for(const lang of ["zh","en","ja","ko","de","fr","es","pt"]){

@@ -94,9 +94,8 @@ export class OperationReplay {
     ctx.fillText(title,4,22,titleWidth);
     ctx.fillStyle=ink("cyan");ctx.font="600 13px system-ui";ctx.fillText(value,titleWidth+14,22);
     ctx.strokeStyle=ink("border");ctx.lineWidth=1;
-    for(const v of new Set([0,zero,1])){
-      ctx.beginPath();ctx.moveTo(6,y(v));ctx.lineTo(w-6,y(v));ctx.stroke();
-    }
+    // Single baseline. The range input provides the interactive time cursor.
+    ctx.beginPath();ctx.moveTo(6,y(zero));ctx.lineTo(w-6,y(zero));ctx.stroke();
     ctx.strokeStyle=ink("cyan");ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(0),y(zero));
     for(const i of steps){
       if(i>this.frame)break;

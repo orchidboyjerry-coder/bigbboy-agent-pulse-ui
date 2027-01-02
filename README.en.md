@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.4 · Desktop only**
+**0.20.5 · Desktop only**
 
 ## Local activity
 
 Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 0.5× / 1× / 2×.
 
-[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
@@ -24,12 +24,12 @@ Open playback and daily reports from the panel. Use the flask in the eye menu or
 
 ## Hosts and privacy
 
-The desktop plugin detects local apps on first open. Chat apps appear on the rail. Coding tools share the single graph eye. A solid ring indicates a connection, rotating dashes indicate discovery and a gray ring means the app was found but is offline. Detection does not mean access to chat.
+The right column shows active Codex threads and current Grok Bot roles individually. A cyan ring indicates a read, rotating green a write and grey idle. Hover for the first 20 characters of a title. Click to isolate one participant and again to reset. Hover +N for the full list.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Red arteries carry writes out. Blue veins bring reads back. Dashed blue marks a search. Hover to inspect an action. With the graph focused, hold Space to lock the camera and press Esc to release it. Detected avatars join manual tests. A locked test visits all real note nodes in the graph, including those outside the viewport. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
+Vessels run only from the eye to verified notes. Red carries writes outward, blue brings reads back and a thinner return marks search. Hover for the owner. Parallel operations have separate paths. With the graph focused, hold Space to lock the camera and press Esc to release it. Detected avatars join manual tests. A locked test visits all real note nodes in the graph, including those outside the viewport. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
 
 Desktop discovery reads installation and process metadata, structured coding events, skill and plugin folders outside the vault. Codex goal status is read-only. Chat hosts supply non-conversation signals only. No chat history, browser cache or sign-in data is read. This release supports desktop Obsidian only. Host discovery, log readers and the loopback receiver require Node.js. Local IndexedDB retains up to 50,000 operation records for seven days, pruned at startup and while running. No usage data is sent to external analytics.
 
@@ -47,9 +47,9 @@ Grok Bot Desktop is detected from its local process, installation and app data. 
 
 ## Subagent avatars
 
-Each Obsidian MCP channel or local reporter appears beside its chat host. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Select an avatar for its history.
+MCP channels and local reporters also appear in the right column. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Select an avatar for its history.
 
-Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Blue shows a reported read, red a reported write. The endpoint receives operation metadata only. It cannot serve or modify notes.
+Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Avatar activity uses the outer ring only. The endpoint receives operation metadata only. It cannot serve or modify notes.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 

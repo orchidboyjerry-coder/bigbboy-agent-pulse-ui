@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.4 · Nur Desktop**
+**0.20.5 · Nur Desktop**
 
 ## Lokale Aktivitäten
 
 In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 0.5× / 1× / 2×.
 
-[0.20.4 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
@@ -24,12 +24,12 @@ Im Menü kannst du Aktivitäten abspielen und Tagesberichte erstellen. Starte ei
 
 ## Hosts und Datenschutz
 
-Die Desktop-App erkennt beim ersten Öffnen lokale Programme. Chat-Apps erscheinen als Avatare, Programmierwerkzeuge teilen sich ein Auge im Graphen. Eine durchgezogene Linie bedeutet verbunden, eine rotierende Strichlinie steht für die Suche und Grau für offline. Die Erkennung liest keine Chatverläufe aus.
+Rechts erscheint je ein Avatar pro aktivem Codex-Chat und pro aktueller Grok-Bot-Rolle. Türkis steht für Lesen, ein rotierender grüner Ring für Schreiben und Grau für Leerlauf. Beim Überfahren werden die ersten 20 Zeichen des Titels angezeigt. Ein Klick hebt die Tätigkeit hervor, ein zweiter hebt die Auswahl auf. +N zeigt beim Überfahren die vollständige Liste.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
 
-Rote Arterien zeigen ausgehende Schreibvorgänge, blaue Venen eingehende Lesevorgänge. Die Suche erscheint blau gestrichelt. Details erscheinen beim Überfahren. Halte im fokussierten Graphen die Leertaste zum Sperren gedrückt und drücke Esc zum Entsperren. Erkannte Avatare nehmen am Test teil. Mit Kamerasperre besucht das Auge auch Notizen außerhalb des sichtbaren Bereichs. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
+Gefäße verlaufen nur vom Auge zu bestätigten Notizen. Rot fließt beim Schreiben nach außen, Blau beim Lesen zurück. Suchen haben eine dünnere Linie. Beim Überfahren erscheint der Akteur. Halte im fokussierten Graphen die Leertaste zum Sperren gedrückt und drücke Esc zum Entsperren. Erkannte Avatare nehmen am Test teil. Mit Kamerasperre besucht das Auge auch Notizen außerhalb des sichtbaren Bereichs. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
 
 Auf dem Desktop liest die Erweiterung Installations- und Prozessdaten, strukturierte Entwicklerprotokolle sowie Skill- und Plugin-Verzeichnisse außerhalb des Tresors. Codex-Ziele sind schreibgeschützt. Keine Chatverläufe, Browser-Caches oder Anmeldedaten werden gelesen. Nur für Obsidian Desktop. Erkennung, Protokolle und lokaler Empfang benötigen Node.js. IndexedDB speichert lokal höchstens 50.000 Einträge für sieben Tage. Die Bereinigung läuft beim Start und im Betrieb. Keine Übertragung an externe Analysedienste.
 
@@ -47,9 +47,9 @@ Grok Bot Desktop wird anhand des Prozesses, der Installation und der lokalen App
 
 ## Unteragenten
 
-Jeder Obsidian-MCP-Kanal und lokale Melder erhält ein Symbol neben dem Chat-Host. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Ein Klick öffnet den Verlauf.
+MCP-Kanäle und lokale Melder stehen ebenfalls rechts. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Ein Klick öffnet den Verlauf.
 
-Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Blau zeigt gemeldetes Lesen, Rot gemeldetes Schreiben. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
+Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Nur der äußere Ring zeigt die Aktivität an. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
 
 `POST /check-in` · [MCP / REST](./docs/local-monitoring.md#subagents)
 
