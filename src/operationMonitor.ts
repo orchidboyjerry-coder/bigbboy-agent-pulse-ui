@@ -31,6 +31,10 @@ export class OperationMonitor {
   private status="";
   private lastLive="";
   private unlisten:()=>void;
+  private hostListeners=new Set<()=>void>();
+  onHostsChanged(fn:()=>void){this.hostListeners.add(fn);return ()=>this.hostListeners.delete(fn)}
+  private hostUpdated=()=>{if(!this.ending){for(const notify of this.hostListeners)notify()}};
+  private settingsUpdated=()=>{this.onSettings();this.hostUpdated()};
   private lastProbe=0;
   private lastBad=new Set<string>();
   private lastScan?:string;
@@ -40,12 +44,12 @@ export class OperationMonitor {
     const root=desktop?adapter?.getBasePath?.()??"":"";
     this.book=new EvidenceLedger(root,app.vault.configDir,desktop&&typeof process!=="undefined"&&process.platform==="win32",()=>prefs().watchPaths??[]);
     this.peers=new BrainPeers(app,this.book,hosts,()=>{
-      this.surface?.([]);this.onSettings();
+      this.surface?.([]);this.settingsUpdated();
     });
     this.witness=new VaultWitness(app,this.book,()=>void this.peers.pluginsChanged().catch(()=>{}),p=>this.protected(p));
     if(desktop&&root){
-      this.sensors=new HostSensors(this.book,onSettings,()=>this.peers.logsChanged());
-      this.audit=new LocalAudit(this.book,hosts,onSettings);
+      this.sensors=new HostSensors(this.book,this.settingsUpdated,()=>this.peers.logsChanged());
+      this.audit=new LocalAudit(this.book,hosts,this.settingsUpdated);
     }
     this.unlisten=this.book.listen(()=>{this.peers.refresh();this.update(this.book.changed())});
   }
@@ -109,6 +113,7 @@ export class OperationMonitor {
   }
   hostChange(){
     if(this.ending)return;
+    this.hostUpdated();
     const all=this.hosts();
     if(!all.length||all.some(h=>h.status==="searching"))return;
     const mark=all.map(r=>[r.id,r.status,r.enabled,r.detectedAt,r.profile?.runs.length].join("-")).join("|");
@@ -139,7 +144,7 @@ export class OperationMonitor {
     if(this.sensors)void this.sensors.refresh(this.hosts()).catch(()=>{this.onError=true});
   }
   stop(){
-    this.ending=true;this.unlisten();this.peers.stop();this.witness.stop();this.audit?.stop();this.sensors?.stop();this.book.close();
+    this.ending=true;this.hostListeners.clear();this.unlisten();this.peers.stop();this.witness.stop();this.audit?.stop();this.sensors?.stop();this.book.close();
     this.surface=undefined;this.openPanel=undefined;
   }
 }

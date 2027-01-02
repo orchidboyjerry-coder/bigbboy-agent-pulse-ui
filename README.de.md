@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.2 · Nur Desktop**
+**0.20.3 · Nur Desktop**
 
 ## Lokale Aktivitäten
 
-In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 1× bis 1200×.
+In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 0.5× / 1× / 2×.
 
-[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
@@ -20,7 +20,7 @@ Das Auge in der Graphansicht öffnet das Menü. Die Scanschaltfläche startet di
 
 Prüfungen sind schreibgeschützt. Nur gewählte Reparaturen ändern Notizen. Jede Runde lässt sich rückgängig machen. Die Liste geschützter Pfade ist anfangs leer. Trage in den Einstellungen pro Zeile eine Datei oder einen Ordner ein.
 
-Im Menü kannst du Aktivitäten abspielen und Tagesberichte erstellen. Die Demo ist nur in den Einstellungen verfügbar und endet nach einer Runde oder beim Neustart.
+Im Menü kannst du Aktivitäten abspielen und Tagesberichte erstellen. Starte einen Test über das Kolbensymbol im Augenmenü oder in den Einstellungen. Ein zweiter Klick, das Ende der Runde oder ein Neustart führt zurück zur Liveansicht. Die Kamerasperre bleibt bis zum manuellen Entsperren aktiv. Die Sterngröße hängt von Links und bestätigten KI-Lese-, Schreib- und Suchvorgängen der letzten sieben Tage ab.
 
 ## Hosts und Datenschutz
 

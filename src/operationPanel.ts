@@ -1,3 +1,4 @@
+import {plan} from "./pulseKernel";
 import {usageChart} from "./usageChart";
 import {sessionHistory} from "./sessionHistory";
 import {noteOrigins,noteDiff} from "./activityDetails";
@@ -30,6 +31,12 @@ export class OperationPanel extends Modal{
   private index!:HTMLElement;
   private live!:HTMLElement;
   private removeListener?:()=>void;
+  private removeHostListener?:()=>void;
+  private tabResize?:ResizeObserver;
+  private actorSelect?:HTMLSelectElement;
+  private sessionNames:Record<string,string>={};
+  private requestedNames="";
+  private pendingTitles=0;
   private replay?:OperationReplay;
   private renderTimer?:number;
   private previousPage="";
@@ -73,14 +80,77 @@ export class OperationPanel extends Modal{
     this.modalEl.addClass("bbp-history");
     this.titleEl.setText(this.t("monitor"));
     this.build();
-    this.removeListener=this.monitor.book.listen(()=>{
-      if(this.closed||this.page==="playback"||this.renderTimer!==undefined)return;
-      this.renderTimer=window.setTimeout(()=>{
-        this.renderTimer=undefined;
-        if(this.closed||this.page==="playback"||this.body.querySelector("details[open]"))return;
-        this.show();
-      },750);
-    });
+    this.removeListener=this.monitor.book.listen(this.scheduleUpdate);
+    this.removeHostListener=this.monitor.onHostsChanged(this.scheduleUpdate);
+  }
+  private scheduleUpdate=()=>{
+    if(this.closed||this.renderTimer!==undefined)return;
+    this.renderTimer=window.setTimeout(()=>{
+      this.renderTimer=undefined;
+      if(!this.closed)this.refresh();
+    },350);
+  };
+  private refresh(){
+    const open=new Set(Array.from(this.body.querySelectorAll<HTMLDetailsElement>("details[open]"),n=>n.dataset.bbpKey).filter(Boolean));
+    const top=this.body.scrollTop;
+    const date=this.body.querySelector<HTMLSelectElement>(".bbp-usage select")?.value;
+    const index=this.actorSelect;
+    if(index){
+      const known=new Set(Array.from(index.options,o=>o.value));
+      for(const event of this.monitor.book.list())if(!known.has(event.actor)){
+        index.createEl("option",{value:event.actor,text:actorLabel(this.monitor,event.actor)});known.add(event.actor);
+      }
+    }
+    this.show(true);
+    // Preserve expansion across event-driven renders, including lazily built descendants.
+    const restore=(parent:HTMLElement)=>{
+      for(const el of Array.from(parent.querySelectorAll<HTMLDetailsElement>("details[data-bbp-key]"))){
+        if(open.has(el.dataset.bbpKey)&&!el.open){
+          el.open=true;el.dispatchEvent(new Event("toggle"));restore(el);
+        }
+      }
+    };
+    if(open.size)restore(this.body);
+    if(date){
+      const picker=this.body.querySelector<HTMLSelectElement>(".bbp-usage select");
+      if(picker&&Array.from(picker.options).some(x=>x.value===date)){
+        picker.value=date;picker.dispatchEvent(new Event("change"));
+      }
+    }
+    this.body.scrollTop=top;
+  }
+  private fitTabs=()=>{
+    if(this.closed||!this.index?.isConnected)return;
+    this.index.removeClass("bbp-icons-only");
+    const layout=plan<{icons:boolean}>("trace-panel-layout",{needed:this.index.scrollWidth,room:this.index.clientWidth});
+    this.index.toggleClass("bbp-icons-only",layout.icons);
+    this.moveSelection();
+  };
+  private moveSelection(){
+    const active=this.index.querySelector<HTMLElement>(".is-active");
+    if(!active)return;
+    this.index.style.setProperty("--bbp-tab-x",active.offsetLeft+"px");
+    this.index.style.setProperty("--bbp-tab-width",active.offsetWidth+"px");
+    if(this.index.scrollWidth>this.index.clientWidth)active.scrollIntoView({block:"nearest",inline:"nearest"});
+  };
+  private tree(){
+    const m=this.monitor;
+    const list=m.book.list();
+    const ids=[...new Set(list.flatMap(r=>r.actor==="codex"&&r.evidence!=="declared"?
+      [r.session,r.parentSession,r.child].filter((id):id is string=>!!id):[]))];
+    const source=m.hostList.find(h=>h.id==="codex"&&h.enabled&&h.detected);
+    const key=JSON.stringify([source?.directory,ids]);
+    if(key!==this.requestedNames){
+      this.requestedNames=key;
+      const generation=++this.pendingTitles;
+      this.sessionNames={};
+      if(ids.length&&source)m.sensors?.titles(source,ids).then(names=>{
+        if(this.closed||this.page!=="sessionTree"||generation!==this.pendingTitles)return;
+        this.sessionNames=names;
+        if(Object.keys(names).length)this.refresh();
+      });
+    }
+    sessionHistory(this.body,m,list,p=>this.note(p),this.sessionNames);
   }
   private button(parent:HTMLElement,label:string,run:()=>void,icon?:string){
     const b=new ButtonComponent(parent).buttonEl;
@@ -89,13 +159,13 @@ export class OperationPanel extends Modal{
     b.createSpan({text:label});b.addEventListener("click",run);return b;
   }
   private build(){
-    this.releaseReport();
+    this.releaseReport();this.tabResize?.disconnect();
     const m=this.monitor,t=this.t,el=this.contentEl;el.empty();
     const h=el.createDiv({cls:"bbp-history-head"});
     const caption=h.createDiv({cls:"bbp-hint",text:t("retention")});
     if(m.degraded||m.book.clipped)restricted(caption,m,"limitedHistory");
     this.live=h.createDiv({cls:"bbp-live"});
-    this.index=el.createDiv({cls:"bbp-pages",attr:{role:"tablist"}});
+    this.index=el.createDiv({cls:"bbp-pages",attr:{role:"tablist","aria-label":t("monitor")}});
     for(const [name,icon]of [["overview","chart-column"],["usage","chart-no-axes-combined"],["timeline","list"],["sessionTree","git-fork"],["changes","file-diff"],["receipts","receipt-text"],["alerts","bell"],["hosts","plug"],["playback","play"],["daily","calendar"]]){
       const btn=this.button(this.index,t(name),()=>{this.page=name;this.windowSize=65;this.show()},icon);
       btn.dataset.page=name;btn.setAttribute("role","tab");
@@ -107,7 +177,7 @@ export class OperationPanel extends Modal{
       option.selected=n===this.hours;
     }
     range.onchange=()=>{this.hours=Number(range.value);this.show()};
-    const filter=tools.createEl("select",{attr:{"aria-label":t("actor")}});
+    const filter=this.actorSelect=tools.createEl("select",{attr:{"aria-label":t("actor")}});
     filter.createEl("option",{text:t("all"),value:""});
     const actors=new Set(m.book.list().map(e=>e.actor));
     for(const id of actors){
@@ -129,33 +199,48 @@ export class OperationPanel extends Modal{
       query.value=this.filter;
       query.onchange=()=>{this.filter=query.value.trim();this.page="timeline";this.show()};
     }
-    this.button(tools,t("refresh"),()=>this.build(),"refresh-cw");
+    this.tabResize=new ResizeObserver(this.fitTabs);
+    this.tabResize.observe(this.index);
+    this.fitTabs();
     this.body=el.createDiv({cls:"bbp-page",attr:{role:"tabpanel"}});
     this.show();
   }
-  private show(){
+  private show(auto=false){
     const m=this.monitor,t=this.t;
-    this.replay?.close();this.replay=undefined;
+    if(!auto||this.page!=="playback"){this.replay?.close();this.replay=undefined}
+    if(this.page!=="sessionTree"){this.sessionNames={};this.requestedNames="";this.pendingTitles++}
     const tab=this.page;
     const same=this.previousPage===tab;
     const scroll=same?this.body.scrollTop:0;
     this.previousPage=tab;
     this.live.empty();
-    const jobs=m.eye.ongoing;
-    const active=[...new Set(jobs.map(j=>actorLabel(m,j.actor)+" · "+t(j.state==="waiting"&&j.op==="approval"?"awaitApproval":
-      j.state==="waiting"&&j.op==="input"?"awaitInput":j.state)))].join(" · ");
-    this.live.createSpan({text:jobs.length?active+" × "+jobs.length:t("inactive")});
+    const jobs=plan<{actor:string;states:{key:string;n:number}[]}[]>("trace-activity-badges",m.eye.ongoing);
+    for(const job of jobs){
+      const states=job.states.map(v=>t(v.key)+" ×"+v.n).join(" / ");
+      this.live.createSpan({text:actorLabel(m,job.actor)+" "+states});
+    }
+    if(!jobs.length)this.live.createSpan({text:t("inactive")});
     for(const b of Array.from(this.index.children)){
       const key=(b as HTMLElement).dataset.page;
       b.classList.toggle("is-active",key===tab);
       b.setAttribute("aria-selected",String(key===tab));
     }
+    this.moveSelection();
     const markdown=tab==="daily"?activityReport(m):undefined;
     if(markdown!==undefined&&this.daily?.text===markdown&&this.daily.el.parentElement===this.body)return;
+    if(auto&&this.replay&&tab==="playback"){
+      const updated=m.book.summary(this.hours,this.focus,this.actor,Date.now(),this.peer,this.principal,{q:this.filter});
+      if(updated.matches.length){
+        this.replay.update(updated.matches.map(id=>m.book.get(id)!));return;
+      }
+      this.replay.close();this.replay=undefined;
+    }
     this.releaseReport();
     this.body.empty();
     this.body.scrollTop=0;
-    this.contentEl.querySelector<HTMLElement>(".bbp-selectors")?.toggleClass("is-hidden",tab==="hosts"||tab==="daily");
+    const layout=plan<{filters:boolean}>("trace-panel-layout",{page:tab});
+    this.contentEl.querySelector<HTMLElement>(".bbp-selectors")?.toggleClass("is-hidden",!layout.filters);
+    if(tab==="sessionTree"){this.tree();return}
     if(tab==="hosts"){this.hosts(m.book.summary(168,"","",Date.now(),"","",{panel:true}));return}
     if(markdown!==undefined){this.displayReport(markdown,scroll);return}
     const current=m.peers.view.peers.find(p=>p.id===this.peer);
@@ -167,7 +252,6 @@ export class OperationPanel extends Modal{
     if(tab==="overview")this.chart(state);
     if(this.focus&&["timeline","changes"].includes(tab))noteOrigins(this.body,m,this.focus);
     const events=tab==="receipts"?m.book.receipts(filter):state.matches.map(id=>m.book.get(id)!);
-    if(tab==="sessionTree"){sessionHistory(this.body,m,events,p=>this.note(p));return}
     if(tab==="playback"&&events.length){this.replay=new OperationReplay(m,events,this.body);return}
     if(tab==="alerts"){
       alertsView(this.body,m,state.dashboard.groups,p=>this.note(p));
@@ -211,6 +295,7 @@ export class OperationPanel extends Modal{
       this.title(t("heat"));
       for(const item of ranking){
         const bar=meter(this.body,item.path,item.n,ranking[0].n);
+        bar.addClass("bbp-heat-row");
         bar.title=Object.entries(item.actors).map(([id,n])=>actorLabel(m,id)+" × "+n).join(" · ");
         bar.tabIndex=0;bar.setAttribute("role","button");
         bar.onclick=()=>this.note(item.path);bar.onkeydown=e=>{if(e.key==="Enter")this.note(item.path)};
@@ -223,6 +308,7 @@ export class OperationPanel extends Modal{
         const taken=transfer.actions.map(id=>m.book.get(id)).filter((r):r is Operation=>!!r);
         const label=transfer.target;
         const group=this.body.createEl("details",{cls:"bbp-transfer"});
+        group.dataset.bbpKey="transfer-"+transfer.id;
         group.createEl("summary",{text:[actorLabel(m,transfer.source)+" → "+actorLabel(m,label),
           t(transfer.stage),x.handoff||x.task,t(x.evidence)].filter(Boolean).join(" · ")});
         group.addEventListener("toggle",()=>{
@@ -242,7 +328,7 @@ export class OperationPanel extends Modal{
   private record(e:Operation){
     const m=this.monitor,t=this.t;
     const card=this.body.createEl("details",{cls:"bbp-event"});
-    card.dataset.evidence=e.evidence;card.dataset.state=e.state;
+    card.dataset.evidence=e.evidence;card.dataset.state=e.state;card.dataset.bbpKey="event-"+("receiptId" in e?String(e.receiptId):e.id);
     const summary=card.createEl("summary"),top=summary.createDiv({cls:"bbp-event-top"});
     const peer=e.caller&&e.caller!==e.actor?" · "+e.caller:e.peerName&&e.peerName!==e.actor?" · "+e.peerName:"";
     const unknown=e.actor==="unknown";
@@ -335,7 +421,7 @@ export class OperationPanel extends Modal{
       if(inv?.last)fact("recent",dayTime(inv.last));
       if(inv)for(const [key,list]of [["skill",inv.skills],["plugin",inv.plugins]]as const){
         if(!list.length)continue;
-        const group=card.createEl("details");
+        const group=card.createEl("details");group.dataset.bbpKey="host-"+id+"-"+key;
         group.createEl("summary",{text:t("installed")+" · "+t(key)+" × "+list.length});
         group.createDiv({cls:"bbp-hint",text:list.join("  ·  ")});
       }
@@ -356,7 +442,7 @@ export class OperationPanel extends Modal{
     }
   }
   onClose(){
-    this.closed=true;this.removeListener?.();this.releaseReport();
+    this.closed=true;this.removeListener?.();this.removeHostListener?.();this.tabResize?.disconnect();this.sessionNames={};this.releaseReport();
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);
     this.replay?.close();this.contentEl.empty();
   }

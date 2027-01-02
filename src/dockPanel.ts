@@ -63,6 +63,7 @@ export interface DockPanelCallbacks {
   onTogglePresentationMode: () => void;
   onFitTribes: () => void;
   onScan: () => void;
+  onToggleTest?:()=>void;
   onOperations?:()=>void;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
   onToggleFreeze: () => void;
@@ -94,7 +95,7 @@ export interface DockPanelCallbacks {
   onSelectLanguage?: (lang: LangCode) => void;
 }
 
-type OrbAction = "operations" | "fit" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
+type OrbAction = "test" | "operations" | "fit" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
 
 interface OrbControlDom {
   icon: string;
@@ -328,6 +329,7 @@ export class DockPanel {
       e.stopPropagation();
     });
     const orbRowEl = this.orbPanelEl.createDiv({ cls: "t1p-orb-toolbar-row" });
+    if(this.cb.onToggleTest)this.addOrbControl(orbRowEl,"test","flask-conical","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "fit", "scan", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
     if(this.cb.onOperations)this.addOrbControl(orbRowEl,"operations","activity","t1p-orb-chip");
@@ -657,6 +659,8 @@ export class DockPanel {
 
   private handleOrbAction(key: OrbAction): void {
     switch (key) {
+      case "test":
+        this.cb.onToggleTest?.();break;
       case "operations":
         this.setPanelOpen(false);this.cb.onOperations?.();break;
       case "fit":
@@ -1267,6 +1271,17 @@ export class DockPanel {
 
     syncAttr(this.orbCoreEl, "aria-label", this.orbCoreEl.title);
     syncAttr(this.orbPanelEl, "aria-label", s.dockTitle);
+    const test = this.controls.get("test");
+    if(test){
+      const label=coreText(settings.language,testing?"testStop":"testStart");
+      const icon=testing?"square":"flask-conical";
+      if(test.icon!==icon){test.icon=icon;setIcon(test.iconEl,icon)}
+      syncText(test.labelEl,label);
+      syncAttr(test.el,"title",label);
+      syncAttr(test.el,"aria-pressed",String(testing));
+      test.el.toggleClass("is-running",testing);
+      test.el.toggleClass("is-active",testing);
+    }
     const ctlFit = this.controls.get("fit");
     if (ctlFit) syncAttr(ctlFit.el, "title", s.fitTitle);
     const ctlMode = this.controls.get("mode");

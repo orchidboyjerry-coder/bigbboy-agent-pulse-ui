@@ -19,7 +19,8 @@ function capture(expectedVault) {
       targets:o.demoEyes.size,test:o.codexJellyfish.isTest,
       eyeButtons:o.hostEl.querySelectorAll(".graph-controls .t1p-orb-core").length,
       scans:o.hostEl.querySelectorAll(".graph-controls .t1p-scan").length,
-      forbidden:o.hostEl.querySelectorAll(".t1p-orb-test,.t1p-orb-glyph,.bigbboy-orb-demo-ring,.t1p-isolation-pill").length,
+      testButtons:o.hostEl.querySelectorAll('.t1p-orb-test[aria-pressed="false"]').length,
+      forbidden:o.hostEl.querySelectorAll(".t1p-orb-test.is-running,.t1p-orb-test.is-active,.t1p-orb-glyph,.bigbboy-orb-demo-ring,.t1p-isolation-pill").length,
       avatarBars:o.hostEl.querySelectorAll(".t1p-dock").length,
       hostAvatars:o.hostEl.querySelectorAll(".t1p-host-avatar").length
     }))};
@@ -30,7 +31,7 @@ export function liveErrors(s) {
   if(!s.enabled||!s.views?.length)errors.push("Plugin or graph missing");
   if(s.testLoopActive!==false||s.manager!==false||s.timer!==null)errors.push("Demo still active or timer unknown");
   for(const v of s.views||[]) {
-    if(v.test||v.targets||v.forbidden)errors.push("Unwanted demo state or controls");
+    if(v.test||v.targets||v.forbidden||v.testButtons===0)errors.push("Unwanted demo state or controls");
     if(v.eyes!==1||v.eyeButtons!==1||v.scans!==1)errors.push("Eye or native toolbar mismatch");
     if(!s.activeAgents&&!s.localBrains&&v.avatarBars)errors.push("Empty activity bar");
     if(v.hostAvatars!==s.localBrains)errors.push("Detected chat hosts and visible avatars differ");

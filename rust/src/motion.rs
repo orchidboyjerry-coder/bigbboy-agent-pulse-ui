@@ -702,7 +702,9 @@ pub extern "C" fn eye_harvest(
             let bearing = (y - cy).atan2(x - cx);
             // On a long transfer approach the flank of the new group. A
             // near-side goal can land inside the system we are leaving.
-            if (x - cx).hypot(y - cy) > 1.75 * (spread + radius + 42.) {
+            // Measure from the near rim. Enlarging the iris must not turn
+            // a cross-field transfer into a short local hover.
+            if (x - cx).hypot(y - cy) - radius > 1.75 * (spread + 42.) {
                 bearing + 1.28
             } else {
                 bearing
@@ -904,4 +906,34 @@ fn eye_reflex_smooths_gaze_and_opens_slower_than_it_closes() {
     assert_eq!(eye_lid(0.086), 1.);
     assert!(eye_lid(0.172) > 0.3);
     assert_eq!(eye_lid(0.24), 0.);
+}
+
+// Gesture velocity is always measured in CSS pixels. A paused release, a
+// resize or a new pointer must never pick up another gesture's momentum.
+#[no_mangle]
+pub extern "C" fn drag_sample(vx: f64, vy: f64, dx: f64, dy: f64, ms: f64) {
+    let dt = ms.clamp(4., 100.);
+    let gain = if ms > 95. || vx.hypot(vy) < 1. { 1. } else { 1. - (-dt / 26.).exp() };
+    let limit = (1.55 * dt / dx.hypot(dy).max(0.01)).min(1.);
+    let mix = |v: f64, d: f64| v + (d * limit * 1000. / dt - v) * gain;
+    floats(|out| {
+        out[0] = mix(vx, dx);
+        out[1] = mix(vy, dy);
+    });
+}
+
+// Exact integral of exponential friction. Never catch up after a suspended frame.
+#[no_mangle]
+pub extern "C" fn drag_coast(vx: f64, vy: f64, elapsed: f64, release_gap: f64) -> bool {
+    let speed = vx.hypot(vy);
+    if !speed.is_finite() || speed < 5. || elapsed > 160. || release_gap >= 100. {
+        return false;
+    }
+    let retained = (1. - (release_gap / 100.).powi(2)).clamp(0., 1.);
+    let decay = (-elapsed.clamp(0., 42.) / 156.).exp();
+    let distance = 0.156 * (1. - decay) * retained;
+    floats(|out| {
+        out[..4].copy_from_slice(&[vx * distance, vy * distance, vx * decay * retained, vy * decay * retained]);
+    });
+    true
 }

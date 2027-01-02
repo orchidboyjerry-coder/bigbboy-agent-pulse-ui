@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-**0.20.2 · Somente para computador**
+**0.20.3 · Somente para computador**
 
 ## Atividade local
 
-Nas configurações, emita ou revogue uma chave para cada IA ou cliente MCP. Consulte até sete dias de comprovantes, alterações, sessões e consumo de tokens por hora. Assinaturas e relatos aparecem como declarações. Custos e limites ausentes ficam indisponíveis. A reprodução segue os horários originais de 1× a 1200×.
+Nas configurações, emita ou revogue uma chave para cada IA ou cliente MCP. Consulte até sete dias de comprovantes, alterações, sessões e consumo de tokens por hora. Assinaturas e relatos aparecem como declarações. Custos e limites ausentes ficam indisponíveis. A reprodução segue os horários originais de 0.5× / 1× / 2×.
 
-[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Recursos principais
 
@@ -20,7 +20,7 @@ O olho no grafo abre o painel. O botão de verificação inicia a inspeção e r
 
 As inspeções são somente leitura. Só os reparos selecionados alteram notas. Cada rodada pode ser desfeita. A lista de caminhos protegidos começa vazia. Adicione um arquivo ou uma pasta por linha nas configurações.
 
-No painel, reproduza atividades e gere relatórios diários. A demonstração só começa nas configurações, dura uma rodada e desliga ao reiniciar.
+No painel, reproduza atividades e gere relatórios diários. Inicie um teste pelo frasco no menu do olho ou nas configurações. Outro clique, o fim do teste ou a reinicialização restaura o modo ao vivo. A câmera permanece travada até o desbloqueio manual. O tamanho de cada estrela reflete os links e as leituras, gravações e pesquisas verificadas de IA dos últimos sete dias.
 
 ## Hosts e privacidade
 

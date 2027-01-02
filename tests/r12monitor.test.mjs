@@ -28,7 +28,7 @@ test("R17.1 settings demo passes once and returns to live mode", t => {
     renderer:{getActiveLinkedNodeIds:()=>new Set(),clearTestVisuals(){}},lastCoords:coords,
     demoEyes:new Set(),getLang:()=>"zh",codexJellyfish:{stopReplay(){},clearTestSignals(){},endTimelinePreview(){},setFollowLocked(){}},
     ingestCodexSignal:signal=>batches.push(signal.targets.map(v=>v.query)),wakeLoop(){}});
-  Object.assign(manager,{overlays:new Map([[1,ov]]),markdownFile:id=>coords.has(id),isFrozen:()=>false,
+  Object.assign(manager,{getSettings:()=>p.settings,overlays:new Map([[1,ov]]),markdownFile:id=>coords.has(id),isFrozen:()=>false,
     isReplaying:()=>false,stopReplay(){},unfreeze(){},broadcastDomSync(){},store:{clearTestBucket(){}}});
   assert.equal(p.testLoopActive,false);
   p.toggleContinuousTestLoop("settings");

@@ -140,7 +140,7 @@ export class GargantuaRenderer {
 
   /** Base (zoom = 1) drawn width for a canvas of this size. */
   public baseWidth(width: number, height: number): number {
-    return Math.max(560, Math.min(width * 1.15, height * 1.3, 1500));
+    return kernel().lens_width(width, height);
   }
 
   /** World-anchored layout: fixed world size, so screen size scales 1:1 with the map zoom. */

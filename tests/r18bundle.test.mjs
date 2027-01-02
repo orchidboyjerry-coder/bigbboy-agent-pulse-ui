@@ -71,7 +71,8 @@ test("R18 packaged desktop UI: one eye, local-only activity, explicit repair and
       toolbarAnimations:eyeButton.getAnimations({subtree:true}).length,oneOverlay:host.querySelectorAll('.t1p-overlay-canvas').length,
       button:scan.getAttribute('aria-pressed'),dotVisible:dot.offsetWidth>0,dotSize:dot.offsetWidth,dotPaint:getComputedStyle(dot).backgroundColor,
       demo:plugin.testLoopActive,timer:plugin.codexTestTimer,settingsDemo:demo?.checked,settingsControls:settings.querySelectorAll('.t1p-demo-setting').length,
-      panelDemo:host.querySelectorAll('.t1p-orb-test,.t1p-isolation-pill,.t1p-demo-setting').length,
+      panelDemo:host.querySelectorAll('.t1p-orb-test[aria-pressed="'+plugin.testLoopActive+'"]').length,
+      isolation:host.querySelectorAll('.t1p-isolation-pill,.t1p-demo-setting').length,
       avatars:host.querySelectorAll('.t1p-dock').length,cards:host.querySelectorAll('.t1p-card').length,position:plugin.settings.toolbarPosition,
       noCodex:!plugin.codexWatcher.isAvailable()&&!plugin.codexWatcher.getStatus().enabled&&!settings.innerText.includes("Codex"),
       mobileSafe:!plugin.hostsSupported&&plugin.getHosts().length===0&&!settings.querySelector(".t1p-host-settings,.t1p-events-setting")&&!touches.watchRoots,
@@ -142,8 +143,8 @@ test("R18 packaged desktop UI: one eye, local-only activity, explicit repair and
    actualVessels:[findings.darkScan,findings.lightScan].every(({atClick:b,end:a})=>b.running&&b.pulse&&b.pressed==="true"&&b.reads===1&&a.strokes>0&&a.reach>.95&&!a.active&&a.pressed==="false"&&a.scanned===88&&a.panels===1&&a.checked&&a.writes===0&&a.pristine&&!a.error.length),
    explicitRepair:findings.repair.changed&&findings.repair.repaired&&findings.repair.restored&&findings.repair.undo&&findings.repair.writes>0&&findings.repair.history===0,
    avatars:JSON.stringify(findings.roles.initial)==='[0,0]'&&findings.roles.active&&JSON.stringify(findings.roles.during)==='[0,0]'&&JSON.stringify(findings.roles.after)==='[0,0]'&&findings.roles.history>=2,
-   demoOnlyInSettings:!findings.demo.dotError&&findings.demo.demo&&findings.demo.settingsDemo&&findings.demo.dotVisible&&findings.demo.dotSize===14&&findings.demo.settingsControls===1&&findings.demo.panelDemo===0&&!findings.demoStateStored.length,
-   liveAfterRestart:findings.unloaded.detached&&findings.unloaded.oldWand&&!findings.unloaded.active&&findings.unloaded.timer===null&&!findings.light.demo&&findings.light.timer===null&&!findings.light.settingsDemo&&findings.light.panelDemo===0&&!findings.light.boot.demo&&!findings.light.boot.checked&&findings.light.boot.timer===null&&findings.light.boot.dotHidden&&(!findings.light.dotVisible||findings.light.dotError)
+   manualDemoShortcut:!findings.demo.dotError&&findings.demo.demo&&findings.demo.settingsDemo&&findings.demo.dotVisible&&findings.demo.dotSize===14&&findings.demo.settingsControls===1&&findings.demo.panelDemo===1&&!findings.demo.isolation&&!findings.demoStateStored.length,
+   liveAfterRestart:findings.unloaded.detached&&findings.unloaded.oldWand&&!findings.unloaded.active&&findings.unloaded.timer===null&&!findings.light.demo&&findings.light.timer===null&&!findings.light.settingsDemo&&findings.light.panelDemo===1&&!findings.light.boot.demo&&!findings.light.boot.checked&&findings.light.boot.timer===null&&findings.light.boot.dotHidden&&(!findings.light.dotVisible||findings.light.dotError)
   };
   for(const [key,ok] of Object.entries(findings.assertions))assert.equal(ok,true,key);
  }catch(err){findings.failure=String(err.message).slice(0,450);throw err}

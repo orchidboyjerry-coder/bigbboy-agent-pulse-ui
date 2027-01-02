@@ -57,7 +57,10 @@ test("R16 the filmed spiral, layered cluster and small orbit coexist on real not
       }
       const sizes = members.map(n => n.getSize());
       assert.ok(hub.getSize() > Math.max(...sizes));
-      assert.ok(Math.max(...sizes) > 1.1 * Math.min(...sizes));
+      assert.equal(Math.max(...sizes),Math.min(...sizes),"equal degree and activity produce equal size");
+      g.activity = new Map([[members[0].id, 20]]);
+      assert.ok(members[0].getSize()>sizes[0] && members[0].getSize()<hub.getSize());
+      g.activity = new Map();
       if (members.length >= 28) {
         // Check winding along one arm, not just the number of circles.
         const phases = [...bands].sort((a, b) => a[0] - b[0]).map(([, angles]) => Math.min(...angles));
@@ -165,7 +168,7 @@ test("R16 Codex contact and halo follow a resized hub instead of crossing its ce
     radii.set(id,r); step(clock+=32);
     const tip=eye.lastTentacleCurves.get(id)?.at(-1);
     assert.ok(tip);
-    assert.ok(Math.abs(Math.hypot(880-tip.x,325-tip.y)-r-1.5)<0.01);
+    assert.ok(Math.abs(Math.hypot(880-tip.x,325-tip.y)-r)<0.01);
     assert.ok(arcs.length>=2 && arcs.every(a=>a>r));
   }
 });

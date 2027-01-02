@@ -20,6 +20,7 @@ struct Book {
     handoffs: HashMap<String, BTreeSet<String>>,
     receipts: HashMap<String, i64>,
     contexts: VecDeque<(String, V)>,
+    titles: HashMap<String, (i64, String)>,
     warned: HashMap<String, i64>,
     counter: usize,
     start: i64,
@@ -224,6 +225,18 @@ impl Book {
         if num(&r, "at") < self.start - 2000 {
             r["past"] = json!(true)
         }
+        // Strip presentation-only metadata before indexing a durable event
+        // or deriving an immutable receipt.
+        if let Some(V::String(title)) = r.as_object_mut().and_then(|m| m.remove("sessionTitle")) {
+            let at = num(&r, "at");
+            let id = s(&r, "session");
+            let key = crate::trace_sessions::key(&r, id);
+            if !id.is_empty() && self.titles.get(&key).is_none_or(|old| old.0 <= at) {
+                if let Some(clean) = crate::trace_sessions::display_title(&title, id) {
+                    self.titles.insert(key, (at, clean));
+                }
+            }
+        }
         self.context(&mut r);
         let mut nearby = BTreeSet::new();
         if !r["call"].is_string() && r["session"].is_string() && r["via"] == "hook" && !active(&r) {
@@ -344,6 +357,7 @@ impl Book {
         }
     }
     fn prune(&mut self, now: i64, out: &mut Changes) {
+        self.titles.retain(|_, (at, _)| *at >= now - 7 * DAY);
         let overflow = self.records.len().saturating_sub(MAX);
         let extra = self.receipts.len().saturating_sub(MAX);
         out.clipped = overflow > 0 || extra > 0;
@@ -488,6 +502,67 @@ impl Book {
                         self.receipts.insert(s(r, "receiptId").into(), num(r, "at"));
                     }
                 }
+            }
+            "stars" => {
+                // Walk the merged journal once. A vault receipt joined to an AI operation
+                // describes the same edit, and moving a note carries its history forward.
+                let mut count = HashMap::<&str, usize>::new();
+                for r in self.ordered() {
+                    let path = s(r, "path");
+                    if path.is_empty()
+                        || !r["joined"].is_null()
+                        || num(r, "at") < now - 7 * DAY
+                        || num(r, "at") > now + 5000
+                        || r["state"] != "success"
+                    {
+                        continue;
+                    }
+                    let op = s(r, "op");
+                    if matches!(op, "move" | "rename")
+                        && (r["applied"] == true || history::verified(r))
+                    {
+                        if let Some(n) = count.remove(s(r, "previous")) {
+                            *count.entry(path).or_default() += n;
+                        }
+                    }
+                    if op == "delete" && (r["applied"] == true || history::verified(r)) {
+                        count.remove(path);
+                        continue;
+                    }
+                    if !history::verified(r)
+                        || matches!(
+                            s(r, "actor"),
+                            "" | "human" | "external" | "unknown" | "sync"
+                        )
+                        || r["miss"] == true
+                        || !path.to_ascii_lowercase().ends_with(".md")
+                    {
+                        continue;
+                    }
+                    if matches!(
+                        op,
+                        "read"
+                            | "image"
+                            | "open"
+                            | "search"
+                            | "modify"
+                            | "write"
+                            | "create"
+                            | "move"
+                            | "rename"
+                            | "copy"
+                    ) {
+                        *count.entry(path).or_default() += 1;
+                    }
+                }
+                return json!(count);
+            }
+            "titles" => {
+                return json!(self
+                    .titles
+                    .iter()
+                    .map(|(k, (_, title))| (k, title))
+                    .collect::<HashMap<_, _>>())
             }
             "summary" => return self.stats(a),
             "report" => {

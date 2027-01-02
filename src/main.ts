@@ -1,3 +1,4 @@
+import {eyeAction} from "./evidenceLedger";
 import {OperationMonitor} from "./operationMonitor";
 import {OperationPanel} from "./operationPanel";
 import {tr as pulseText} from "./operationI18n";
@@ -114,7 +115,8 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       ()=>this.getHosts(),()=>this.settingsSubscriber?.());
     const observe = (signal: import("./codexJellyfish").CodexJellyfishSignal) => {
       if (this.lifecycle !== generation) return;
-      if (this.testLoopActive) this.stopContinuousTestLoop(true);
+      // Session watchers also emit usage and lifecycle signals without a vault target.
+      // Only the journal below can confirm an actual note action.
       if(!signal.observerName)this.overlayManager.handleCodexSignal(signal);
     };
     this.codexWatcher = new CodexSessionWatcher(this.app, observe,
@@ -137,6 +139,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       saveSettings: () => this.saveSettings(),
       onActivityChange: () => this.updateStatusBar(),
       isTestLoopRunning: () => this.testLoopActive,
+      onToggleTest: () => this.toggleContinuousTestLoop("orb"),
       onStopDemo: () => this.stopContinuousTestLoop(true),
       onApplyPreset: (preset) => {
         if (preset === "restore") void this.restoreGraphBackup();
@@ -145,7 +148,8 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     });
 
     this.monitor.start(rows=>{
-      if(rows.some(r=>!r.past&&r.via!=="status"&&r.op!=="signature"&&r.op!=="activity"&&["hook","session","codex"].includes(r.via))&&this.testLoopActive)this.stopContinuousTestLoop(true);
+      if(this.testLoopActive && rows.some(r=>r.path && eyeAction(r).interrupt &&
+          this.overlayManager.markdownFile(r.path)?.path===r.path))this.stopContinuousTestLoop(true);
       this.overlayManager.monitorChanged(rows);
     },(path,peer,principal)=>{
       this.traceView?.close();
@@ -412,7 +416,7 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
       this.stopContinuousTestLoop(true);
       return;
     }
-    if (origin !== "settings") return;
+    if (origin !== "settings" && origin !== "orb") return;
     this.overlayManager.stopReplay();
     this.overlayManager.unfreeze();
     this.demoRun = { origin, startedAt: Date.now() };

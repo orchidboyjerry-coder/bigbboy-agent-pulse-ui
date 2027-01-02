@@ -103,12 +103,12 @@ const scenario = [
 "clickEye();",
 "const lockedAfterReclick = ov.isEyeballFollowLocked();",
 "await sleep(300);",
-"clickEye();",
+"host.dispatchEvent(new WheelEvent('wheel', {bubbles:true,deltaY:-22}));",
 "const lockedThird = ov.isEyeballFollowLocked();",
 "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));",
 "const lockedAfterEsc = ov.isEyeballFollowLocked();",
 "await sleep(200);",
-"clickEye();",
+"window.dispatchEvent(new Event('resize'));",
 "const lockedFourth = ov.isEyeballFollowLocked();",
 "const rr = host.getBoundingClientRect();",
 "const po = { bubbles: true, cancelable: true, clientX: rr.left + 60, clientY: rr.top + 700, button: 0 };",
@@ -121,12 +121,12 @@ const scenario = [
 "return { followOpened, inspections, ambient, botsPatrolling, busy, early, late, dbg, visibleBefore, patrolHold, lockedAfterClick, samples, lockedAfterWheel, lockedAgain, lockedAfterReclick, lockedThird, lockedAfterEsc, lockedFourth, lockedAfterDrag };",
 ].join("\n");
 
-test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol and galaxy keep moving; wheel/Escape/re-click/drag release it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
+test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol and galaxy keep moving; only the explicit unlock action releases it", { skip: chrome ? false : "Chrome not installed", timeout: 90000 }, async () => {
   const r = await withPage((evaluate) => evaluate("(async()=>{" + scenario + "\n})()"));
   console.log("DBG", r.dbg, r.early, r.late, "busy", r.busy);
   assert.ok(r.visibleBefore, "eyeball visible in idle");
   assert.ok(r.patrolHold, "idle patrol active");
-  assert.equal(r.followOpened, 5, "eyeball click opens the inspection overlay with its follow button");
+  assert.equal(r.followOpened, 3, "eyeball click opens the inspection overlay with its follow button");
   assert.equal(r.lockedAfterClick, true, "follow button locks follow");
   const s = r.samples;
   assert.ok(s.every((x) => x.locked), "follow stays locked during 12s");
@@ -163,13 +163,13 @@ test("52. Idle eyeball follow keeps the eyeball centered while eyeball, patrol a
   console.log(JSON.stringify({ anchors: [...anchors], nodeTravel: +nodeTravel.toFixed(1), centered, n: tail.length, windows, agree, span: +span.toFixed(1), maxStep: +maxStep.toFixed(1) }));
   assert.ok(span < 4000, "camera pan unbounded: span " + span);
   assert.ok(maxStep < 250, "camera jump too large: " + maxStep);
-  assert.equal(r.lockedAfterWheel, false, "wheel releases follow");
-  assert.equal(r.lockedAgain, true);
-  assert.equal(r.lockedAfterReclick, false, "re-click releases follow");
+  assert.equal(r.lockedAfterWheel, true, "zoom preserves follow");
+  assert.equal(r.lockedAgain, false, "explicit click unlocks after zoom");
+  assert.equal(r.lockedAfterReclick, true, "explicit click locks again");
   assert.equal(r.lockedThird, true);
-  assert.equal(r.lockedAfterEsc, false, "Escape releases follow");
+  assert.equal(r.lockedAfterEsc, true, "Escape preserves follow");
   assert.equal(r.lockedFourth, true);
-  assert.equal(r.lockedAfterDrag, false, "drag/pan releases follow");
+  assert.equal(r.lockedAfterDrag, true, "drag/pan preserves follow");
   console.log("INSP", JSON.stringify(r.inspections), "ambient", r.ambient, "bots", r.botsPatrolling);
   assert.equal(r.botsPatrolling, 0, "idle bots must not patrol");
   assert.ok(r.inspections.length >= 1, "eyeball performed real health inspection");
@@ -258,8 +258,9 @@ test("R17 camera holds a moving demo through delayed 2x projection, no visible f
     tick();
     const alive = !!ov.codexJellyfish.getBrainScreenPoint();
     host.dispatchEvent(new WheelEvent("wheel",{bubbles:true,deltaY:30}));
-    const released = !ov.isEyeballFollowLocked();
+    const kept = ov.isEyeballFollowLocked();
     const noRefit = !ov.fitGraphToViewport(false);
+    ov.toggleEyeballFollow();
     settings.followBotId = "A01";
     tick();
     const cb = ov.dock.cb;
@@ -267,14 +268,17 @@ test("R17 camera holds a moving demo through delayed 2x projection, no visible f
     ov.toggleEyeballFollow();
     const paused = !cb.isFollowingBot("A01");
     cb.onToggleFollowBot("A01");
-    const restored = cb.isFollowingBot("A01") && !ov.isEyeballFollowLocked();
+    const stillLocked = ov.isEyeballFollowLocked();
+    ov.toggleEyeballFollow();
+    cb.onToggleFollowBot("A01");
+    const restored = stillLocked && cb.isFollowingBot("A01") && !ov.isEyeballFollowLocked();
     ov.nodeFloat.step = motion;
-    return {dockCentre,botToggle:selected&&paused&&restored,maxError,maxStep,missing,stable,refusedFit,frozen,locked,bots,resumed,count:batch.length,alive,released,noRefit};
+    return {dockCentre,botToggle:selected&&paused&&restored,maxError,maxStep,missing,stable,refusedFit,frozen,locked,bots,resumed,count:batch.length,alive,kept,noRefit};
   })()`));
   console.log("R17 demo camera",r);
   assert.ok(r.maxError < 18 && r.maxStep <= 11.01 && r.missing === 0);
   assert.ok(r.dockCentre.every(([, ,error,step,locked])=>locked && error<18 && step<=11.01),
     "follow centre did not adapt to a change in dock side or size: "+JSON.stringify(r.dockCentre));
-  assert.ok(r.stable && r.refusedFit && r.frozen && r.locked && r.released && r.noRefit);
+  assert.ok(r.stable && r.refusedFit && r.frozen && r.locked && r.kept && r.noRefit);
   assert.ok(r.alive && r.resumed && r.count === 5 && r.bots === 0 && r.botToggle);
 });

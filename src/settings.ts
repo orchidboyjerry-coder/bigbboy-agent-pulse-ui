@@ -24,6 +24,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
+    this.containerEl.removeClass("bbp-preferences");
     this.plugin.watchDemoSetting();
     this.plugin.watchHostSettings();
   }
@@ -119,6 +120,7 @@ export class ConstellationSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl, plugin } = this;
     containerEl.empty();
+    containerEl.addClass("bbp-preferences");
     const prefs = plugin.settings;
     const tr = (key: CoreKey) => coreText(prefs.language, key);
     const str = getStrings(prefs.language);

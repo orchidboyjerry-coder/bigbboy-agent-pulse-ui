@@ -50,6 +50,7 @@ struct Node<'a> {
     session: &'a str,
     name: &'a str,
     caller: &'a str,
+    caption: Option<String>,
     parents: BTreeSet<String>,
     parent_turn: &'a str,
     ids: Vec<&'a str>,
@@ -63,7 +64,60 @@ struct Node<'a> {
     total: Totals,
     declared: bool,
 }
-fn key(r: &V, session: &str) -> String {
+// Titles are display-only metadata. Never infer one from prompts, files
+// or tool arguments, and never expose the full identifier as a label.
+pub(crate) fn display_title(raw: &str, id: &str) -> Option<String> {
+    let value = raw.trim();
+    if value.is_empty()
+        || value.chars().count() > 256
+        || value.chars().any(char::is_control)
+        || secret(value)
+        || value == id
+        || id.len() > 8 && value.contains(id)
+    {
+        return None;
+    }
+    Some(value.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+pub(crate) fn index_names(a: &V) -> V {
+    let wanted = rows(&a["sessions"])
+        .iter()
+        .filter_map(V::as_str)
+        .filter(|id| token(id))
+        .collect::<HashSet<_>>();
+    let mut output = BTreeMap::new();
+    // The local index is append-oriented. For a renamed thread the newest
+    // matching record wins. Ignore damaged lines and unrelated entries.
+    let mut resolved = HashSet::new();
+    for text in s(a, "text").lines().rev() {
+        if resolved.len() == wanted.len() {
+            break;
+        }
+        if text.len() > 8192 {
+            continue;
+        }
+        let Ok(meta) = serde_json::from_str::<V>(text.trim_start_matches('\u{feff}')) else {
+            continue;
+        };
+        let id = first(&meta, &["id", "thread_id"]);
+        if !wanted.contains(id) || !resolved.insert(id.to_owned()) {
+            continue;
+        }
+        if let Some(title) = display_title(
+            first(
+                &meta,
+                &["thread_name", "thread_title", "session_title", "title"],
+            ),
+            id,
+        ) {
+            output.insert(id.to_owned(), title);
+        }
+    }
+    json!(output)
+}
+
+pub(crate) fn key(r: &V, session: &str) -> String {
     let realm = if r["evidence"] == "declared" {
         first(r, &["principal", "peer", "via"])
     } else {
@@ -112,6 +166,22 @@ pub(crate) fn tree(a: &V) -> V {
         nodes
             .entry(owner.clone())
             .or_insert_with(|| note(r, session));
+        if let Some(name) = display_title(
+            first(
+                r,
+                &[
+                    "sessionTitle",
+                    "session_title",
+                    "thread_name",
+                    "thread_title",
+                ],
+            ),
+            session,
+        ) {
+            if let Some(node) = nodes.get_mut(&owner) {
+                node.caption = Some(name)
+            }
+        }
         let explicit = s(r, "parentSession");
         if !explicit.is_empty() && explicit != session {
             let pk = key(r, explicit);
@@ -253,7 +323,16 @@ pub(crate) fn tree(a: &V) -> V {
             "unknown"
         };
         let skills=n.skills.iter().map(|(name,c)|json!({"name":name,"called":c[0],"reference":c[1],"accessed":c[2],"loaded":c[3]})).collect::<Vec<_>>();
-        result.push(json!({"key":k,"actor":n.actor,"session":n.session,"parent":links.get(&k),"parentTurn":n.parent_turn,
+        let indexed = if n.actor == "codex" && !n.declared {
+            display_title(s(&a["index"], n.session), n.session)
+        } else {
+            None
+        };
+        let caption = indexed
+            .or(n.caption)
+            .or_else(|| display_title(s(&a["titles"], &k), n.session))
+            .unwrap_or_else(|| n.session.chars().take(8).collect());
+        result.push(json!({"key":k,"caption":caption,"actor":n.actor,"session":n.session,"parent":links.get(&k),"parentTurn":n.parent_turn,
             "agent":n.name,"caller":n.caller,"at":n.at,"first":n.first,"ids":n.ids,"skills":skills,
             "changes":n.total.dump(),"state":state,"declared":n.declared}));
     }

@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.2 · Desktop only**
+**0.20.3 · Desktop only**
 
 ## Local activity
 
-Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 1× to 1200×.
+Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 0.5× / 1× / 2×.
 
-[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
@@ -20,7 +20,7 @@ Open Graph view. The eye icon opens the panel. The scan button starts an inspect
 
 Inspections are read-only. Only repairs you choose change notes. You can undo each repair round. Protected paths start empty. Add the files or folders you need to protect in settings, one per line.
 
-Open playback and daily reports from the panel. Demo is available only in settings, runs once and resets at startup.
+Open playback and daily reports from the panel. Use the flask in the eye menu or the setting to run one test. Click again to stop. Completion and startup return to live mode. Camera lock lasts until you unlock it. Star size reflects both links and verified AI reads, writes and searches over seven days.
 
 ## Hosts and privacy
 

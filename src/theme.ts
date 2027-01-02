@@ -47,7 +47,8 @@ export function refreshTheme(host?: HTMLElement): void {
   for (const name of Object.keys(names)) {
     const key = name === "bright" && dark ? "--color-base-100" : name === "shade" && dark ? "--color-base-00" : names[name];
     const raw = (property: string) => resolve(style.getPropertyValue(property).trim());
-    const color = raw(key) ?? (name === "background" ? raw("--color-base-00") : name === "secondary" ? raw("--color-base-10") : undefined)
+    const accent=name==="cyan"||(!dark&&name==="blue") ? raw("--bbp-accent") : undefined;
+    const color = accent ?? raw(key) ?? (name === "background" ? raw("--color-base-00") : name === "secondary" ? raw("--color-base-10") : undefined)
       ?? resolve(name === "background" || name === "secondary" ? "Canvas" : style.color);
     if (color) {
       paints.set(name, color);

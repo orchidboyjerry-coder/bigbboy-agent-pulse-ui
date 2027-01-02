@@ -1,5 +1,12 @@
 import { plan } from "./pulseKernel";
 
+type EyeAction={target:boolean;interrupt:boolean};
+const noteActions=new WeakMap<Operation,EyeAction>();
+export function eyeAction(row:Operation){
+  let result=noteActions.get(row);
+  if(!result){result=plan<EyeAction>("trace-eye-action",row);noteActions.set(row,result)}
+  return result;
+}
 const verbs=new Map<string,boolean>();
 const running=new Map<string,boolean>();
 export function isWrite(op:string){if(!verbs.has(op))verbs.set(op,plan<{write:boolean}>("trace-flags",{op}).write);return verbs.get(op)!}
@@ -181,6 +188,8 @@ export class EvidenceLedger {
   get peersVersion(){return this.peerRevision}
   get(id:string){return this.rows.get(id)}
   reports(){return Array.from(this.peerRows.values())}
+  stars(){return new Map(Object.entries(this.run<Record<string,number>>("stars")))}
+  titles(){return this.run<Record<string,string>>("titles")}
   list(){
     if(this.closed)return [];
     this.cached??=this.run<string[]>("list").map(id=>this.rows.get(id)!);

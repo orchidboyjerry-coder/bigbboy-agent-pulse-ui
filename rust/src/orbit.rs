@@ -16,6 +16,36 @@ const H: usize = 8; // nodes, systems, zones, outer radius, scale, clock, speed,
 const Z: usize = 9; // index (-1 island), extent, distance/x, angle/y, omega/seed, vx, vy, x, y
 const N: usize = 7; // zone, radius/ox, angle/oy, omega (-1 detached group, -2 isolated), x, y, size
 
+// The topology pass owns undirected degree. Activity and zoom change more
+// often, so the renderer can update radii without rebuilding any orbits.
+fn star_base(unit: f64, links: usize, hub: bool) -> f64 {
+    let w = (links as f64).ln_1p();
+    let degree = w / (w + 2.);
+    let factor = if hub { 1.48 + 1.64 * degree } else { 0.62 + 0.53 * degree };
+    unit.clamp(7., 12.) * factor
+}
+
+#[no_mangle]
+pub extern "C" fn star_radius(base: f64, records: f64, zoom: f64) -> f64 {
+    let activity = records.max(0.).ln_1p();
+    let z = zoom.clamp(0.01, 16.);
+    let size = base * VISUAL * (1. + 0.38 * activity / (activity + 2.8));
+    // The native hit disc and the star share the same bound, in CSS pixels.
+    (size * z).clamp(1.8, 40.) / z
+}
+
+#[no_mangle]
+pub extern "C" fn eye_scale(zoom: f64) -> f64 {
+    // Retain a discernible iris when fitting a large vault.
+    let z = zoom.clamp(0.01, 8.);
+    (2.72 * z).hypot(0.46).min(14.)
+}
+
+#[no_mangle]
+pub extern "C" fn lens_width(width: f64, height: f64) -> f64 {
+    (width * 1.55).min(height * 1.75).clamp(860., 2060.)
+}
+
 struct Hub {
     index: usize,
     degree: usize,
@@ -465,30 +495,17 @@ pub extern "C" fn galaxy_build(n: usize, m: usize, clearance: f64) -> usize {
             for zone in zones.chunks_exact_mut(Z) {
                 zone[7..9].fill(f64::NAN);
             }
-            for (id, (&size, row)) in sizes.iter().zip(pts.chunks_exact_mut(N)).enumerate() {
+            for (id, row) in pts.chunks_exact_mut(N).enumerate() {
                 row[4..6].fill(f64::NAN);
-                let size = if size.is_finite() && size > 0. { size.min(scale) } else { d };
-                // Keep singleton physics and hit targets intact. Larger branch
-                // notes stand out even when the host reports a single size.
-                row[6] = if g.edges[id].is_empty() { size } else {
-                    let weight = (g.edges[id].len() - 1).min(6) as f64;
-                    (size * (0.87 + 0.20 * weight.sqrt())).min(d * 1.15)
-                };
+                row[6] = star_base(d, g.edges[id].len(), false);
             }
             let reach = clearance;
             let mut outer = reach;
             for (i, h) in picked.iter().enumerate() {
                 let extent = rings(i, h, &assigned[i], scale, pts);
-                // An understated taper gives a sense of depth without adding
-                // sprites. Both the hit box and the rendered disc use this size.
-                for &id in &assigned[i] {
-                    let p = id * N;
-                    let depth = unit(pts[p + 1] / extent);
-                    pts[p + 6] *= (1. - 0.13 * depth + 0.21 * (pts[p + 2] * 3. + depth * 9.).cos()).min(1.15 * d / pts[p + 6]);
-                }
                 let p = h.index * N;
                 pts[p] = i as f64;
-                pts[p + 6] = scale / 1.3 * h.factor() * BOOST;
+                pts[p + 6] = star_base(d, h.degree, true);
                 let mut orbit = reach + extent + d * 2.;
                 let at = i * Z;
                 if i > 0 {

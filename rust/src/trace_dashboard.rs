@@ -170,22 +170,68 @@ pub(crate) fn alert(r: &V, kind: &str, other: &str) -> V {
     }
     a
 }
-pub(crate) fn groups(alerts: &[V]) -> V {
+const WEEK_MS: i64 = 7 * 86_400_000;
+// The origin is independent of the oldest selected row. A narrow time
+// filter removes events, without magnifying the right end of the week.
+pub(crate) fn groups(alerts: &[V], now: i64) -> V {
+    let start = now - WEEK_MS;
     let mut by = BTreeMap::<&str, Vec<&V>>::new();
-    for a in alerts.iter().rev() {
+    for a in alerts.iter().rev().filter(|r| num(r, "at") >= start) {
         by.entry(s(a, "kind")).or_default().push(a)
     }
     let mut groups = Vec::new();
     for (kind, list) in by {
         let n = list.len();
-        let last = num(list[0], "at");
         let entries = list.iter().take(240).copied().collect::<Vec<_>>();
-        groups.push(
-            json!({"kind":kind,"count":n,"items":entries,"last":last,"clipped":entries.len()<n}),
-        );
+        // Keep exact positions for distinct events. Only dense lists need
+        // hourly groups. Aggregate marks retain their first and last times.
+        let mut times = BTreeMap::<i64, (i64, i64, usize)>::new();
+        for r in &list {
+            let time = num(r, "at").clamp(start, now);
+            let slot = if n > 240 {
+                (time - start) / 3_600_000
+            } else {
+                time
+            };
+            let item = times.entry(slot).or_insert((time, time, 0));
+            item.0 = item.0.min(time);
+            item.1 = item.1.max(time);
+            item.2 += 1;
+        }
+        let marks = times
+            .values()
+            .map(|&(first, last, count)| {
+                json!({
+                    "first":first,"last":last,"count":count,
+                    "pct":(last-start)as f64*100./WEEK_MS as f64
+                })
+            })
+            .collect::<Vec<_>>();
+        groups.push(json!({"kind":kind,"count":n,"items":entries,"last":num(list[0],"at"),"clipped":entries.len()<n,
+            "severity":if kind=="failed"{"failure"}else{"warning"},"marks":marks,"start":start,"end":now}));
     }
     groups.sort_by_key(|v| std::cmp::Reverse(num(v, "last")));
     V::Array(groups)
+}
+fn activity_badges(jobs: &[V]) -> V {
+    let mut actors = BTreeMap::<&str, BTreeMap<&str, usize>>::new();
+    for job in jobs {
+        let key = match (s(job, "state"), s(job, "op")) {
+            ("waiting", "approval") => "awaitApproval",
+            ("waiting", "input") => "awaitInput",
+            (state, _) => state,
+        };
+        *actors
+            .entry(s(job, "actor"))
+            .or_default()
+            .entry(key)
+            .or_default() += 1;
+    }
+    json!(actors
+        .into_iter()
+        .map(|(actor, entries)| json!({"actor":actor,
+        "states":entries.into_iter().map(|(key,n)|json!({"key":key,"n":n})).collect::<Vec<_>>() }))
+        .collect::<Vec<_>>())
 }
 fn ratio(v: f64, total: f64) -> f64 {
     if total <= 0. {
@@ -346,13 +392,13 @@ fn signals(selected: &[&V]) -> V {
     k.sort_by_key(|e| std::cmp::Reverse(num(e, "at")));
     json!({"devices":d,"skills":k,"quotas":by,"childCount":children.len()})
 }
-pub(crate) fn compose(summary: &V, selected: &[&V], alerts: &[V]) -> V {
+pub(crate) fn compose(summary: &V, selected: &[&V], alerts: &[V], now: i64) -> V {
     let mut head = signals(selected);
     head["hours"] = hours(&summary["hours"]);
     head["bars"] = actions(&summary["actors"]);
     head["notes"] = notes(&summary["files"]);
     head["usage"] = usage(&summary["usage"]);
-    head["groups"] = groups(alerts);
+    head["groups"] = groups(alerts, now);
     head["recent"] = json!(rows(&summary["visible"])
         .iter()
         .rev()
@@ -379,10 +425,36 @@ pub(crate) fn compose(summary: &V, selected: &[&V], alerts: &[V]) -> V {
         .collect::<Vec<_>>());
     head
 }
+// Role labels are supplied by the local roster. No role identifiers,
+// filenames or ordering assumptions are part of the public plugin.
+fn role_label(name: &str) -> (String, String) {
+    let Some((pos, c)) = name
+        .char_indices()
+        .find(|(_, c)| matches!(*c as u32,0x1f300..=0x1faff|0x2600..=0x27bf))
+    else {
+        return (String::new(), name.trim().to_owned());
+    };
+    let mut end = pos + c.len_utf8();
+    let mut join = false;
+    for ch in name[end..].chars() {
+        if join || ch == '\u{200d}' || ch == '\u{fe0f}' || matches!(ch as u32, 0x1f3fb..=0x1f3ff) {
+            end += ch.len_utf8();
+            join = ch == '\u{200d}';
+        } else {
+            break;
+        }
+    }
+    let label = format!("{} {}", &name[..pos], &name[end..])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (name[pos..end].to_owned(), label)
+}
 fn member(item: &V, now: i64) -> V {
     let name = s(item, "name");
     let active = num(item, "active");
-    json!({"name":name,"tone":tone(name),"unread":item["unread"],"active":item["active"],
+    let (icon, caption) = role_label(name);
+    json!({"name":name,"caption":caption,"icon":icon,"tone":tone(name),"unread":item["unread"],"active":item["active"],
         "recent":active>0&&(-5000..300000).contains(&(now-active))})
 }
 pub(crate) fn cards(input: &V) -> V {
@@ -417,7 +489,7 @@ pub(crate) fn cards(input: &V) -> V {
             let avatars=rows(&g["members"]).iter().map(|name|{
                 people.iter().find(|person|person["name"]==*name).cloned().unwrap_or_else(||member(&json!({"name":name}),now))
             }).collect::<Vec<_>>();
-            json!({"name":g["name"],"avatars":avatars,"found":avatars.len(),"members":g["membersCount"],"unread":g["unread"]})
+            json!({"name":g["name"],"avatars":avatars,"found":avatars.len(),"members":g["membersCount"]})
         }).collect::<Vec<_>>();
         let mut indicators = vec![];
         for (signal, label) in [
@@ -454,8 +526,7 @@ pub(crate) fn playback(a: &V) -> V {
         .as_f64()
         .filter(|n| n.is_finite())
         .unwrap_or(1.)
-        .round()
-        .clamp(1., 1200.);
+        .clamp(0.5, 1200.);
     let n = num(a, "size").max(0) as usize;
     if n == 0 {
         return json!(speed);
@@ -467,7 +538,7 @@ pub(crate) fn playback(a: &V) -> V {
         let end = times.last().copied().unwrap_or_default();
         let cursor = (a["cursor"].as_f64().unwrap_or(0.)
             + a["elapsed"].as_f64().unwrap_or_default().max(0.) * speed)
-            .min(end);
+            .clamp(times[0], end);
         let frame = times.partition_point(|&t| t <= cursor).saturating_sub(1);
         let wait = times
             .get(frame + 1)
@@ -475,9 +546,71 @@ pub(crate) fn playback(a: &V) -> V {
         json!({"frame":frame,"cursor":cursor,"delay":wait})
     })
 }
+// Windows reports cumulative CPU seconds. Compare only processes present in
+// both snapshots. Other desktop platforms already provide percentages.
+fn process_sample(a: &V) -> V {
+    let list = rows(&a["rows"]);
+    let prior = &a["prior"];
+    let at = num(a, "at");
+    let mut values = BTreeMap::new();
+    let mut delta = 0.;
+    let mut matched = false;
+    for r in list {
+        if let (Some(pid), Some(cpu)) = (r["pid"].as_u64(), r["cpu"].as_f64()) {
+            let key = pid.to_string();
+            if let Some(p) = prior["values"][&key].as_f64() {
+                delta += (cpu - p).max(0.);
+                matched = true;
+            }
+            values.insert(key, cpu);
+        }
+    }
+    let elapsed = at - num(prior, "at");
+    let percent = if a["windows"] != true && !values.is_empty() {
+        Some(values.values().sum::<f64>())
+    } else if elapsed <= 0 {
+        prior["percent"].as_f64()
+    } else if matched {
+        Some(delta * 100_000. / (elapsed as f64 * num(a, "cores").max(1) as f64))
+    } else {
+        None
+    };
+    let mut info = json!({"count":list.len()});
+    if let Some(cpu) = percent {
+        info["cpu"] = json!((cpu * 10.).round() / 10.)
+    }
+    for (key, to) in [("ram", "memory"), ("connections", "connections")] {
+        if let Some(t) = list.iter().map(|v| v[key].as_u64()).sum::<Option<u64>>() {
+            info[to] = json!(t);
+        }
+    }
+    if list.iter().any(|v| v["foreground"].is_boolean()) {
+        info["foreground"] = json!(list.iter().any(|v| v["foreground"] == true));
+    }
+    json!({"sample":{"at":at,"values":values,"percent":percent},"info":info})
+}
+
+fn note_action(r: &V) -> bool {
+    !s(r, "path").is_empty()
+        && meaningful(s(r, "op"))
+        && r["past"] != true
+        && r["joined"].is_null()
+        && r["ambiguous"] != true
+        && r["miss"] != true
+        && r["indirect"] != true
+        && (active(r) || r["state"] == "success")
+}
+
 pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
     Some(match op {
+        "trace-panel-layout" => json!({"icons":num(a,"needed")>num(a,"room"),
+            "filters":!matches!(s(a,"page"),"hosts"|"daily"|"sessionTree")}),
         "trace-cards" => cards(a),
+        "trace-process-sample" => process_sample(a),
+        "trace-eye-action" => {
+            json!({"target":note_action(a),"interrupt":note_action(a)&&matches!(s(a,"via"),"hook"|"session"|"codex")})
+        }
+        "trace-activity-badges" => activity_badges(rows(a)),
         "trace-channel" => channel(a),
         "trace-clock" => playback(a),
         "trace-quota-display" => usage(a),

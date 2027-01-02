@@ -691,7 +691,7 @@ pub(crate) fn query(a: &V, input: Vec<&V>) -> V {
   "sessions":sessions.len(),"children":children.len(),"peak":peak,"alerts":&alerts[cut..],"alertsTotal":count,
   "handoffs":handoffs,"attributedLines":changed,"visible":visible});
     if a["panel"] == true {
-        result["dashboard"] = crate::trace_dashboard::compose(&result, &selected, &alerts);
+        result["dashboard"] = crate::trace_dashboard::compose(&result, &selected, &alerts, now);
     }
     result
 }
@@ -718,5 +718,31 @@ pub(crate) fn growth(data: &[V]) -> V {
         hi = hi.max(count);
         values.push(count)
     }
-    json!({"min":lo,"max":hi,"points":values})
+    let start = data.first().map_or(0, |e| num(e, "at"));
+    let span = data.last().map_or(0, |e| num(e, "at") - start);
+    let height = |v| {
+        if hi == lo {
+            0.5
+        } else {
+            (hi - v) as f64 / (hi - lo) as f64
+        }
+    };
+    let xs: Vec<_> = data
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            if span > 0 {
+                (num(e, "at") - start) as f64 / span as f64
+            } else {
+                i as f64 / data.len().saturating_sub(1).max(1) as f64
+            }
+        })
+        .collect();
+    let ys: Vec<_> = values.iter().copied().map(height).collect();
+    let steps: Vec<_> = values
+        .iter()
+        .enumerate()
+        .filter_map(|(i, v)| (i == 0 || *v != values[i - 1]).then_some(i))
+        .collect();
+    json!({"min":lo,"max":hi,"points":values,"xs":xs,"ys":ys,"zero":height(0),"steps":steps})
 }

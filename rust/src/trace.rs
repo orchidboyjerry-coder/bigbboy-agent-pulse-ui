@@ -260,6 +260,25 @@ pub(crate) fn details(r: &mut V, x: &V) {
     }
 }
 fn provenance(r: &mut V, c: &V, x: &V) {
+    let session = s(r, "session");
+    if !session.is_empty() {
+        if let Some(title) = crate::trace_sessions::display_title(
+            first(
+                x,
+                &[
+                    "session_title",
+                    "sessionTitle",
+                    "thread_title",
+                    "thread_name",
+                    "threadName",
+                    "session_name",
+                ],
+            ),
+            session,
+        ) {
+            r["sessionTitle"] = json!(title);
+        }
+    }
     // Only the transport supplies the non-secret principal. A report cannot
     // set it, or select a different authenticated actor.
     let id = s(c, "principal");
@@ -607,6 +626,7 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
             &rows(a).iter().collect::<Vec<_>>()
         )),
         "trace-report" => crate::trace_report::make(a),
+        "trace-session-index" => crate::trace_sessions::index_names(a),
         "trace-sessions" => crate::trace_sessions::tree(a),
         "trace-stats" => history::stats(a),
         "trace-growth" => history::growth(rows(a)),

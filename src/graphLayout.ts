@@ -492,6 +492,9 @@ export class GalaxyMotion {
   private wakes = new Map<string, Float64Array>();
   private renderer: NativeGraphRendererLike | null = null;
 
+  // The vault supplies one immutable count map for all its graph views.
+  activity:ReadonlyMap<string,number>=new Map();
+  cssZoom?:number;
   private pendingGrab = false;
   public grab: { id: string; node: NativeGraphNodeLike; x: number; y: number } | null = null;
 
@@ -609,7 +612,9 @@ export class GalaxyMotion {
     const self = this;
     const read = function () {
       const ns = self.renderer?.nodeScale;
-      return typeof ns === "number" && ns > 0 ? value * GALAXY_VISUAL / ns : value;
+      const zoom = self.cssZoom ?? self.renderer?.scale ?? 1;
+      const radius = kernel().star_radius(value, self.activity.get(id) ?? 0, zoom);
+      return typeof ns === "number" && ns > 0 ? radius / ns : radius;
     };
     n.getSize = read;
     this.sizes.set(id, { node: n, orig, hadOwn, read });

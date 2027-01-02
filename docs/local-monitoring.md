@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.2
+# Local activity in BigBBoy Agent Pulse UI 0.20.3
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -124,3 +124,13 @@ The time-ordered history merges multiple signals for one operation. The same loc
 The existing community plugin ID stays `bigbboy-agent-pulse-ui`. Use the standard three release assets in one plugin directory. Turn off integrations before a manual rollback. Disable the plugin, restore your backed-up release assets and settings, then enable the previous version. Keep a separate copy of user-saved reports or recordings.
 
 See [Obsidian developer policies](https://docs.obsidian.md/Developer%20policies), [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin%20guidelines) and the [embedded dependency notices](../rust/THIRD_PARTY_NOTICES.txt).
+
+## Reading the graph and history
+
+Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock. Motion settings that request reduced animation also disable release momentum.
+
+The graph uses distinct adjacent nodes and seven days of successful, attributed reads, writes and targeted searches. The journal excludes duplicates, misses, unknown sources and unresolved paths from this measure. A vessel needs an actual visible Markdown note. Its caption identifies the action. Unlocated work remains visible in the activity panel.
+
+The session tree uses explicit titles when available. For the default Codex sessions directory, opening the tree may read the local session_index.jsonl metadata for matching IDs. Titles stay in memory. The fallback is the first eight characters. Use the copy icon to put the full identifier on the clipboard.
+
+The panel refreshes on journal and host changes. Alerts show the preceding seven days, even with a shorter filter. Hover over a mark for its timestamp and count. Dense groups above 240 records use hourly marks. Only the latest 240 details expand. Growth replay provides 0.5×, 1× and 2× playback.

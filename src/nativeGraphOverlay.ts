@@ -1,5 +1,6 @@
+import {lineCaption} from "./operationVessels";
 import {isWrite,type OperationMonitor} from "./operationMonitor";
-import {productName,type Operation} from "./evidenceLedger";
+import {eyeAction,productName,type Operation} from "./evidenceLedger";
 import {tr as pulseText} from "./operationI18n";
 import {activityReport} from "./operationReport";
 import { kernel, floats } from "./pulseKernel";
@@ -127,6 +128,7 @@ import {
 import {
   GraphPhysicsOptions,
   NativeGraphRendererLike,
+  NativeGraphNodeLike,
   EyeballZones,
   NativeNodeAmbientFloat,
   NativeNodeLabels,
@@ -169,6 +171,7 @@ export interface OverlayManagerCallbacks {
   getSettings: () => ConstellationSettings;
   saveSettings: () => Promise<void>;
   onActivityChange: () => void;
+  onToggleTest?: () => void;
   onStopDemo?: () => void;
   isTestLoopRunning: () => boolean;
   onApplyPreset: (preset: GraphLayoutPreset | "restore") => void;
@@ -424,11 +427,14 @@ class GraphLeafOverlay {
     event.stopPropagation();
     event.preventDefault();
   };
-  private eyeballFollowLocked = false;
+  // The vault owns this preference. Camera offsets and gestures belong to the leaf.
+  private get eyeballFollowLocked() { return this.manager.getSettings().eyeFollowLocked === true; }
   private eyeballFollowVelX = 0;
   private eyeballFollowVelY = 0;
   private eyeballFollowLastPerf = 0;
   private manualPanStartPt: ScreenPoint | null = null;
+  private motionSample?: {pointer:number; x:number; y:number; at:number; vx:number; vy:number; moving:boolean};
+  private coast?: {node?:NativeGraphNodeLike; at:number; vx:number; vy:number; gap:number};
   private hostPointerDownHandler: (e: PointerEvent) => void;
   private hostPointerMoveHandler: (e: PointerEvent) => void;
   private hostPointerUpHandler: (e: PointerEvent) => void;
@@ -451,6 +457,7 @@ class GraphLeafOverlay {
     this.ctx = this.canvasEl.getContext("2d");
     this.renderer = new BeamRenderer();
     this.codexJellyfish = new CodexJellyfishRenderer();
+    this.codexJellyfish.setFollowLocked(this.eyeballFollowLocked, true);
 
     this.dock = new DockPanel(this.hostEl, {
       getVersion: () => this.manager.getVersion(),
@@ -469,6 +476,7 @@ class GraphLeafOverlay {
       isPresentationMode: () => this.manager.isPresentationMode(),
       isFrozen: () => this.manager.isFrozen(),
       onScan: () => void this.scanNow(),
+      onToggleTest: () => this.manager.toggleTest(),
       onOperations:this.manager.monitor ? ()=>this.manager.monitor?.open():undefined,
       onTogglePresentationMode: () => this.manager.togglePresentationMode(),
       onSetDockSide: (side) => void this.manager.setDockSide(side),
@@ -490,12 +498,11 @@ class GraphLeafOverlay {
       onToolbarPosition: position => this.manager.setToolbarPosition(position),
       onDockModeChanged: () => this.wakeLoop(),
       onToggleAuditSubFlag: (sub) => void this.manager.toggleAuditSubFlag(sub),
-      isFollowingBot: id => !this.botFollowPaused && this.manager.getSettings().followBotId === id,
+      isFollowingBot: id => !this.eyeballFollowLocked && !this.botFollowPaused && this.manager.getSettings().followBotId === id,
       onToggleFollowBot: id => {
         // Manual navigation pauses only this leaf. One click restores it
         // without changing the selection on another open graph.
         if (this.botFollowPaused && this.manager.getSettings().followBotId === id) {
-          this.releaseEyeballFollow();
           this.botFollowPaused = false;
           this.dock.syncDomState();
           this.wakeLoop();
@@ -594,6 +601,7 @@ class GraphLeafOverlay {
     this.hostPointerUpHandler = (e: PointerEvent) => this.handleHostPointerUp(e);
     this.hostWheelHandler = (e) => {
       if ((e.target as Element | null)?.closest?.(`.t1p-dock, .t1p-popover, ${CHROME_EXCLUSION}, .t1p-bottom, .t1p-hover-card, .graph-controls`)) return;
+      this.cancelCoast();
       this.noteManualViewport();
     };
     this.hostEl.addEventListener("click", this.hostClickHandler);
@@ -982,14 +990,12 @@ class GraphLeafOverlay {
   private noteManualViewport(): void {
     this.viewportClaimed = true;
     this.botFollowPaused = true;
-    this.releaseEyeballFollow();
   }
 
   public fitGraphToViewport(rebalanceNodes: boolean): boolean {
     if (this.destroyed || (!rebalanceNodes && (this.viewportClaimed || this.eyeballFollowLocked ||
         (!!this.lastFollowBot && !this.botFollowPaused)))) return false;
     if (rebalanceNodes) {
-      this.releaseEyeballFollow();
       this.botFollowPaused = true;
       this.viewportClaimed = false;
     }
@@ -1357,7 +1363,7 @@ class GraphLeafOverlay {
       (!this.botFollowPaused && this.botFollowNode ? this.lastCoords.get(this.botFollowNode) : null);
     const m = this.frameCanvasMetrics;
     const r = (this.leaf.view as { renderer?: NativeGraphRendererLike })?.renderer;
-    if (frozen || !target || !m || !r || typeof r.panX !== "number" || typeof r.panY !== "number" ||
+    if (frozen || this.motionSample?.moving || this.coast || !target || !m || !r || typeof r.panX !== "number" || typeof r.panY !== "number" ||
         !Number.isFinite(r.panX + r.panY + target.x + target.y)) {
       this.lockedEyeOffset = null;
       this.eyeballFollowLastPerf = 0;
@@ -1422,6 +1428,7 @@ class GraphLeafOverlay {
     }
     const effPerf = this.frozenPerfNow ?? perfNow;
 
+    this.stepCoast(perfNow, frozen);
     const fieldWidth = this.gargantua.baseWidth(this.lastCanvasWidth, this.lastCanvasHeight);
     if (fieldWidth !== this.gargantuaFieldWidth) {
       this.gargantuaFieldWidth = fieldWidth;
@@ -1430,6 +1437,8 @@ class GraphLeafOverlay {
       this.nodeFloat.setGalaxy(true, field.rx);
       (this.leaf.view as unknown as { renderer?: NativeGraphRendererLike })?.renderer?.changed?.();
     }
+    if (this.manager.monitor) this.nodeFloat.galaxy.activity = this.manager.getNodeHeatMap();
+    this.nodeFloat.galaxy.cssZoom = this.readGraphScale();
     const nodeFloating = this.nodeFloat.step(this.leaf, effPerf, frozen);
     if (!this.galaxyFitted && this.nodeFloat.galaxy.outerRadius() > 0) {
       this.galaxyFitted = true;
@@ -1446,7 +1455,7 @@ class GraphLeafOverlay {
     const isDarkTheme = this.frameDark = this.detectDarkTheme();
     this.hostEl.classList.toggle("t1p-bg-dark", isDarkTheme);
     // One scale read per frame: follow-pan only changes pan, never zoom.
-    const frameGraphScale = this.readGraphScale();
+    const frameGraphScale = this.nodeFloat.galaxy.cssZoom;
     const demo = this.manager.isTestLoopRunning();
     if (demo && !frozen && !this.manager.isReplaying()) this.refreshDemoViewport(effPerf);
 
@@ -1469,11 +1478,15 @@ class GraphLeafOverlay {
     const duty=this.manager.monitor?.eye;
     const live=duty && !this.manager.isTestLoopRunning() && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
       (duty.ongoing.length>0 || (!!duty.completed && duty.until>nowMs));
-    this.codexJellyfish.operationInput=live?{jobs:duty.ongoing,recent:duty.until>nowMs?duty.completed:undefined,
+    const anchored=(r:Operation)=>!!r.path && eyeAction(r).target &&
+      coords.has(r.path) && this.visibleNote(r.path,coords.get(r.path)!);
+    this.codexJellyfish.operationInput=live?{jobs:duty.ongoing.filter(anchored),language:settings.language,
+      recent:duty.until>nowMs&&duty.completed&&anchored(duty.completed)?duty.completed:undefined,
       coords,width:this.lastCanvasWidth,height:this.lastCanvasHeight,reduced:!!this.motionPreference?.matches}:undefined;
     const discovery = live?undefined:this.discoveryCue(effPerf, coords);
     const hasJellyStep = this.codexJellyfish.step({
       discovery,
+      realNode:this.realNode,
       patrolNodeIds,
       cameraOrigin: this.frameOrigin,
       perfNow: effPerf,
@@ -1549,7 +1562,6 @@ class GraphLeafOverlay {
       this.lastFollowNote = this.botFollowNode = "";
       this.botFollowPaused = false;
       this.eyeballFollowVelX = this.eyeballFollowVelY = 0;
-      if (followId && this.eyeballFollowLocked) this.releaseEyeballFollow();
     }
     if (followId && !this.eyeballFollowLocked && !frozen) {
       const fs = this.manager.getActiveSessions().get(followId);
@@ -1883,7 +1895,10 @@ class GraphLeafOverlay {
   }
 
   private toggleEyeballFollow(): void {
-    this.eyeballFollowLocked = !this.eyeballFollowLocked;
+    this.manager.toggleEyeLock();
+  }
+
+  public syncEyeLock(): void {
     this.lockedEyeOffset = null;
     this.botFollowPaused = true;
     this.viewportClaimed = true;
@@ -1918,23 +1933,11 @@ class GraphLeafOverlay {
     return this.eyeballFollowLocked;
   }
 
-  /** Exit eyeball camera follow (manual pan/drag, wheel zoom, Escape, re-click). */
-  public releaseEyeballFollow(): void {
-    if (!this.eyeballFollowLocked) return;
-    this.eyeballFollowLocked = false;
-    this.eyeballFollowVelX = 0;
-    this.eyeballFollowVelY = 0;
-    this.codexJellyfish.setFollowLocked(false);
-    this.wakeLoop();
-  }
-
-  public resetEyeballFollow(): void {
-    this.eyeballFollowLocked = false;
-    this.eyeballFollowVelX = 0;
-    this.eyeballFollowVelY = 0;
-    this.codexJellyfish.setFollowLocked(false, true);
+  public resetEyeCamera(): void {
+    this.lockedEyeOffset = null;
+    this.eyeballFollowLastPerf = 0;
+    this.eyeballFollowVelX = this.eyeballFollowVelY = 0;
     this.scheduleTimeout(() => void this.refreshAmbientHealth(true), 900);
-
     this.wakeLoop();
   }
 
@@ -1944,6 +1947,7 @@ class GraphLeafOverlay {
 
   public destroy(): void {
     this.destroyed = true;
+    this.cancelCoast();
     this.nativeNodeLabels.reset();
     this.graphLinks.reset();
     if (this.nodesDimmed) {
@@ -2309,7 +2313,7 @@ class GraphLeafOverlay {
   }
 
   private showTentacleHoverCard(
-    tent: { nodeId: string; label: string; mode: string; dashed: boolean },
+    tent: { nodeId: string; label: string; mode: string; dashed: boolean; action?:string },
     mx: number,
     my: number
   ): void {
@@ -2319,14 +2323,14 @@ class GraphLeafOverlay {
     this.hoverCardEl.empty();
     const head = this.hoverCardEl.createDiv({ cls: "t1p-hc-head" });
     head.createSpan({ cls: "t1p-hc-title", text: tent.label });
-    const tagTxt =
+    const tagTxt = tent.action ?? (
       tent.mode === "read"
         ? getFeatureStrings(this.getLang()).tentacleRead
         : tent.mode === "write"
           ? getFeatureStrings(this.getLang()).tentacleWrite
           : tent.mode === "amber"
             ? getFeatureStrings(this.getLang()).tentacleExternal
-            : getFeatureStrings(this.getLang()).tentacleError;
+            : getFeatureStrings(this.getLang()).tentacleError);
     head
       .createDiv({ cls: "t1p-hc-badges" })
       .createSpan({ cls: `t1p-hc-tag ${tent.mode === "error" ? "is-danger" : ""}`, text: tagTxt });
@@ -2988,6 +2992,7 @@ class GraphLeafOverlay {
     const y = e.clientY - rect.top;
 
     if (this.plainDrag && this.plainDrag.pointer !== e.pointerId) return;
+    this.cancelCoast();
     this.endPlainGrab();
     // Use the actual projected disc, including enlarged hub hit areas.
     // Do not consume a click, a native shortcut or a pan on empty space.
@@ -3003,7 +3008,42 @@ class GraphLeafOverlay {
       }
     }
     this.manualPanStartPt = !this.codexJellyfish.hitTest(x, y) ? { x, y } : null;
+    this.motionSample=this.manualPanStartPt && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.pointerType!=="touch"||e.isPrimary)
+      ? {pointer:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,vx:0,vy:0,moving:false}:undefined;
     this.gargantuaDownPt = { x, y };
+  }
+
+  private samplePointer(e: PointerEvent){
+    const p=this.motionSample;
+    if(!p||p.pointer!==e.pointerId)return;
+    const v=floats(2);
+    kernel().drag_sample(p.vx,p.vy,e.clientX-p.x,e.clientY-p.y,e.timeStamp-p.at);
+    p.vx=v[0];p.vy=v[1];p.x=e.clientX;p.y=e.clientY;p.at=e.timeStamp;p.moving=true;
+  }
+
+  private cancelCoast(){
+    if(this.coast?.node && this.coast.node===this.nodeFloat.galaxy.grab?.node)this.nodeFloat.galaxy.releaseGrab();
+    this.coast=undefined;
+  }
+
+  private stepCoast(now:number,frozen:boolean){
+    const c=this.coast;
+    if(!c)return;
+    const v=floats(4);
+    if(frozen||this.motionPreference?.matches||!kernel().drag_coast(c.vx,c.vy,now-c.at,c.gap)){
+      this.cancelCoast();return;
+    }
+    const [dx,dy,vx,vy]=v;
+    c.vx=vx;c.vy=vy;c.at=now;c.gap=0;
+    if(c.node){
+      const g=this.nodeFloat.galaxy,grip=g.grab,zoom=this.graphWorldToCssScale();
+      if(!grip || grip.node!==c.node || !g.grabAt(grip.id,grip.x+dx/zoom,grip.y+dy/zoom))this.cancelCoast();
+    }else{
+      const r=this.graphRenderer(),m=this.frameCanvasMetrics;
+      if(!r||!m||r.panX==null||r.panY==null){this.cancelCoast();return}
+      r.panX+=dx*m.bufferRatio;r.panY+=dy*m.bufferRatio;
+      r.changed?.();
+    }
   }
 
   private handleHostPointerMove(e: PointerEvent): void {
@@ -3024,6 +3064,7 @@ class GraphLeafOverlay {
         ? {x: (x + drag.dx - origin.x) / scale, y: (y + drag.dy - origin.y) / scale}
         : this.screenToGraphWorld({ x: x + drag.dx, y: y + drag.dy });
       if (pt && this.nodeFloat.galaxy.grabAt(drag.id, pt.x, pt.y)) {
+        this.samplePointer(e);
         if (!drag.moving) {
           drag.moving = true;
           this.noteManualViewport();
@@ -3038,11 +3079,17 @@ class GraphLeafOverlay {
       }
       return;
     }
+    if(this.motionSample && this.motionSample.pointer!==e.pointerId)return;
+    if (this.motionSample?.moving) {
+      if(!(e.buttons&1)){this.abortNodeDrag();return}
+      this.samplePointer(e);
+    }
     if (this.manualPanStartPt) {
       const rect = this.hostEl.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      if (Math.hypot(mx - this.manualPanStartPt.x, my - this.manualPanStartPt.y) > 8) {
+      if (Math.hypot(mx - this.manualPanStartPt.x, my - this.manualPanStartPt.y) > 4) {
+        this.samplePointer(e);
         this.noteManualViewport();
         this.manualPanStartPt = null;
       }
@@ -3076,14 +3123,16 @@ class GraphLeafOverlay {
     this.plainDrag = undefined;
     if (!drag?.moving) return;
     this.blockDragClick = true;
-    this.nodeFloat.galaxy.releaseGrab();
+    if(!this.coast?.node)this.nodeFloat.galaxy.releaseGrab();
     const canvas = this.nativeGraphCanvas();
     if (canvas?.hasPointerCapture?.(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
   }
 
   private abortNodeDrag = (event?: Event):void => {
-    const active = this.plainDrag?.pointer;
+    const active = this.plainDrag?.pointer ?? this.motionSample?.pointer;
     if (active != null && event?.type === "pointercancel" && (event as PointerEvent).pointerId !== active) return;
+    this.motionSample=undefined;
+    this.cancelCoast();
     this.endPlainGrab();
     this.manualPanStartPt = null;
     this.gargantuaDownPt = null;
@@ -3092,6 +3141,14 @@ class GraphLeafOverlay {
   private handleHostPointerUp(e: PointerEvent): void {
     if (this.plainDrag && this.plainDrag.pointer !== e.pointerId) return;
     const plain = this.plainDrag;
+    const p=this.motionSample;
+    if(p&&p.pointer!==e.pointerId)return;
+    this.motionSample=undefined;
+    if(p?.moving&&!this.motionPreference?.matches&&!this.manager.isFrozen()){
+      this.coast={node:plain?.moving?this.nodeFloat.galaxy.grab?.node:undefined,
+        at:performance.now(),gap:e.timeStamp-p.at,vx:p.vx,vy:p.vy};
+      this.wakeLoop();
+    }
     if (plain?.moving) this.suppressNodeClickForRelease(e);
     if (plain?.moving && !this.nodeFloat.galaxy.grab) { this.abortNodeDrag(); return; }
     this.endPlainGrab();
@@ -3125,7 +3182,7 @@ class GraphLeafOverlay {
   private v24LegendSig = "";
 
   /** Live graph renderer (nodes + camera), or null. */
-  private graphRenderer(): { scale?: number; panX?: number; panY?: number } | null {
+  private graphRenderer(): NativeGraphRendererLike | null {
     try {
       return (this.leaf.view as unknown as { renderer?: { scale?: number; panX?: number; panY?: number } })?.renderer ?? null;
     } catch {
@@ -3248,13 +3305,13 @@ class GraphLeafOverlay {
     const R = this.codexJellyfish.getEyeballScreenRadius() || EYEBALL_RADIUS;
     for (const p of h.paths) {
       const pt = coords.get(p);
-      if (!pt) continue;
-      const body = this.v25BodyR(p) + 2;
+      if (!pt||!this.visibleNote(p,pt)||!kernel().graph_visible(eye.x,eye.y,this.lastCanvasWidth,this.lastCanvasHeight)) continue;
+      const body = this.v25BodyR(p);
       const ends = trimEnds(eye, pt, R * 0.8, body);
       if (!ends) continue;
       const live = this.v25Budget.take();
       const tnow = live ? performance.now() : 0;
-      // Section 20: extend 0.18s from the root, retract along the same curve in the last 0.22s.
+      // The contact stays anchored throughout its fade.
       const el = Math.max(0, now - h.at);
       const idx = h.paths.indexOf(p);
       let reach = vesselExtendEase((el - idx * VESSEL_STAGGER_MS) / VESSEL_EXTEND_MS);
@@ -3266,7 +3323,10 @@ class GraphLeafOverlay {
         a = vesselRetractAlpha(ru);
       }
       if (reach <= 0.005) continue;
-      drawVessel(ctx, { pts: vesselCurve(ends[0], ends[1], "heal", tnow, p.length, reach), style: "heal", dark, width: vesselWidth(R), alpha: a, now: tnow, seed: p.length, reach, concurrent: h.paths.length });
+      const pts=vesselCurve(ends[0],ends[1],"heal",0,p.length);
+      drawVessel(ctx,{pts,style:"heal",dark,width:vesselWidth(R),alpha:a*reach,now:tnow,seed:p.length,forks:0});
+      lineCaption(ctx,pts[12],coreText(this.getLang(),"healAction"),ink("green"),a*reach,
+        {center:eye,radius:R,tip:pt,body,width:this.lastCanvasWidth,height:this.lastCanvasHeight});
       this.nodeSignals.add(p,Action.Heal);
       if (reach >= 0.999) drawHealWrap(ctx, pt, body, eye, dark, a, tnow);
       // Section 22: the touch flash starts once the vessel is fully extended and plays its full 0.32s.
@@ -4253,7 +4313,14 @@ class GraphLeafOverlay {
   }
 
   /** Rendered CSS radius of each native graph node circle (for zoom-adaptive markers). */
+  private hiddenNodes = new Set<string>();
+  private realNode = (id:string) => !this.hiddenNodes.has(id) && this.manager.markdownFile(id)?.path===id;
+  private visibleNote(id:string,pt:ScreenPoint){
+    return this.realNode(id) && !!kernel().graph_visible(pt.x,pt.y,this.lastCanvasWidth,this.lastCanvasHeight);
+  }
+
   private readNodeRadii(): Map<string, number> {
+    this.hiddenNodes.clear();
     const out = new Map<string, number>();
     try {
       const renderer = (
@@ -4284,6 +4351,7 @@ class GraphLeafOverlay {
       for (const n of renderer.nodes) {
         if (!n || typeof n.id !== "string" || !n.circle) continue;
         const c = n.circle;
+        if(c.visible===false || (c as {alpha?:number}).alpha===0)this.hiddenNodes.add(n.id);
         let diameterPx: number | null = null;
         // A hidden circle (off-screen) may keep a stale transform/size.
         // Use the node's own size instead: world radius = getSize() * nodeScale.
@@ -4815,7 +4883,7 @@ class GraphLeafOverlay {
       const nV = this.patrolInspectNodes.length;
       this.patrolInspectNodes.forEach((id, i) => {
         const pt = coords.get(id);
-        if (!pt) return;
+        if (!pt||!this.visibleNote(id,pt)||!kernel().graph_visible(brain.x,brain.y,this.lastCanvasWidth,this.lastCanvasHeight)) return;
         const mo = yieldMs >= 0
           ? (() => { const g = vesselGroupReach(i, nV, 0, yieldMs, this.patrolYield ? this.patrolYield.reach : 1); return { reach: g.reach, alpha: g.alpha }; })()
           : this.patrolVesselMotion(i, nV, now);
@@ -4831,8 +4899,8 @@ class GraphLeafOverlay {
         const rim = Math.min(0.88 * R, dist * 0.5);
         const p0 = { x: brain.x + ux * rim, y: brain.y + uy * rim };
         const bodyR = this.v25BodyR(id);
-        const p3 = { x: pt.x - ux * (bodyR + 2), y: pt.y - uy * (bodyR + 2) };
-        const pts = vesselCurve(p0, p3, "patrol", perfNow, i, Math.max(0.02, ease));
+        const p3 = { x: pt.x - ux * bodyR, y: pt.y - uy * bodyR };
+        const pts = vesselCurve(p0, p3, "patrol", 0, i);
         const result = this.patrolNodeResult.get(id);
         const res = result && this.patrolInspectStartedAt && result.at >= this.patrolInspectStartedAt ? result : null;
         const problem = !!res && res.kind !== "green";
@@ -4848,18 +4916,21 @@ class GraphLeafOverlay {
           ctx.strokeStyle=ink(problem?"red":"cyan");ctx.lineWidth=1.7;
           ctx.beginPath();ctx.arc(pt.x,pt.y,bodyR+6+(1-ease)*8,a,a+Math.PI*1.65);ctx.stroke();
           ctx.restore();
-        }else drawVessel(ctx, {
+        }else {
+          drawVessel(ctx, {
           pts,
           style: "patrol",
           dark: isDark,
           width: vesselWidth(R),
-          alpha: vAlpha,
-          now: perfNow,
-          seed: i,
-          reach: Math.max(0.02, ease),
+          alpha:vAlpha*ease,
+          now:perfNow,
+          seed:i,forks:0,
           palette: problem ? vesselPalette("error", isDark) : undefined,
-          concurrent: nV,
-        });
+          concurrent:nV,
+          });
+          lineCaption(ctx,pts[12],coreText(this.getLang(),"scanShort"),ink(problem?"red":"cyan"),vAlpha*ease,
+            {center:brain,radius:R,tip:pt,body:bodyR,width:this.lastCanvasWidth,height:this.lastCanvasHeight});
+        }
         if (ease >= 0.999 && yieldMs < 0 && (this.patrolPhase === "extend" || this.patrolPhase === "check")) {
           // Section 22: the touch flash plays its full 0.32s, continuing into the check phase.
           const extDur = VESSEL_EXTEND_MS + i * VESSEL_STAGGER_MS;
@@ -5355,17 +5426,6 @@ export class NativeGraphOverlayManager {
             return;
           }
         }
-        let releasedFollow = false;
-        for (const ov of this.overlays.values()) {
-          if (ov.isEyeballFollowLocked()) {
-            ov.releaseEyeballFollow();
-            releasedFollow = true;
-          }
-        }
-        if (releasedFollow) {
-          e.preventDefault();
-          return;
-        }
         if (this.presentationMode) {
           this.setPresentationMode(false);
         } else if (this.focusedBotId) {
@@ -5433,7 +5493,7 @@ export class NativeGraphOverlayManager {
       const lead=ongoing[0]??recent;
       if(lead){
         const items=ongoing.length?ongoing:[lead];
-        const goal=items.flatMap(j=>j.path&&this.app.vault.getAbstractFileByPath(j.path)?
+        const goal=items.flatMap(j=>j.path&&eyeAction(j).target&&this.markdownFile(j.path)?.path===j.path?
           [{query:j.path,mode:"amber" as const,dashed:true,label:productName(j.actor)+" · "+basenameOf(j.path)}]:[]);
         const sig:CodexJellyfishSignal={taskId:lead.id,threadId:lead.session,observerName:productName(lead.actor),targets:goal,
           state:!ongoing.length?"complete":lead.state==="waiting"?"waiting":isWrite(lead.op)?"writing":lead.op==="read"?"reading":lead.op==="command"?"command":"thinking",
@@ -5736,13 +5796,9 @@ export class NativeGraphOverlayManager {
 
   public getNodeHeatMap(): Map<string, number> {
     if(!this.monitor)return this.store.getNodeHeatMap();
-    if(Date.now()-this.pulseHeatAt>3000){
+    if(!this.pulseHeatAt || Date.now()-this.pulseHeatAt>60000){
       this.pulseHeatAt=Date.now();
-      this.pulseHeat.clear();
-      for(const e of this.monitor.book.list()){
-        if(!e.path||e.state!=="success"||!["correlated","direct"].includes(e.evidence)||!(isWrite(e.op)||["read","open","image","search"].includes(e.op)))continue;
-        this.pulseHeat.set(e.path,(this.pulseHeat.get(e.path)??0)+1);
-      }
+      this.pulseHeat=this.monitor.book.stars();
     }
     return this.pulseHeat;
   }
@@ -6228,9 +6284,18 @@ export class NativeGraphOverlayManager {
     for (const ov of this.overlays.values()) ov.expandDock();
   }
 
+  public toggleTest(): void { this.cb.onToggleTest?.(); }
+
+  public toggleEyeLock(): void {
+    const prefs = this.getSettings();
+    prefs.eyeFollowLocked = !prefs.eyeFollowLocked;
+    for (const ov of this.overlays.values()) ov.syncEyeLock();
+    void this.saveSettings();
+  }
+
   public resetEyeballView(): void {
     for (const overlay of this.overlays.values()) {
-      overlay.resetEyeballFollow();
+      overlay.resetEyeCamera();
     }
     this.fitAllGraphs(true);
   }

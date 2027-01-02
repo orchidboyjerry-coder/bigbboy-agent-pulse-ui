@@ -203,7 +203,7 @@ test("22 · Claude Code, Gemini CLI and Cursor adapters handle split bytes, repl
   assert.equal(j.summary().usage.total,13);assert.doesNotMatch(JSON.stringify(j.receipts()),/界/);
 });
 test("24 · speed follows elapsed timestamps, preserving all original events and ties",()=>{
-  for(const speed of [1,1200]){
+  for(const speed of [0.5,1,2,1200]){
     let clock=0;
     const player=Object.assign(Object.create(m.OperationReplay.prototype),{rows:[0,500,500,1200000].map((at,id)=>({at,id})),
       frame:0,anchor:0,cursor:0,speed,now:()=>clock,draw(){},coverage:{setText(){}}});

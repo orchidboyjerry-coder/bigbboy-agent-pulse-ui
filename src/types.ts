@@ -9,7 +9,7 @@ export interface ToolbarPosition {
   edge: "top" | "right" | "bottom" | "left";
   offset: number;
 }
-export type DemoOrigin = "settings";
+export type DemoOrigin = "settings" | "orb";
 export type GraphLayoutPreset = "tribal" | "compact";
 
 export type AgentActivityState =
@@ -91,6 +91,7 @@ export interface ConstellationSettings {
   auditShowBloated?: boolean;
   hideColorLegend?: boolean;
   followBotId?: string;
+  eyeFollowLocked?: boolean;
   massDeletionPct?: number;
   oscillationThreshold?: number;
   staleDays?: number;
@@ -339,6 +340,7 @@ export const DEFAULT_SETTINGS: ConstellationSettings = {
   auditShowBloated: true,
   hideColorLegend: false,
   followBotId: "",
+  eyeFollowLocked: false,
   massDeletionPct: 50,
   oscillationThreshold: 5,
   staleDays: 30,

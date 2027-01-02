@@ -11,7 +11,7 @@ const bundle = await build({
 const { DockPanel } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text +
   "\n//# sourceURL=dock-shortcuts.mjs").toString("base64"));
 
-test("R18 panel keeps graph fit and one health view, with no path to dispatch or start demo", () => {
+test("Panel exposes the manual test, graph fit and one health view without dispatch", () => {
   const calls = [];
   const panel = Object.assign(Object.create(DockPanel.prototype), {
     cb: {
@@ -23,5 +23,5 @@ test("R18 panel keeps graph fit and one health view, with no path to dispatch or
     setPanelOpen(value) { assert.equal(value, false); }
   });
   for (const key of ["fit","test","monitor","healthCenter"]) panel.handleOrbAction(key);
-  assert.deepEqual(calls, ["fit","health"]);
+  assert.deepEqual(calls, ["fit","demo","health"]);
 });

@@ -47,6 +47,7 @@ export function usageChart(el:HTMLElement,m:OperationMonitor,data:UsageView){
   }
   if(data.points.length){
     const table=area.createEl("details",{cls:"bbp-usage-table"});
+    table.dataset.bbpKey="usage";
     table.createEl("summary",{text:t("byDate")});
     for(const point of data.points){
       const row=table.createDiv();

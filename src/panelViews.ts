@@ -10,7 +10,7 @@ type Hour={hour:number;n:number|null;height:number};
 type Share={id:string;n:number;share:number};
 type Skill={actor:string;name:string;called?:number;reference?:number;accessed?:number;loaded?:number};
 type Device={actor:string;location:string;device:string;collaborator:string;automation:string;count:number;at:number;evidence:string;id:string};
-type AlertGroup={kind:string;count:number;items:TraceAlert[];clipped:boolean};
+type AlertGroup={kind:string;count:number;items:TraceAlert[];clipped:boolean;severity:"failure"|"warning";start:number;end:number;marks:{pct:number;first:number;last:number;count:number}[]};
 type Bar={id:string;tone:number;total:number;parts:{key:string;n:number;share:number}[]};
 export interface UsageView{
   total:number|null;cost:number|null;hours:Hour[];days:{day:number;hours:Hour[]}[];
@@ -22,8 +22,8 @@ export interface Dashboard{
   notes:{path:string;actors:Record<string,number>;n:number}[];
   transfers:(TraceSummary["transfers"][number]&{stage:"taken"|"delegated"})[];
 }
-type Member={name:string;unread?:number;active?:number;tone:number;recent:boolean};
-type Team={name:string;avatars:Member[];members:number;found:number;unread?:number};
+type Member={name:string;caption:string;icon:string;unread?:number;active?:number;tone:number;recent:boolean};
+type Team={name:string;avatars:Member[];members:number;found:number};
 type Channel={label:string;kind:"restricted"|"error"|"offline"|"ok";help:string};
 export interface Card{
   id:string;roles:Member[];teams:Team[];indicators:string[];channel:Channel;active:boolean;
@@ -126,6 +126,7 @@ export function sources(el:HTMLElement,m:OperationMonitor,s:TraceSummary,openTre
       if(s.peak[1])parent.createSpan({cls:"bbp-hint",text:m.label("peak")+" "+s.peak[1]});
     }else{
       const info=parent.createEl("details",{cls:"bbp-source-data"});
+      info.dataset.bbpKey="source-"+key;
       const caption=info.createEl("summary");
       count(caption,n);caption.createSpan({text:m.label("details")});
       if(key==="deviceOrigin"){
@@ -143,9 +144,26 @@ export function alertsView(el:HTMLElement,m:OperationMonitor,groups:AlertGroup[]
   if(!groups.length){el.createDiv({cls:"bbp-empty bbp-hint",text:m.label("noData")});return}
   for(const g of groups){
     const wrap=el.createEl("details",{cls:"bbp-alert-group",attr:{"data-kind":g.kind}});
+    wrap.dataset.bbpKey="alert-"+g.kind;
+    wrap.dataset.severity=g.severity;
     const head=wrap.createEl("summary");
     setIcon(head.createSpan({cls:"bbp-alert-icon"}),"bell");
     const title=head.createEl("strong");title.createSpan({text:m.label(g.kind)});count(title," × "+g.count.toLocaleString());
+    const range=dayTime(g.start)+" → "+dayTime(g.end);
+    const axis=head.createSpan({cls:"bbp-week",attr:{role:"img","aria-label":range,title:range}});
+    const track=axis.createSpan({cls:"bbp-week-track"});
+    for(let i=0;i<=7;i++)track.createSpan({cls:"bbp-week-tick"});
+    for(const mark of g.marks){
+      const when=mark.first===mark.last?dayTime(mark.last):dayTime(mark.first)+" – "+dayTime(mark.last);
+      const hint=when+" · "+m.label(g.kind)+" ×"+mark.count;
+      const dot=track.createSpan({cls:"bbp-week-dot",attr:{title:hint,"aria-label":hint}});
+      dot.style.left=mark.pct+"%";
+    }
+    axis.createSpan({text:m.label("weekAgo")});axis.createSpan({text:m.label("now")});
+    const legend=head.createSpan({cls:"bbp-week-key"});
+    for(const [tone,key] of [["failure","failureLegend"],["warning","alert"]]){
+      const item=legend.createSpan();item.createEl("i",{attr:{"data-tone":tone}});item.createSpan({text:m.label(key)});
+    }
     setIcon(head.createSpan({cls:"bbp-chevron"}),"chevron-down");
     wrap.addEventListener("toggle",()=>{
       if(!wrap.open||wrap.childElementCount>1)return;
@@ -173,11 +191,12 @@ function avatar(root:HTMLElement,m:OperationMonitor,v:Member,mini:boolean){
   const title=[v.name,v.unread!=null?m.label("unread")+" "+v.unread:"",v.active?m.label("recent")+" "+dayTime(v.active):""].filter(Boolean).join(" · ");
   const slot=root.createDiv({cls:"bbp-role"+(mini?" is-small":""),attr:{title,"aria-label":title}});
   const face=slot.createSpan({cls:"bbp-role-icon",attr:{"data-tone":String(v.tone)}});
-  setIcon(face.createSpan(),"bot");
+  if(v.icon)face.createSpan({text:v.icon,cls:"bbp-role-glyph"});
+  else setIcon(face.createSpan(),"bot");
   if(!mini){
     if(v.unread&&v.unread>0)face.createSpan({cls:"bbp-unread",text:String(v.unread)});
     face.createSpan({cls:"bbp-activity-dot",attr:{"data-active":String(v.recent),title:m.label("activityWindow")}});
-    slot.createSpan({cls:"bbp-role-name",text:v.name});
+    slot.createSpan({cls:"bbp-role-name",text:v.caption});
   }
 }
 export function roster(el:HTMLElement,m:OperationMonitor,data:Card){
@@ -191,7 +210,6 @@ export function roster(el:HTMLElement,m:OperationMonitor,data:Card){
     const avatars=line.createDiv({cls:"bbp-member-strip"});
     for(const member of team.avatars)avatar(avatars,m,member,true);
     count(line,team.found+"/"+team.members);
-    if(team.unread)line.createSpan({cls:"bbp-unread",text:String(team.unread)});
   }
 }
 export function gauges(el:HTMLElement,m:OperationMonitor,data:Card,who:string){

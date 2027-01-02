@@ -1,4 +1,6 @@
-import { OperationVessels, type ArmInput } from "./operationVessels";
+import { tr as operationText } from "./operationI18n";
+import { coreText } from "./coreI18n";
+import { OperationVessels, lineCaption, type ArmInput } from "./operationVessels";
 import { ink, channels, tint, blend, triplet, paintHex } from "./theme";
 import { kernel, floats } from "./pulseKernel";
 import { drawContactLight, drawVessel, vesselCurve, vesselWidth, vesselGroupReach, drawTouchFlash, VESSEL_RETRACT_MS, VESSEL_STAGGER_MS, VesselStyle } from "./livingVessel";
@@ -488,8 +490,6 @@ export class CodexJellyfishRenderer {
     finalGaze: ReturnType<typeof computeEyeballGaze>;
     drawX: number;
     drawY: number;
-    grappleReach: number;
-    grappleTaut: number;
     cluster: ResolvedTarget[];
     hasSend: boolean;
     hasReceive: boolean;
@@ -519,7 +519,6 @@ export class CodexJellyfishRenderer {
   private pullEndY = 0;
   private overshootX = 0;
   private overshootY = 0;
-  private grappleHookPt: ScreenPoint = { x: 0, y: 0 };
   private grappleHookMode: CodexTargetMode = "write";
 
   // Underwater inertia visuals: brake wake & return propulsion jet ring
@@ -829,6 +828,7 @@ export class CodexJellyfishRenderer {
 
   private clearVesselFrame(): void {
     this.pendingDraw = null;
+    this.operations.reset();
     this.lastTentacleCurves.clear();
     this.vesselDrawn.clear();
     this.errorFlashAt.clear();
@@ -960,8 +960,6 @@ export class CodexJellyfishRenderer {
     this.pullEndY = fy(this.pullEndY);
     this.overshootX = fx(this.overshootX);
     this.overshootY = fy(this.overshootY);
-    this.grappleHookPt.x = fx(this.grappleHookPt.x);
-    this.grappleHookPt.y = fy(this.grappleHookPt.y);
     this.brakeWakeX = fx(this.brakeWakeX);
     this.brakeWakeY = fy(this.brakeWakeY);
     this.jetRingX = fx(this.jetRingX);
@@ -1372,20 +1370,17 @@ export class CodexJellyfishRenderer {
     }
   }
 
-  public hitTestTentacle(mx: number, my: number): { nodeId: string; label: string; mode: CodexTargetMode; dashed: boolean } | null {
-    if (!this.active || !this.initializedPos || this.currentAlpha < 0.08) return null;
-    let best: { nodeId: string; label: string; mode: CodexTargetMode; dashed: boolean } | null = null;
-    let bestDist = Math.max(10, 8 * this.currentScale);
-    for (const r of this.lastResolved) {
-      const curvePts = this.lastTentacleCurves.get(r.nodeId) || [
-        { x: this.x, y: this.y },
-        { x: r.pt.x, y: r.pt.y },
-      ];
-      const d = hitTestTentacleCurve(mx, my, curvePts, bestDist, 0.12, 0.90);
-      if (d !== null && d < bestDist) {
-        bestDist = d;
-        best = { nodeId: r.nodeId, label: r.label, mode: r.mode, dashed: r.dashed };
-      }
+  public hitTestTentacle(mx:number,my:number) {
+    if(!this.active||!this.initializedPos||this.currentAlpha<0.08)return null;
+    let best:{nodeId:string;label:string;mode:CodexTargetMode;dashed:boolean;action?:string}|null=null;
+    let bestDist=Math.max(10,8*this.currentScale);
+    const hits=this.operations.rendered.length?this.operations.rendered.map(arm=>({
+      nodeId:arm.path,label:basenameOf(arm.path),mode:"read" as const,dashed:false,action:arm.label,curve:arm.curve
+    })):this.lastResolved.map(r=>({...r,curve:this.lastTentacleCurves.get(r.nodeId),action:undefined}));
+    for(const hit of hits){
+      if(!hit.curve)continue;
+      const d=hitTestTentacleCurve(mx,my,hit.curve,bestDist,0.12,0.90);
+      if(d!==null&&d<bestDist){bestDist=d;best=hit}
     }
     return best;
   }
@@ -1539,55 +1534,6 @@ export class CodexJellyfishRenderer {
     if (this.state === "reading" && t.mode === "read") return "read";
     if (this.state === "writing" && t.mode === "write") return "write";
     return null;
-  }
-
-  private drawGrappleVessel(
-    ctx: CanvasRenderingContext2D,
-    ox: number,
-    oy: number,
-    tx: number,
-    ty: number,
-    reach: number,
-    taut: number,
-    mode: CodexTargetMode,
-    isDarkTheme: boolean,
-    s: number,
-    alpha: number,
-    perfNow: number
-  ): void {
-    const r = Math.max(0, Math.min(1, reach));
-    if (r <= 0.02) return;
-    const spec = getVesselFlowSpec(mode, isDarkTheme);
-    const kind: "artery" | "vein" = spec.kind === "vein" ? "vein" : "artery";
-
-    const tipX = ox + (tx - ox) * r;
-    const tipY = oy + (ty - oy) * r;
-    const dx = tipX - ox;
-    const dy = tipY - oy;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-
-    const SEGS = 16;
-    const pts: Array<{ x: number; y: number }> = [];
-    const whipAmp = (1 - taut) * Math.min(18 * s, len * 0.14);
-    for (let k = 0; k <= SEGS; k++) {
-      const u = k / SEGS;
-      const env = Math.sin(u * Math.PI);
-      const off = Math.sin(u * Math.PI * 2.2 - perfNow * 0.006) * whipAmp * env;
-      pts.push({ x: ox + dx * u + nx * off, y: oy + dy * u + ny * off });
-    }
-
-    drawVessel(ctx, {
-      pts,
-      style: kind === "vein" ? "read" : "grapple",
-      dark: isDarkTheme,
-      width: vesselWidth(EYEBALL_R * s),
-      alpha: alpha * r,
-      now: perfNow,
-      palette: { wall: spec.color, glow: spec.color, core: spec.core },
-      forks: r > 0.75 ? 2 : 0,
-    });
   }
 
   /**
@@ -2305,6 +2251,7 @@ export class CodexJellyfishRenderer {
    */
   public step(opts: {
     discovery?: DiscoveryCue;
+    realNode?: (path:string)=>boolean;
     /** Only the active patrol's visible vessels, in their actual draw order. */
     patrolNodeIds?: readonly string[];
     cameraOrigin?: ScreenPoint | null;
@@ -2403,7 +2350,7 @@ export class CodexJellyfishRenderer {
       const q = t.query.replace(/\\/g, "/").trim();
       const nodeId = coords.has(q) ? q : coords.has(q + ".md") ? q + ".md" :
         (aliases ??= this.resolveAliases(coords)).get(q.toLowerCase());
-      if (!nodeId) continue;
+      if (!nodeId || (opts.realNode&&!opts.realNode(nodeId))) continue;
       const pt = coords.get(nodeId);
       if (!pt) continue;
       if (!this.followLocked && (pt.x < -40 || pt.x > width + 40 || pt.y < -40 || pt.y > height + 40)) continue;
@@ -2422,9 +2369,9 @@ export class CodexJellyfishRenderer {
     }
     const allResolved = Array.from(resolvedMap.values());
 
-    // True 1:1 linear graph zoom scale (wide range so zooming far out or in always scales smoothly)
+    // World anchors track native zoom. The iris has a smooth lower size bound.
     const gs = Math.max(0.08, Math.min(8.0, graphScale || 1));
-    const s = Math.max(0.18, Math.min(14.0, 2.15 * gs));
+    const s = kernel().eye_scale(gs);
     this.currentScale = s;
 
     // Pan/zoom immunity: move all physics anchors rigidly with the graph camera BEFORE comparing targets.
@@ -2867,8 +2814,6 @@ export class CodexJellyfishRenderer {
     }
     const bodyScaleX = 1 + this.stretchAmt;
     const bodyScaleY = 1 - this.stretchAmt * 0.8;
-    const grappleReach = 0;
-    const grappleTaut = 0;
 
     // Section 22: extend / retract is decided by whether a vessel is drawn, not by whether the node is a target.
     for (const [id, d] of this.vesselDrawn) {
@@ -2887,6 +2832,11 @@ export class CodexJellyfishRenderer {
     }
     for (let i = this.retracting.length - 1; i >= 0; i--) {
       const rt = this.retracting[i];
+      const live=coords.get(rt.nodeId);
+      if(!live || (opts.realNode&&!opts.realNode(rt.nodeId)) || !kernel().graph_visible(live.x,live.y,width,height)){
+        this.retracting.splice(i,1);continue;
+      }
+      rt.pt={...live};
       const grp = rt.group ?? 1;
       const total = VESSEL_RETRACT_MS + Math.max(0, grp - 1) * VESSEL_STAGGER_MS;
       if (rt.retractAt === undefined || perfNow - rt.retractAt >= total) this.retracting.splice(i, 1);
@@ -3111,8 +3061,6 @@ export class CodexJellyfishRenderer {
       finalGaze,
       drawX,
       drawY,
-      grappleReach,
-      grappleTaut,
       cluster,
       hasSend,
       hasReceive,
@@ -3145,8 +3093,6 @@ export class CodexJellyfishRenderer {
       finalGaze,
       drawX,
       drawY,
-      grappleReach,
-      grappleTaut,
       cluster,
       hasSend,
       hasReceive,
@@ -3214,6 +3160,14 @@ export class CodexJellyfishRenderer {
       }
     }
 
+    const visible=(pt:ScreenPoint)=>kernel().graph_visible(pt.x,pt.y,frame.width,frame.height);
+    const sourceVisible=kernel().graph_visible(drawX,drawY,frame.width,frame.height);
+    const prior:number[]=[];
+    const caption=(style:string,pts:ScreenPoint[],opacity:number,tip:ScreenPoint,body?:number)=>{
+      const label=operationText(this.language,style);
+      lineCaption(ctx,pts[12],this.isTest?coreText(this.language,"demoShort")+" · "+label:label,ink(style==="write"?"blue":"cyan"),opacity,
+        {center:{x:drawX,y:drawY},radius:EYEBALL_R*s,tip,body:body??5,width:frame.width,height:frame.height,prior});
+    };
     const ops=this.operationInput;
     const controlled=ops && !this.replayActive && !this.beforeTimeline && !this.isTest;
     const drawnCount=controlled?ops.jobs.length:cluster.filter(t=>this.vesselStyleFor(t)!==null).length;
@@ -3222,34 +3176,13 @@ export class CodexJellyfishRenderer {
       this.operations.draw(ctx,ops,{x:drawX,y:drawY},EYEBALL_R*s,alpha,perfNow,isDarkTheme,this.nodeRadii,this.lastTentacleCurves);
     }else{
     if(this.operations.rendered.length)this.operations.reset();
-    // 1. Grapple blood vessel during cast/latch/pull
-    if (
-      grappleReach > 0.02 &&
-      (this.movePhase === "cast" || this.movePhase === "latch" || this.movePhase === "pull")
-    ) {
-      this.drawGrappleVessel(
-        ctx,
-        drawX - 16 * s,
-        drawY + 12 * s,
-        this.grappleHookPt.x,
-        this.grappleHookPt.y,
-        grappleReach,
-        grappleTaut,
-        this.grappleHookMode,
-        isDarkTheme,
-        s,
-        alpha,
-        perfNow
-      );
-    }
-
     // 2. Active node-grabbing blood vessels (strictly split: write outward, read inward)
     //    Section 17: only write / read vessels here. Thinking, waiting, error / protected hit and
     //    pending confirmation are expressed by the eyeball itself (section 18), never by a vessel.
     this.lastTentacleCurves.clear();
-    // Retracting vessels: drawn shrinking back along the same curve toward the root.
+    // Fade across the complete curve, following the current note even during a pan.
     for (const rt of this.retracting) {
-      if (!rt.style || rt.retractAt === undefined) continue;
+      if (!rt.style || rt.retractAt === undefined || !sourceVisible || !visible(rt.pt)) continue;
       const grp = rt.group ?? 1;
       const order = Math.max(0, grp - 1 - (rt.order ?? 0));
       const u = (perfNow - rt.retractAt - order * VESSEL_STAGGER_MS) / VESSEL_RETRACT_MS;
@@ -3260,22 +3193,25 @@ export class CodexJellyfishRenderer {
       const o0 = { x: drawX + (dxr / dr) * (EYEBALL_R * 0.78 * s), y: drawY + (dyr / dr) * (EYEBALL_R * 0.78 * s) };
       const fl = Math.hypot(rt.pt.x - o0.x, rt.pt.y - o0.y) || 1;
       const body = this.nodeRadii?.get(rt.nodeId);
-      const tr = body == null ? Math.min(11 * s, fl * 0.18) : Math.min(body + 1.5, fl);
+      const tr = Math.min(body??5,fl);
       const e0 = { x: rt.pt.x - ((rt.pt.x - o0.x) / fl) * tr, y: rt.pt.y - ((rt.pt.y - o0.y) / fl) * tr };
+      const path=vesselCurve(o0,e0,rt.style,0,rt.seed??0);
       drawVessel(ctx, {
-        pts: vesselCurve(o0, e0, rt.style, perfNow, rt.seed ?? 0, g.reach, 24),
+        pts:path,
         style: rt.style,
         dark: isDarkTheme,
         width: vesselWidth(EYEBALL_R * s) * (rt.widthK ?? 0.95),
-        alpha: alpha * g.alpha,
+        alpha: alpha * g.alpha * g.reach,
         now: perfNow,
         seed: rt.seed ?? 0,
-        reach: g.reach,
+        forks:0,
       });
+      caption(rt.style,path,alpha*g.alpha*g.reach,rt.pt,body);
     }
     let vIdx = 0;
     for (let idx = 0; idx < cluster.length; idx++) {
       const target = cluster[idx];
+      if(!sourceVisible||!visible(target.pt))continue;
       const style = this.vesselStyleFor(target);
       const body = this.nodeRadii?.get(target.nodeId);
       const isErrorNode = target.protectedHit || target.mode === "error" || this.state === "error";
@@ -3331,23 +3267,24 @@ export class CodexJellyfishRenderer {
       const fullDx = target.pt.x - ox;
       const fullDy = target.pt.y - oy;
       const fullLen = Math.hypot(fullDx, fullDy) || 1;
-      const trim = body == null ? Math.min(11 * s, fullLen * 0.18) : Math.min(body + 1.5, fullLen);
+      const trim=Math.min(body??5,fullLen);
       const endX = target.pt.x - (fullDx / fullLen) * trim;
       const endY = target.pt.y - (fullDy / fullLen) * trim;
 
-      const pts = vesselCurve({ x: ox, y: oy }, { x: endX, y: endY }, style, vNow, rec.seed, reach, 24);
+      const pts = vesselCurve({ x: ox, y: oy }, { x: endX, y: endY }, style, 0, rec.seed, 1, 24);
       this.lastTentacleCurves.set(target.nodeId, pts);
       drawVessel(ctx, {
         pts,
         style,
         dark: isDarkTheme,
         width: vesselWidth(EYEBALL_R * s) * rec.widthK,
-        alpha: alpha * g.alpha,
+        alpha: alpha * g.alpha * reach,
         now: vNow,
         seed: rec.seed,
-        reach,
+        forks:0,
         concurrent: drawnCount,
       });
+      caption(style,pts,alpha*g.alpha*reach,target.pt,body);
       const touch = rec.touchedAt;
       if (touch !== undefined && perfNow - touch < 320) {
         const hue = ink(style === "read" ? "cyan" : "blue");

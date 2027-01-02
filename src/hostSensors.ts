@@ -1,3 +1,4 @@
+import {plan} from "./pulseKernel";
 import { desktopModule } from "./desktop";
 import type { HostSnapshot } from "./hostModel";
 import { EvidenceLedger,TraceData } from "./evidenceLedger";
@@ -51,6 +52,28 @@ export class HostSensors {
   private goalCheck=0;
   private goalStamp="";
   private sessions=new Set<string>();
+  // Resolve only the visible coding sessions. No database, transcript or
+  // credential is opened to obtain a title, and nothing is written back.
+  async titles(host:HostSnapshot|undefined,sessions:string[]):Promise<Record<string,string>>{
+    if(this.stopped||!sessions.length||!host?.enabled||!host.detected||host.id!=="codex")return {};
+    const root=handBase("codex"),folder=path().join(root,"sessions");
+    if(path().resolve(host.directory)!==path().resolve(folder))return {};
+    const target=path().join(root,"session_index.jsonl");
+    let handle:import("node:fs/promises").FileHandle|undefined;
+    let contents:Buffer|undefined;
+    try{
+      const stat=await fs().lstat(target);
+      if(!stat.isFile()||this.stopped)return {};
+      handle=await fs().open(target,"r");
+      const length=Math.min(stat.size,4*1024*1024);
+      contents=Buffer.alloc(length);
+      const {bytesRead}=await handle.read(contents,0,length,stat.size-length);
+      if(this.stopped||bytesRead!==length)return {};
+      const first=length===stat.size?0:contents.indexOf(10)+1;
+      return plan<Record<string,string>>("trace-session-index",{text:contents.toString("utf8",first),sessions});
+    }catch{return {}}
+    finally{contents?.fill(0);await handle?.close().catch(()=>{})}
+  }
   noteSession(id?:string){
     if(!id||!/^[a-z0-9-]{8,80}$/i.test(id))return;
     if(!this.sessions.has(id))this.goalStamp="";

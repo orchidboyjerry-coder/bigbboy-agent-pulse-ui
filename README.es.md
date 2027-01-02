@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.20.2 · Solo escritorio**
+**0.20.3 · Solo escritorio**
 
 ## Actividad local
 
-Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 1× a 1200×.
+Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 0.5× / 1× / 2×.
 
-[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 
@@ -20,7 +20,7 @@ El ojo del grafo abre el panel. El botón de escaneo inicia la revisión y muest
 
 Las revisiones son de solo lectura. Solo las reparaciones elegidas modifican notas. Puedes deshacer cada ronda. La lista de rutas protegidas empieza vacía. Añade un archivo o carpeta por línea en los ajustes.
 
-Desde el panel puedes reproducir actividad y generar el informe diario. La demostración solo se activa en los ajustes, dura una ronda y se apaga al reiniciar.
+Desde el panel puedes reproducir actividad y generar el informe diario. Inicia una prueba con el matraz del menú del ojo o desde los ajustes. Otro clic, el fin de la prueba o un reinicio restaura el modo en vivo. La cámara sigue bloqueada hasta que la desbloquees. El tamaño de cada estrella refleja los enlaces y las lecturas, escrituras y búsquedas de IA verificadas de los últimos siete días.
 
 ## Anfitriones y privacidad
 

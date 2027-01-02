@@ -249,26 +249,17 @@ export class HostDiscovery {
   private generation=0;
   private cached?:{at:number;names:string;task:Promise<NativeProduct[]>};
   private icons=new Map<string,string>();
-  private samples=new Map<string,{at:number;values:Map<number,number>;percent?:number}>();
+  private samples=new Map<string,unknown>();
 
   private usage(id:string,processes:NativeProduct[]):HostSnapshot["process"] {
     if(!processes.length)return;
-    const previous=this.samples.get(id),at=this.cached?.at??Date.now();
-    const values=new Map<number,number>();
-    for(const p of processes)if(p.pid&&typeof p.cpu==="number")values.set(p.pid,p.cpu);
-    let cpu:number|undefined;
-    if(this.os!=="win32"&&values.size)cpu=[...values.values()].reduce((s,n)=>s+n,0);
-    else if(previous&&at>previous.at){
-      const common=Array.from(values).filter(([pid])=>previous.values.has(pid));
-      if(common.length){
-        const seconds=common.reduce((s,[pid,v])=>s+Math.max(0,v-previous.values.get(pid)!),0);
-        cpu=seconds*100000/((at-previous.at)*Math.max(1,desktopModule<typeof import("node:os")>("node:os").cpus().length));
-      }
-    }else if(previous)cpu=previous.percent;
-    this.samples.set(id,{at,values,percent:cpu});
-    const total=(key:"connections"|"ram")=>processes.every(p=>typeof p[key]==="number")?processes.reduce((s,p)=>s+Number(p[key]),0):undefined;
-    return {count:processes.length,cpu:cpu===undefined?undefined:Math.round(cpu*10)/10,memory:total("ram"),connections:total("connections"),
-      foreground:processes.some(p=>typeof p.foreground==="boolean")?processes.some(p=>p.foreground):undefined};
+    const sample=plan<{info:HostSnapshot["process"];sample:unknown}>("trace-process-sample",{
+      at:this.cached?.at??Date.now(),prior:this.samples.get(id),windows:this.os==="win32",
+      cores:desktopModule<typeof import("node:os")>("node:os").cpus().length,
+      rows:processes.map(({pid,cpu,ram,connections,foreground})=>({pid,cpu,ram,connections,foreground}))
+    });
+    this.samples.set(id,sample.sample);
+    return sample.info;
   }
 
   constructor(private app:App) {

@@ -257,3 +257,106 @@ mod tests {
         );
     }
 }
+
+#[no_mangle]
+pub extern "C" fn graph_visible(x: f64, y: f64, w: f64, h: f64) -> bool {
+    x.is_finite() && y.is_finite() && (0.0..w).contains(&x) && (0.0..h).contains(&y)
+}
+
+// Lane offsets curve only the interior. Both ends follow their real bodies.
+#[no_mangle]
+pub extern "C" fn note_route(
+    x: f64,
+    y: f64,
+    tx: f64,
+    ty: f64,
+    eye: f64,
+    body: f64,
+    lane: u32,
+) -> bool {
+    let (dx, dy) = (tx - x, ty - y);
+    let d = dx.hypot(dy);
+    if !d.is_finite() || d <= eye + body {
+        return false;
+    }
+    let (ux, uy) = (dx / d, dy / d);
+    let k = if lane % 2 == 0 { -1. } else { 1. } * f64::from(lane.div_ceil(2));
+    let offset = (k * 22.).clamp(-d * 0.35, d * 0.35);
+    let rim = (body - 0.65).max(0.);
+    floats(|v| {
+        v[..7].copy_from_slice(&[
+            x + ux * eye * 0.78,
+            y + uy * eye * 0.78,
+            tx - ux * rim,
+            ty - uy * rim,
+            -uy * offset,
+            ux * offset,
+            f64::from(lane),
+        ])
+    });
+    true
+}
+
+// A short connection can be narrower than its caption. Anchor the label
+// beyond the note in that case and keep the full eye silhouette clear.
+// Each prior caption is [x, y, half-width] in CSS pixels.
+#[no_mangle]
+pub extern "C" fn note_caption(
+    eye_x: f64,
+    eye_y: f64,
+    eye_r: f64,
+    tx: f64,
+    ty: f64,
+    body: f64,
+    mid_x: f64,
+    mid_y: f64,
+    half: f64,
+    width: f64,
+    height: f64,
+    n: usize,
+) {
+    floats(|v| {
+        let side = if tx >= eye_x { 1. } else { -1. };
+        let vertical = if ty >= eye_y { 1. } else { -1. };
+        let outside = tx + side * (half + body + 6.);
+        let mut best = (mid_x, mid_y, f64::INFINITY);
+        for (x, y) in [
+            (mid_x, mid_y - 11.),
+            (mid_x, mid_y + 11.),
+            (tx, ty + vertical * (body + 15.)),
+            (outside, ty),
+            (outside, ty + vertical * 19.),
+            (outside, ty - vertical * 19.),
+            (tx, ty - vertical * (body + 15.)),
+            (tx - side * (half + body + 6.), ty),
+        ] {
+            let px = x.clamp(half + 3., (width - half - 3.).max(half + 3.));
+            let py = y.clamp(10., (height - 10.).max(10.));
+            let gap = |a: f64, b: f64| {
+                ((a - px).abs() - half)
+                    .max(0.)
+                    .hypot(((b - py).abs() - 8.).max(0.))
+            };
+            let mut penalty = (px - x).abs() + (py - y).abs();
+            if gap(eye_x, eye_y) < eye_r + 6. {
+                penalty += 2000.;
+            }
+            if gap(tx, ty) < body + 3. {
+                penalty += 400.;
+            }
+            for other in v.chunks_exact(3).take(n) {
+                if (other[0] - px).abs() < half + other[2] + 4. && (other[1] - py).abs() < 16. {
+                    penalty += 500.;
+                }
+            }
+            if penalty < best.2 {
+                best = (px, py, penalty)
+            }
+            if penalty == 0. {
+                break;
+            }
+        }
+        v[0] = best.0;
+        v[1] = best.1;
+    });
+}

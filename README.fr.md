@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.2 · Ordinateur uniquement**
+**0.20.3 · Ordinateur uniquement**
 
 ## Activité locale
 
-Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 1× à 1200×.
+Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 0.5× / 1× / 2×.
 
-[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.3 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Fonctions principales
 
@@ -20,7 +20,7 @@ Dans le graphe, l’œil ouvre le panneau. Le bouton d’inspection lance la vé
 
 Les inspections sont en lecture seule. Chaque réparation choisie peut être annulée. La liste des chemins protégés est vide au départ. Indiquez un fichier ou un dossier par ligne dans les paramètres.
 
-Le panneau permet de relire les activités et de créer un rapport quotidien. La démo se lance seulement dans les paramètres, dure un tour et s’arrête au redémarrage.
+Le panneau permet de relire les activités et de créer un rapport quotidien. Lancez un test avec la fiole du menu de l’œil ou dans les paramètres. Un second clic, la fin du test ou le redémarrage rétablit le direct. Le suivi reste verrouillé jusqu’au déverrouillage manuel. La taille des étoiles dépend des liens et des lectures, écritures et recherches vérifiées des IA sur sept jours.
 
 ## Hôtes et confidentialité
 
