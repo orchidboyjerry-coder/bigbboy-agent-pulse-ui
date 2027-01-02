@@ -92,10 +92,18 @@ pub(crate) fn result(item: &V, fallback: &str) -> &'static str {
         {
             "failed"
         }
-        "succeeded" | "completed" | "success" | "done" | "ok" | "returned" | "finished" => {
-            "success"
-        }
-        "waiting" | "waiting_for_approval" | "pending_approval" | "pending_input" => "waiting",
+        "accepted" | "succeeded" | "completed" | "success" | "done" | "ok" | "returned"
+        | "finished" => "success",
+        "paused" | "suspended" | "on_hold" => "paused",
+        "quota_exceeded" | "rate_limited" | "usage_limit_reached" | "out_of_quota" => "limited",
+        "waiting_for_input"
+        | "waiting_reply"
+        | "waiting_for_user"
+        | "waiting_for_user_input"
+        | "waiting"
+        | "waiting_for_approval"
+        | "pending_approval"
+        | "pending_input" => "waiting",
         "running" | "in_progress" | "started" | "executing" | "background" => "running",
         "requested" | "intent" | "pending" | "proposed" => "intent",
         _ if item["success"] == true || item["exit_code"] == 0 || item["exitCode"] == 0 => {
@@ -107,6 +115,8 @@ pub(crate) fn result(item: &V, fallback: &str) -> &'static str {
             "running" => "running",
             "waiting" => "waiting",
             "intent" => "intent",
+            "paused" => "paused",
+            "limited" => "limited",
             "refused" => "refused",
             "interrupted" => "interrupted",
             _ => "unknown",
@@ -169,6 +179,9 @@ pub(crate) const TEXT_KEYS: &[&str] = &[
     "protocol",
     "client",
     "phase",
+    "server",
+    "parentSession",
+    "parentTurn",
 ];
 pub(crate) const NUMBER_KEYS: &[&str] = &[
     "duration",
@@ -186,6 +199,8 @@ pub(crate) const NUMBER_KEYS: &[&str] = &[
     "window",
     "load",
     "cost",
+    "remainingPercent",
+    "windowMinutes",
     "remaining",
     "used",
     "reset",
@@ -201,8 +216,23 @@ pub(crate) const NUMBER_KEYS: &[&str] = &[
 pub(crate) fn base(c: &V, op: &str, state: &str) -> V {
     let mut r = json!({"at":num(c,"at"),"actor":s(c,"actor"),"op":op,"state":state,"via":s(c,"via"),"evidence":"direct"});
     for k in [
-        "session", "turn", "parent", "child", "trigger", "call", "project", "origin", "agent",
-        "client", "batch", "task",
+        "session",
+        "turn",
+        "parent",
+        "child",
+        "trigger",
+        "call",
+        "project",
+        "origin",
+        "agent",
+        "client",
+        "batch",
+        "task",
+        "model",
+        "parentSession",
+        "parentTurn",
+        "effort",
+        "tier",
     ] {
         safeput(&mut r, k, s(c, k))
     }
@@ -229,13 +259,71 @@ pub(crate) fn details(r: &mut V, x: &V) {
         }
     }
 }
+fn provenance(r: &mut V, c: &V, x: &V) {
+    // Only the transport supplies the non-secret principal. A report cannot
+    // set it, or select a different authenticated actor.
+    let id = s(c, "principal");
+    if token(id) {
+        r["principal"] = json!(id);
+        r["actor"] = c["actor"].clone();
+        let name = s(c, "caller");
+        if name.chars().count() <= 52
+            && !name.is_empty()
+            && !secret(name)
+            && name
+                .chars()
+                .all(|v| v.is_alphanumeric() || " ._()-".contains(v))
+        {
+            r["caller"] = json!(name);
+        }
+    }
+    for (k, keys) in [
+        ("device", &["device_id", "deviceId", "device"][..]),
+        (
+            "collaborator",
+            &["collaborator_id", "collaboratorId", "collaborator"],
+        ),
+        (
+            "automation",
+            &["automation_id", "automationId", "automation"],
+        ),
+    ] {
+        safeput(r, k, first(x, keys));
+    }
+    let scope = first(x, &["device_scope", "deviceScope"]);
+    if matches!(scope, "local" | "other" | "remote") && token(s(r, "device")) {
+        r["location"] = json!(if scope == "local" { "local" } else { "other" })
+    } else if c["via"] == "editor" {
+        r["location"] = json!("local")
+    }
+    if s(r, "op") == "search" && s(r, "state") == "success" {
+        put_num(r, "count", &x["result_count"]);
+        if r["count"] == 0 || x["miss"] == true {
+            r["miss"] = json!(true);
+        }
+    }
+}
+
 pub(crate) fn finish(mut r: V, c: &V) -> V {
-    let call = first(&r, &["call", "request", "task"]);
+    let call = if matches!(s(&r, "op"), "usage" | "quota") {
+        first(&r, &["request", "call"])
+    } else {
+        first(&r, &["call", "request"])
+    };
+    // A task id is not an operation id. Two actions in a task can share a target.
+
     let actor = s(&r, "actor");
     let scope = s(&r, "session");
     let op = s(&r, "op");
     let path = s(&r, "path");
     let lifecycle = matches!(op, "turn" | "goal" | "child");
+    let distinct = if op == "quota" {
+        s(&r, "quota")
+    } else if op == "skill" {
+        s(&r, "skill")
+    } else {
+        ""
+    };
     let seed = if op == "child" && !s(&r, "child").is_empty() {
         format!("{}|{}|child|{}", actor, scope, s(&r, "child"))
     } else if !call.is_empty() {
@@ -272,6 +360,11 @@ pub(crate) fn finish(mut r: V, c: &V) -> V {
             s(c, "seq")
         )
     };
+    let seed = if distinct.is_empty() {
+        seed
+    } else {
+        format!("{seed}|{distinct}")
+    };
     let namespace = if r["evidence"] == "declared" {
         s(&r, "via")
     } else {
@@ -283,6 +376,9 @@ pub(crate) fn finish(mut r: V, c: &V) -> V {
     } else {
         json!(fingerprint((namespace, seed)))
     };
+    if r["evidence"] == "declared" && r["principal"].is_string() {
+        r["id"] = json!(fingerprint((s(&r, "principal"), s(&r, "id"))));
+    }
     if active(&r) {
         r["began"] = r["at"].clone()
     }
@@ -359,9 +455,24 @@ pub(crate) fn declaration(c: &V, x: &V) -> Vec<V> {
     {
         return vec![];
     }
+    safeput(
+        &mut r,
+        "handoff",
+        first(x, &["handoff_id", "handoffId", "transfer_id"]),
+    );
+    r.as_object_mut().unwrap().remove("delegator");
     if op == "handoff" && !s(&r, "handoff").is_empty() {
         r["delegator"] = r["actor"].clone();
-        safeput(&mut r, "executor", first(x, &["executor", "to"]));
+        safeput(
+            &mut r,
+            "executor",
+            first(x, &["executor", "to", "executor_id", "target_client_id"]),
+        );
+        safeput(
+            &mut r,
+            "executorPrincipal",
+            first(x, &["target_client_id", "executor_id"]),
+        );
     }
     vec![r]
 }
@@ -371,6 +482,15 @@ fn parse(c: &V, x: &V) -> V {
         return json!([]);
     }
     let rows = match s(c, "via") {
+        "gateway" => {
+            let mut r = base(c, "access", result(x, "failed"));
+            safeput(&mut r, "reason", s(x, "reason"));
+            safeput(&mut r, "protocol", s(x, "protocol"));
+            if s(c, "actor") == "unknown" {
+                r["evidence"] = json!("unknown")
+            }
+            vec![r]
+        }
         "vault" | "editor" | "config" | "signature" | "alert" => files::observed(c, x),
         "rest" | "mcp" => hosts::channel(c, x),
         "report" | "uri" => declaration(c, x),
@@ -383,9 +503,10 @@ fn parse(c: &V, x: &V) -> V {
         rows.into_iter()
             .take(512)
             .filter_map(|mut r| {
+                provenance(&mut r, c, x);
                 crate::peers::identify(c, x, &mut r);
                 if c["checkin"] == true {
-                    if !r["peer"].is_string() {
+                    if !r["peer"].is_string() && !r["principal"].is_string() {
                         return None;
                     }
                     if meaningful(s(&r, "op"))
@@ -450,11 +571,15 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
                     r["applied"] = json!(true)
                 }
                 r["client"] = c["actor"].clone();
+                provenance(&mut r, c, x);
                 output.push(finish(r, c));
             }
             V::Array(output)
         }
+        "trace-skills" => hosts::references(a.as_str()?),
         "trace-parse" => parse(&a[0], &a[1]),
+        "trace-contribution" => crate::trace_content::contribution(a),
+        "trace-preview" => crate::trace_content::preview(a),
         "trace-digest" => files::digest(a.as_str()?),
         "trace-delta" => files::delta(&a[0], &a[1]),
         "trace-path" => json!(files::relative(
@@ -463,6 +588,10 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
             a[2].as_bool().unwrap_or(false)
         )),
         "trace-reconcile" => history::reconcile(&a[0], rows(&a[1])),
+        "trace-collisions" => json!(crate::trace_metrics::collisions(
+            &rows(a).iter().collect::<Vec<_>>()
+        )),
+        "trace-sessions" => crate::trace_sessions::tree(a),
         "trace-stats" => history::stats(a),
         "trace-growth" => history::growth(rows(a)),
         "trace-live" => history::live(rows(&a[0]), num(a, "now").max(a[1].as_i64().unwrap_or(0))),

@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.1 · Version candidate locale**
+**0.20.0**
+
+## Activité locale
+
+Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 1× à 1200×.
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Fonctions principales
 
-Le graphe et les inspections fonctionnent sans IA externe. Réunissez les trois fichiers dans le même dossier. Sauvegardez l’extension et ses paramètres avant une mise à jour. Gardez cette version à part du coffre quotidien.
+Le graphe et les inspections fonctionnent sans IA externe. Réunissez les trois fichiers dans le même dossier. Sauvegardez le module et ses paramètres avant la mise à jour.
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

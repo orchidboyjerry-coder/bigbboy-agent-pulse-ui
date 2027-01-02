@@ -4,10 +4,14 @@ export const isWrite=(op:string)=>["write","modify","create","delete","move","re
 export const DAY = 86400000;
 export const HANDS = ["codex", "claude-code", "cursor", "gemini-cli", "windsurf", "opencode", "aider", "copilot"];
 export type Evidence = "direct" | "correlated" | "declared" | "inferred" | "unknown";
-export type Origin = "vault" | "config" | "editor" | "codex" | "session" | "hook" | "otel" | "report" | "mcp" | "rest" | "uri" | "status" | "inventory" | "signature" | "alert" | "daemon";
-export type RowState = "intent" | "waiting" | "running" | "success" | "failed" | "refused" | "interrupted" | "unknown";
+export type Origin = "gateway" | "vault" | "config" | "editor" | "codex" | "session" | "hook" | "otel" | "report" | "mcp" | "rest" | "uri" | "status" | "inventory" | "signature" | "alert" | "daemon";
+export type RowState = "limited" | "paused" | "intent" | "waiting" | "running" | "success" | "failed" | "refused" | "interrupted" | "unknown";
 export type TraceData = Record<string, unknown>;
-export interface Operation {
+export interface SourceInfo {principal?:string;caller?:string;device?:string;collaborator?:string;automation?:string;location?:"local"|"other"}
+export interface Hunk {oldLine:number;newLine:number;before:number;after:number;kind:"add"|"delete"|"modify"}
+export interface Operation extends SourceInfo {
+  beforeHash?:string;afterHash?:string;hunks?:Hunk[];linksAdded?:number;linksRemoved?:number;truncated?:boolean;
+  remainingPercent?:number;windowMinutes?:number;server?:string;parentSession?:string;parentTurn?:string;
   peer?:string; peerName?:string; peerKind?:"report"|"plugin"|"mcp"; brain?:string; connection?:string;
   mcpPeer?:string;mcpName?:string;reported?:boolean;
   id: string; at: number; actor: string; via: Origin; state: RowState; evidence: Evidence; op: string;
@@ -22,16 +26,23 @@ export interface Operation {
   reviewer?: string; policy?: string; began?: number; background?: boolean; metric?: string; lines?: number;
   phase?: string; reason?: string; past?: boolean; version?: string; indirect?: boolean; strict?: boolean;
 }
-export interface TraceAlert { id:string;at:number;actor:string;path:string;kind:string;other:string }
+export interface TraceUsage {
+  total:number|null;cost:number|null;actors:Record<string,number>;models:Record<string,number>;
+  heat:Record<string,(number|null)[]>;points:{day:number;actor:string;model:string;tokens?:number;cost?:number}[];
+}
+export interface TraceAlert {caller?:string;otherName?:string;op?:string;otherOp?:string;declared?:boolean;prior?:string; id:string;at:number;actor:string;path:string;kind:string;other:string }
 export interface TraceSummary {
+  usage:TraceUsage;
+  report:{reported:Record<string,Record<string,number>>;top:{actor:string;path:string;n:number;declared:boolean}[]};
+  transfers:{id:string;source:string;target:string;actions:string[]}[];
   actors:Record<string,Record<string,number>>; files:Record<string,Record<string,number>>; models:Record<string,number>;
   total:Record<string,number>; daily:Record<string,Record<string,number>>; claims:Record<string,number>;
   hours:number[];sessions:number;children:number;peak:number[];alerts:TraceAlert[];alertsTotal:number;
   attributedLines:number;handoffs:string[];visible:string[];
 }
-export interface TraceScope {
+export interface TraceScope extends SourceInfo {
   actor:string; via:Origin; at?:number; session?:string; turn?:string; call?:string; cwd?:string;
-  parent?:string; child?:string; trigger?:string; agent?:string; project?:string; seq?:string;
+  parent?:string; parentSession?:string;parentTurn?:string;child?:string;trigger?:string;agent?:string;model?:string;effort?:string;tier?:string;project?:string;seq?:string;
   past?:boolean; local?:boolean; checkin?:boolean;
 }
 export type LogSink = (raw: TraceData, context: TraceScope) => void;
@@ -56,18 +67,21 @@ class LocalJournal {
   private closed=false;
   failure=false;
   private writeBuffer=new Map<string,Operation|null>();
+  private immutable=new Map<string,Receipt|null>();
   private timer?:number;
-  async open(scope:string, accept:(row:Operation)=>void,cut:number) {
+  async open(scope:string, accept:(row:Operation)=>void,restore:(row:Receipt)=>void,cut:number) {
     try {
       if (!scope || typeof indexedDB==="undefined" || !globalThis.crypto?.subtle) {this.failure=true;return}
       const id=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(scope));
       const name=Array.from(new Uint8Array(id),n=>n.toString(16).padStart(2,"0")).join("");
       if (this.closed)return;
       await new Promise<void>((done,fail)=>{
-        const req=indexedDB.open("bigbboy-pulse-"+name,1);
+        const req=indexedDB.open("bigbboy-pulse-"+name,2);
         req.onupgradeneeded=()=>{
-          const store=req.result.createObjectStore("operations",{keyPath:"id"});
-          store.createIndex("at","at");
+          for(const [key,primary] of [["operations","id"],["receipts","receiptId"]]){
+            if(req.result.objectStoreNames.contains(key))continue;
+            req.result.createObjectStore(key,{keyPath:primary}).createIndex("at","at");
+          }
         };
         req.onblocked=req.onerror=()=>fail();
         req.onsuccess=()=>{
@@ -75,22 +89,29 @@ class LocalJournal {
           if(this.closed){db.close();done();return}
           this.db=db;
           db.onversionchange=()=>{db.close();this.failure=true;};
-          const t=db.transaction("operations","readwrite");
-          const query=t.objectStore("operations").index("at").openCursor(null,"prev");
-          let n=0;
-          query.onsuccess=()=>{
-            const cursor=query.result;
-            if(!cursor)return;
-            const r=cursor.value as Operation;
-            if(!validRow(r)||r.at<cut || r.at>Date.now()+5000 || ++n>MAX_ROWS)cursor.delete();
-            else accept(r);
-            cursor.continue();
-          };
+          const t=db.transaction(["operations","receipts"],"readwrite");
+          for(const name of ["operations","receipts"]){
+            const query=t.objectStore(name).index("at").openCursor(null,"prev");
+            let n=0;
+            query.onsuccess=()=>{
+              const cursor=query.result;
+              if(!cursor)return;
+              const r=cursor.value;
+              if(!validRow(r)||r.at<cut||r.at>Date.now()+5000||++n>MAX_ROWS)cursor.delete();
+              else if(name==="operations")accept(r);else restore(r);
+              cursor.continue();
+            };
+          }
           t.onabort=t.onerror=()=>fail();
           t.oncomplete=()=>{done();this.flush();};
         };
       });
     } catch {this.failure=true;}
+  }
+  append(id:string,row:Receipt|null){
+    if(this.closed||this.failure)return;
+    this.immutable.set(id,row);
+    if(this.timer===undefined)this.timer=window.setTimeout(()=>this.flush(),180);
   }
   enqueue(id:string,row:Operation|null){
     if(this.closed||this.failure)return;
@@ -100,20 +121,40 @@ class LocalJournal {
   flush(){
     if(this.timer!==undefined)window.clearTimeout(this.timer);
     this.timer=undefined;
-    if(!this.db||!this.writeBuffer.size)return;
+    if(!this.db||(!this.writeBuffer.size&&!this.immutable.size))return;
     try{
-      const tx=this.db.transaction("operations","readwrite");
+      const tx=this.db.transaction(["operations","receipts"],"readwrite");
       const store=tx.objectStore("operations");
       for(const [id,row]of this.writeBuffer) {if(row)store.put(row);else store.delete(id)}
-      this.writeBuffer.clear();
+      const log=tx.objectStore("receipts");
+      for(const [id,row] of this.immutable){
+        if(!row){log.delete(id);continue}
+        log.add(row).onerror=event=>{
+          if((event.target as IDBRequest).error?.name==="ConstraintError"){
+            event.preventDefault();event.stopPropagation();
+          }
+        };
+      }
+      this.immutable.clear();this.writeBuffer.clear();
       tx.onabort=tx.onerror=()=>{this.failure=true;};
     }catch{this.failure=true;}
   }
-  stop(){this.flush();this.closed=true;this.db?.close();this.db=undefined;this.writeBuffer.clear()}
+  stop(){this.flush();this.closed=true;this.db?.close();this.db=undefined;this.writeBuffer.clear();this.immutable.clear()}
 }
+export interface Receipt extends Operation {receiptId:string}
 const MAX_ROWS=50000;
 const RECENT=800;
 export class EvidenceLedger {
+  private trail=new Map<string,Receipt>();
+  receipts(){return [...this.trail.values()].sort((a,b)=>a.at-b.at)}
+  private append(e:Operation){
+    if(e.joined||e.via==="status"||e.via==="inventory"||e.op==="open")return;
+    const receiptId=[e.id,e.state,e.phase,e.principal,e.actor,e.evidence,e.op,e.at,e.model,e.tokens,e.duration,
+      e.added,e.removed,e.afterHash,e.applied,e.delegator,e.ambiguous].join("|");
+    if(this.trail.has(receiptId))return;
+    const snapshot=Object.freeze({...e,receiptId});
+    this.trail.set(receiptId,snapshot);this.journal.append(receiptId,snapshot);
+  }
   private rows=new Map<string,Operation>();
   private journal=new LocalJournal();
   private recent=new Map<string,Operation>();
@@ -121,9 +162,37 @@ export class EvidenceLedger {
   private peerRevision=0;
   get peersVersion(){return this.peerRevision}
   reports(){return Array.from(this.peerRows.values())}
+  private turnInfo=new Map<string,Partial<Operation>>();
+  private metadata(r:Operation){
+    if(!r.session||!r.turn||r.evidence==="declared"||r.via==="vault")return;
+    const id=[r.actor,r.session,r.turn].join("|"),context=this.turnInfo.get(id)??{};
+    for(const key of ["model","trigger","effort","tier","parentSession","parentTurn"] as const){
+      if(r[key]&&(r.op==="model"||r.op==="turn"||r.op==="usage"))context[key]=r[key];
+      if(!r[key]&&context[key])r[key]=context[key];
+    }
+    if(Object.keys(context).length){
+      this.turnInfo.set(id,context);
+      if(this.turnInfo.size>1024)this.turnInfo.delete(this.turnInfo.keys().next().value!);
+    }
+  }
   private active=new Map<string,Operation>();
   private subscribers=new Set<()=>void>();
   private clock=0;
+  private recentWarnings=new Map<string,number>();
+  conflicts(changes:Operation[],now=Date.now()){
+    const changed=new Set(changes.filter(r=>!r.past&&r.path&&r.state==="success"&&
+      (r.op==="read"||r.op==="image"||isWrite(r.op))&&now-r.at<120000).map(r=>r.path));
+    if(!changed.size)return [];
+    const rows=[...this.rows.values()].filter(e=>!e.joined&&e.path&&changed.has(e.path)&&now-e.at<120000)
+      .sort((a,b)=>a.at-b.at);
+    const alerts=plan<TraceAlert[]>("trace-collisions",rows);
+    for(const [k,at] of this.recentWarnings)if(now-at>120000)this.recentWarnings.delete(k);
+    return alerts.filter(a=>{
+      const key=a.id+"|"+a.kind+"|"+a.prior;
+      if(this.recentWarnings.has(key)||!changes.some(v=>v.id===a.id||v.id===a.prior))return false;
+      this.recentWarnings.set(key,a.at);return true;
+    });
+  }
   private readonly openAt=Date.now();
   private serial=0;
   private generation=Math.random().toString(36).slice(2);
@@ -136,13 +205,17 @@ export class EvidenceLedger {
   clipped=false;
   constructor(readonly root:string, readonly config:string, readonly win:boolean, private watch:()=>string[]=()=>[]) {}
   get memoryOnly(){return this.journal.failure}
+  restored:Promise<void>=Promise.resolve();
   async load(scope:string){
-    await this.journal.open(scope,row=>{
+    this.restored=this.journal.open(scope,row=>{
       if(!this.closed&&!this.rows.has(row.id)){
         const past={...row,past:true};this.rows.set(row.id,past);
         if(row.peer){this.peerRows.set(row.id,past);this.peerRevision++}
       }
+    },row=>{
+      if(!this.closed&&!this.trail.has(row.receiptId))this.trail.set(row.receiptId,Object.freeze({...row,past:true}));
     }, Date.now()-7*DAY);
+    await this.restored;
     if(!this.closed){this.dirty=true;this.emit()}
   }
   listen(fn:()=>void){this.subscribers.add(fn);return ()=>{this.subscribers.delete(fn)}}
@@ -184,7 +257,7 @@ export class EvidenceLedger {
   }
   // A check-in is a declaration. It never goes to the vault adapter or a
   // command handler. Reject the entire batch before exposing a partial result.
-  checkIn(actor:string,items:unknown[]):number{
+  checkIn(actor:string,items:unknown[],binding:SourceInfo={}):number{
     if(this.closed||!items.length||items.length>128)return -1;
     const batch:Operation[]=[];
     for(const raw of items){
@@ -192,8 +265,8 @@ export class EvidenceLedger {
       const event=raw as TraceData;
       if(event.is_test||event.is_local_edit)return -1;
       const at=eventTime(event.at??event.timestamp);
-      const out=this.project({actor,via:"report",at,local:true,checkin:true},event);
-      if(!out.length||out.some(r=>!r.peer||r.evidence!=="declared"))return -1;
+      const out=this.project({...binding,actor,via:"report",at,local:true,checkin:true},event);
+      if(!out.length||out.some(r=>(!r.peer&&!r.principal)||r.evidence!=="declared"))return -1;
       batch.push(...out);
     }
     this.apply(batch);
@@ -204,6 +277,7 @@ export class EvidenceLedger {
     const accepted:Operation[]=[];
     for(const r of out){
       if(!validRow(r)||r.at<Date.now()-7*DAY||r.at>Date.now()+5000)continue;
+      this.metadata(r);
       const near=new Map<string,Operation>();
       const old=this.rows.get(r.id);if(old)near.set(old.id,old);
       const consider=(e:Operation)=>{
@@ -230,6 +304,7 @@ export class EvidenceLedger {
       const edits=plan<Operation[]>("trace-reconcile",[r,[...near.values()]]);
       for(const e of edits){
         if(!validRow(e))continue;
+        this.append(e);
         this.rows.set(e.id,e);
         if(e.peer){this.peerRows.set(e.id,e);this.peerRevision++}
         this.recent.delete(e.id);this.recent.set(e.id,e);
@@ -242,7 +317,7 @@ export class EvidenceLedger {
     }
     if(accepted.length){
       this.emit();
-      if(this.rows.size>MAX_ROWS)this.prune(Date.now(),true);
+      if(this.rows.size>MAX_ROWS||this.trail.size>MAX_ROWS)this.prune(Date.now(),true);
     }
     return accepted;
   }
@@ -252,12 +327,16 @@ export class EvidenceLedger {
     if(!old||old.via!=="vault"||this.closed)return;
     const next:Operation={...old,...delta};
     if(manual&&old.evidence==="unknown"&&!old.ambiguous){
-      next.actor="human";next.via="editor";next.evidence="correlated";
+      next.actor="human";next.location="local";next.via="editor";next.evidence="correlated";
     }else if(manual&&old.actor!=="human"){
       next.actor="unknown";next.evidence="unknown";next.ambiguous=true;
     }
-    this.rows.set(id,next);this.recent.set(id,next);
+    this.append(next);this.rows.set(id,next);this.recent.set(id,next);
     this.journal.enqueue(id,next);this.changedIds.add(id);this.emit();
+    if(next.joined&&(next.op==="create"||next.op==="delete")){
+      const motion=this.rows.get(next.joined);
+      if(motion&&(motion.op==="move"||motion.op==="rename")&&!motion.afterHash)this.apply([motion]);
+    }
   }
   live(now=Date.now()):readonly Operation[]{
     if(!this.dirty&&now-this.lastLiveCheck<1000)return this.liveRows;
@@ -272,20 +351,26 @@ export class EvidenceLedger {
       if(e.actor!==actor)continue;
       this.active.delete(e.id);
       const ended={...e,state:"unknown" as const,at:now};
-      this.rows.set(e.id,ended);this.recent.set(e.id,ended);this.journal.enqueue(e.id,ended);
+      this.append(ended);this.rows.set(e.id,ended);this.recent.set(e.id,ended);this.journal.enqueue(e.id,ended);
     }
     this.emit();
   }
-  summary(hours=168,path="",actor="",now=Date.now(),peer=""):TraceSummary {
+  summary(hours=168,path="",actor="",now=Date.now(),peer="",principal=""):TraceSummary {
     const day=new Date(now);day.setHours(0,0,0,0);
     const since=now-Math.max(1,Math.min(168,hours))*3600000;
-    const rows=[...this.rows.values()].filter(e=>!e.joined&&e.at>=since);
+    const rows=[...this.rows.values()].filter(e=>!e.joined&&e.at>=since&&(!principal||e.principal===principal));
     return plan<TraceSummary>("trace-stats",{rows,now,since,path,actor,peer,watch:this.watch(),
        day:day.valueOf(),offset:-new Date(now).getTimezoneOffset()*60000});
   }
   prune(now=Date.now(),overflow=false){
     if(!overflow&&now-this.clock<60000)return;
     this.clock=now;
+    const drop=(id:string)=>{this.trail.delete(id);this.journal.append(id,null)};
+    for(const [key,row] of this.trail)if(row.at<now-7*DAY)drop(key);
+    if(this.trail.size>MAX_ROWS){
+      this.clipped=true;
+      for(const row of this.receipts().slice(0,this.trail.size-MAX_ROWS+500))drop(row.receiptId);
+    }
     const expired=new Set<string>();
     for(const r of this.rows.values()){
       if(r.at<now-7*DAY)expired.add(r.id);
@@ -304,6 +389,6 @@ export class EvidenceLedger {
   close(){
     if(this.notifyTimer!==undefined)window.clearTimeout(this.notifyTimer);
     this.closed=true;
-    this.subscribers.clear();this.journal.stop();this.rows.clear();this.peerRows.clear();this.recent.clear();this.active.clear();this.liveRows=[];
+    this.subscribers.clear();this.journal.stop();this.trail.clear();this.turnInfo.clear();this.recentWarnings.clear();this.rows.clear();this.peerRows.clear();this.recent.clear();this.active.clear();this.liveRows=[];
   }
 }

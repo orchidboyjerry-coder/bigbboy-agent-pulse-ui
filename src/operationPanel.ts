@@ -1,9 +1,12 @@
+import {usageChart} from "./usageChart";
+import {sessionHistory} from "./sessionHistory";
+import {noteOrigins,noteDiff} from "./activityDetails";
 import {describePeer,peerName} from "./peerRail";
 import type {Peer} from "./brainPeers";
 import { App,Modal,TFile,setIcon,ButtonComponent } from "obsidian";
 import type {OperationMonitor} from "./operationMonitor";
-import {pending,type Operation,type TraceSummary} from "./evidenceLedger";
-import {actorLabel,dayTime,operationLabel,activityReport} from "./operationReport";
+import {pending,isWrite,type Operation,type TraceSummary} from "./evidenceLedger";
+import {actorLabel,dayTime,operationLabel,activityReport,alertText} from "./operationReport";
 import {OperationReplay} from "./operationReplay";
 import {hostText} from "./hostI18n";
 import {syncHostIcon} from "./dockPanel";
@@ -33,8 +36,8 @@ export class OperationPanel extends Modal{
   private state?:TraceSummary;
   private windowSize=65;
   private closed=false;
-  constructor(app:App,private monitor:OperationMonitor,private focus="",private peer=""){
-    super(app);this.page=(focus||peer)?"timeline":"overview";this.t=k=>monitor.label(k);
+  constructor(app:App,private monitor:OperationMonitor,private focus="",private peer="",private principal=""){
+    super(app);this.page=principal?"receipts":(focus||peer)?"timeline":"overview";this.t=k=>monitor.label(k);
   }
   onOpen(){
     this.modalEl.addClass("bbp-history");
@@ -62,13 +65,13 @@ export class OperationPanel extends Modal{
     if(m.degraded||m.book.clipped)caption.createDiv({cls:"bbp-warning",text:t("limitedHistory")});
     this.live=h.createDiv({cls:"bbp-live"});
     this.index=el.createDiv({cls:"bbp-pages",attr:{role:"tablist"}});
-    for(const [name,icon]of [["overview","chart-column"],["timeline","list"],["alerts","bell"],["hosts","plug"],["playback","play"],["daily","calendar"]]){
+    for(const [name,icon]of [["overview","chart-column"],["usage","chart-no-axes-combined"],["timeline","list"],["sessionTree","git-fork"],["changes","file-diff"],["receipts","receipt-text"],["alerts","bell"],["hosts","plug"],["playback","play"],["daily","calendar"]]){
       const btn=this.button(this.index,t(name),()=>{this.page=name;this.windowSize=65;this.show()},icon);
       btn.dataset.page=name;btn.setAttribute("role","tab");
     }
     const tools=el.createDiv({cls:"bbp-tools bbp-selectors"});
     const range=tools.createEl("select",{attr:{"aria-label":t("timeline")}});
-    for(const n of [1,3,6,12,24,48,72,168]){
+    for(const n of [1,2,3,6,12,24,48,72,96,120,144,168]){
       const option=range.createEl("option",{text:n<48?n+" "+t("hours"):n/24+" "+t("days"),value:String(n)});
       option.selected=n===this.hours;
     }
@@ -81,6 +84,10 @@ export class OperationPanel extends Modal{
       option.selected=id===this.actor;
     }
     filter.onchange=()=>{this.actor=filter.value;this.show()};
+    if(this.principal){
+      const name=m.audit?.clients.find(c=>c.id===this.principal)?.name??actorLabel(m,this.principal);
+      this.button(tools,name+" ×",()=>{this.principal="";this.build()});
+    }
     if(this.peer){
       const selected=m.peers.view.peers.find(p=>p.id===this.peer);
       this.button(tools,(selected?peerName(selected):t("child"))+" ×",()=>{this.peer="";this.build()});
@@ -102,7 +109,8 @@ export class OperationPanel extends Modal{
     const tab=this.page;
     this.live.empty();
     const jobs=m.eye.ongoing;
-    const active=[...new Set(jobs.map(j=>actorLabel(m,j.actor)))].join(" · ");
+    const active=[...new Set(jobs.map(j=>actorLabel(m,j.actor)+" · "+t(j.state==="waiting"&&j.op==="approval"?"awaitApproval":
+      j.state==="waiting"&&j.op==="input"?"awaitInput":j.state)))].join(" · ");
     this.live.createSpan({text:jobs.length?active+" · "+t("active")+" × "+jobs.length:t("inactive")});
     for(const b of Array.from(this.index.children)){
       const key=(b as HTMLElement).dataset.page;
@@ -117,10 +125,17 @@ export class OperationPanel extends Modal{
     }
     const current=m.peers.view.peers.find(p=>p.id===this.peer);
     if(current)this.peerDetail(this.body,current,false);
-    const state=this.state=m.book.summary(this.hours,this.focus,this.actor,Date.now(),this.peer);
+    const state=this.state=m.book.summary(this.hours,this.focus,this.actor,Date.now(),this.peer,this.principal);
+    if(tab==="usage"){usageChart(this.body,m,state.usage);return}
     if(tab==="overview")this.chart(state);
     const q=this.filter.toLowerCase();
-    const events=state.visible.map(id=>m.book.get(id)!).filter(x=>x&&(!q||[x.path,x.previous].some(p=>p?.toLowerCase().includes(q))));
+    if(this.focus&&["timeline","changes"].includes(tab))noteOrigins(this.body,m,this.focus);
+    const since=Date.now()-this.hours*3600000;
+    const source=tab==="receipts"?m.book.receipts().filter(r=>r.at>=since&&(!this.principal||r.principal===this.principal)
+      &&(!this.peer||r.peer===this.peer||r.mcpPeer===this.peer)&&(!this.actor||r.actor===this.actor)&&(!this.focus||r.path===this.focus||r.previous===this.focus)):
+      state.visible.map(id=>m.book.get(id)!);
+    const events=source.filter(x=>x&&(tab!=="changes"||isWrite(x.op))&&(!q||[x.path,x.previous].some(p=>p?.toLowerCase().includes(q))));
+    if(tab==="sessionTree"){sessionHistory(this.body,m,events,p=>this.note(p));return}
     if(tab==="playback"&&events.length){this.replay=new OperationReplay(m,events,this.body);return}
     if(tab==="alerts"){
       if(!state.alerts.length)this.empty();
@@ -129,7 +144,7 @@ export class OperationPanel extends Modal{
         setIcon(row.createSpan(),"bell");
         const label=row.createDiv();
         label.createEl("strong",{text:t(a.kind)});
-        label.createDiv({text:[dayTime(a.at),actorLabel(m,a.actor),a.other&&actorLabel(m,a.other)].filter(Boolean).join(" · "),cls:"bbp-hint"});
+        label.createDiv({text:[dayTime(a.at),alertText(m,a)].filter(Boolean).join(" · "),cls:"bbp-hint"});
         if(a.path)this.button(row,a.path,()=>this.note(a.path));
       }
     }else if(tab!=="overview"){
@@ -169,16 +184,8 @@ export class OperationPanel extends Modal{
         box.createSpan({text:txt(v[key]??(key==="added"?"—":0))});
       }
     }
-    const facts=Object.entries(s.actors).filter(([,v])=>v.cumulative||v.requestTokens||v.cost!=null);
-    if(facts.length){
-      this.title(t("usage"));
-      for(const [id,v]of facts){
-        const e=this.body.createDiv({cls:"bbp-row"});
-        e.createEl("b",{text:actorLabel(m,id)});
-        if(v.cumulative||v.requestTokens)e.createSpan({text:(v.cumulative?t("tokens"):"Token")+" · "+txt(v.cumulative??v.requestTokens)});
-        if(v.cost!=null)e.createSpan({text:t("cost")+" · USD "+String(v.cost)});
-      }
-    }
+    this.button(this.body,t("usage")+" · "+(s.usage.total==null?t("unavailable"):s.usage.total.toLocaleString()+" Token"),
+      ()=>{this.page="usage";this.show()},"chart-column");
     for(const [heading,values]of [["models",s.models],["signature",s.claims]]as const){
       if(Object.keys(values).length){
         this.title(t(heading));const high=Math.max(...Object.values(values));
@@ -195,7 +202,26 @@ export class OperationPanel extends Modal{
         bar.onclick=()=>this.note(item.path);bar.onkeydown=e=>{if(e.key==="Enter")this.note(item.path)};
       }
     }
-    if(s.handoffs.length){this.title(t("handoffs"));for(const id of s.handoffs.slice(-10))this.record(m.book.get(id)!)}
+    if(s.transfers.length){
+      this.title(t("handoffs"));
+      for(const transfer of s.transfers.slice().reverse()){
+        const x=m.book.get(transfer.id);if(!x)continue;
+        const taken=transfer.actions.map(id=>m.book.get(id)).filter((r):r is Operation=>!!r);
+        const first=taken[0];
+        const label=first?.caller||first?.actor||transfer.target;
+        const group=this.body.createEl("details",{cls:"bbp-transfer"});
+        group.createEl("summary",{text:[actorLabel(m,transfer.source)+" → "+actorLabel(m,label),
+          t(first?"taken":"delegated"),x.handoff||x.task,t(x.evidence)].filter(Boolean).join(" · ")});
+        group.addEventListener("toggle",()=>{
+          if(!group.open||group.childElementCount>1)return;
+          for(const r of [x,...taken]){
+            const line=group.createDiv({cls:"bbp-row"});
+            line.createSpan({text:[dayTime(r.at),actorLabel(m,r.caller||r.actor),operationLabel(m,r),r.task,r.session,r.call].filter(Boolean).join(" · ")});
+            if(r.path)this.button(line,r.path,()=>this.note(r.path!));
+          }
+        });
+      }
+    }
     this.title(t("recent"));
     for(const id of s.visible.slice(-6).reverse())this.record(m.book.get(id)!);
     if(!s.visible.length)this.empty();
@@ -205,24 +231,29 @@ export class OperationPanel extends Modal{
     const card=this.body.createEl("details",{cls:"bbp-event"});
     card.dataset.evidence=e.evidence;card.dataset.state=e.state;
     const summary=card.createEl("summary"),top=summary.createDiv({cls:"bbp-event-top"});
-    const peer=e.peerName&&e.peerName!==e.actor?" · "+e.peerName:"";
+    const peer=e.caller&&e.caller!==e.actor?" · "+e.caller:e.peerName&&e.peerName!==e.actor?" · "+e.peerName:"";
     top.createEl("strong",{text:actorLabel(m,e.actor)+peer});
-    top.createSpan({text:operationLabel(m,e)});
+    top.createSpan({text:[e.protocol==="mcp"?[e.server||e.plugin,e.tool].filter(Boolean).join("/"):"",operationLabel(m,e)].filter(Boolean).join(" · ")});
     top.createEl("time",{text:dayTime(e.at)});
     const sub=summary.createDiv({cls:"bbp-event-meta"});
     sub.createSpan({cls:"bbp-proof",text:t(e.evidence)});
     sub.createSpan({text:e.previous?e.previous+" → "+e.path:e.path||e.tool||t("noTarget")});
     const details=card.createDiv({cls:"bbp-facts"});
     const pair=(k:string,v:string)=>{details.createSpan({text:t(k)});details.createSpan({text:v})};
-    pair("channel",t(e.via));if(e.past&&pending(e))pair("status",t("past"));
-    for(const key of ["client","delegator","executor","agent","session","turn","call","parent","child","project","trigger","batch","task","handoff","protocol","tool","plugin","skill","phase","version","reason","model","effort","tier","goal","policy","reviewer","readOnlyHint","background","duration","input","outputTokens","tokens","context","window","load","quota","used","remaining","reset","cost","count","lines","added","removed","properties","links","tags","miss"] as const){
+    pair("channel",t(e.via));
+    pair("operationId",e.id);
+    if(isWrite(e.op)||e.device||e.collaborator||e.automation)pair("location",t(e.location??"unknown"));if(e.past&&pending(e))pair("status",t("past"));
+    for(const key of ["caller","principal","device","collaborator","automation","server","parentSession","parentTurn","linksAdded","linksRemoved","client","delegator","executor","agent","session","turn","call","parent","child","project","trigger","batch","task","handoff","protocol","tool","plugin","skill","phase","version","reason","model","effort","tier","goal","policy","reviewer","readOnlyHint","background","duration","input","outputTokens","tokens","context","window","load","quota","used","remaining","remainingPercent","windowMinutes","reset","cost","count","lines","added","removed","properties","links","tags","miss"] as const){
       const v=e[key];if(v==null||v==="")continue;
       const label=key==="input"?"inputTokens":key==="load"?"context":key==="executor"?"actor":key==="miss"?"misses":key;
-      const suffix=key==="duration"?" ms":key==="load"||key==="used"?"%":key==="cost"?" USD":"";
+      const suffix=key==="duration"?" ms":key==="load"||key==="used"||key==="remainingPercent"?"%":key==="cost"?" USD":"";
       const value=key==="reset"?dayTime(Number(v)):typeof v==="boolean"?t(v?"yes":"no"):
-        key==="phase"||key==="protocol"?t(String(v)):txt(v);
+        key==="phase"||key==="protocol"||key==="quota"?t(String(v)):txt(v);
       pair(label,value+suffix);
     }
+    if(e.hunks?.length)card.addEventListener("toggle",()=>{
+      if(card.open&&!card.querySelector(".bbp-diff"))noteDiff(card,m,e);
+    });
     if(e.ambiguous)pair("ambiguous",txt(e.candidates??2));
     if(e.path){
       const actions=card.createDiv({cls:"bbp-tools"});
@@ -291,9 +322,15 @@ export class OperationPanel extends Modal{
         group.createEl("summary",{text:t("installed")+" · "+t(key)+" × "+list.length});
         group.createDiv({cls:"bbp-hint",text:list.join("  ·  ")});
       }
-      const terms=m.book.latest(id,"quota");
-      if(terms){
-        if(terms.used!=null)meter(card,t("quota"),terms.used,100,"%");
+      const pools=new Map<string,Operation>();
+      for(const r of m.book.list())if(r.actor===id&&r.evidence==="direct"&&r.op==="quota")pools.set(r.quota||"quota",r);
+      if(!pools.size)fact("quota",t("unavailable"));
+      for(const [pool,terms]of pools){
+        const desc=[t(pool),terms.windowMinutes?terms.windowMinutes+" min":"",terms.limited?t("limited"):"",dayTime(terms.at)].filter(Boolean);
+        card.createDiv({cls:"bbp-hint",text:desc.join(" · ")});
+        if(terms.used!=null)meter(card,t("used"),terms.used,100,"%");
+        if(terms.remainingPercent!=null)fact("remaining",terms.remainingPercent+"%");
+        if(terms.remaining!=null)fact("remaining",txt(terms.remaining));
         if(terms.reset)fact("reset",dayTime(terms.reset));
       }
     }

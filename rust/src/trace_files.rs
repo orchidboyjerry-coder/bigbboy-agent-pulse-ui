@@ -252,7 +252,7 @@ pub(crate) fn observed(c: &V, x: &V) -> Vec<V> {
 
 // Do not interpret mentions in prose, pasted source, fences or the note's
 // project owner as authorship. A signature never rewrites the actual actor.
-fn claimed(t: &str) -> Option<&'static str> {
+pub(crate) fn claimed(t: &str) -> Option<&'static str> {
     let raw = t
         .trim_matches(|x: char| x.is_whitespace() || "\"'#[]".contains(x))
         .to_ascii_lowercase()
@@ -382,7 +382,9 @@ pub(crate) fn digest(body: &str) -> V {
     }
     signatures.sort_unstable();
     signatures.dedup();
-    json!({"hash":fingerprint(body),"rows":hashes,"properties":props,"tags":tags,"links":links,"signatures":signatures,"cut":hashes.len()>=20000})
+    let mut out = json!({"hash":fingerprint(body),"rows":hashes,"properties":props,"tags":tags,"links":links,"signatures":signatures,"cut":hashes.len()>=20000});
+    crate::trace_content::annotations(body, &mut out);
+    out
 }
 fn compare(old: &[&str], new: &[&str]) -> (usize, usize) {
     let mut bag = HashMap::<&str, usize>::new();
@@ -410,9 +412,12 @@ pub(crate) fn delta(a: &V, b: &V) -> V {
         let right = rowkeys(&b[field]);
         let (plus, minus) = compare(&left, &right);
         if field == "rows" {
-            d["added"] = json!(plus);
-            d["removed"] = json!(minus)
+            crate::trace_content::diff(&left, &right, &mut d);
         } else {
+            if field == "links" {
+                d["linksAdded"] = json!(plus);
+                d["linksRemoved"] = json!(minus)
+            }
             d[field] = json!(plus + minus)
         }
     }

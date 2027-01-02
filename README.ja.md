@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · **日本語** · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.1 · ローカル候補版**
+**0.20.0**
+
+## ローカル操作履歴
+
+設定で AI や MCP クライアントごとにキーを発行、取り消しできます。最長 7 日間の操作記録、ノートの変更、セッションツリー、時間別トークン使用量を確認できます。署名と自己申告は申告として区別し、費用と上限にデータがない場合は取得不可と表示します。元の時刻に沿って 1× から 1200× で再生できます。
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## 基本機能
 
-外部 AI がなくてもグラフと点検を利用できます。3 ファイルを同じプラグインフォルダーに配置します。更新前にプラグインと設定をバックアップし、この候補版は普段の保管庫と分けてください。
+外部 AI がなくてもグラフと点検を利用できます。3 ファイルを同じプラグインフォルダーに配置します。更新前にプラグインと設定をバックアップしてください。
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

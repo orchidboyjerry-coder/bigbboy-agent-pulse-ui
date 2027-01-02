@@ -8,6 +8,12 @@ fn allowed(key: &str) -> bool {
         key,
         "event.name"
             | "event_name"
+            | "request_id"
+            | "response_id"
+            | "span_id"
+            | "skill_name"
+            | "skillName"
+            | "parent_session_id"
             | "session.id"
             | "session_id"
             | "sessionId"

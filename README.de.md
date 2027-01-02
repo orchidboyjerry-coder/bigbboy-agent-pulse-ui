@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.1 · Lokaler Kandidat**
+**0.20.0**
+
+## Lokale Aktivitäten
+
+In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 1× bis 1200×.
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
-Graph und Prüfung benötigen keine externe KI. Die drei Dateien gehören in denselben Plugin-Ordner. Sichere vor einem Update Plugin und Einstellungen und nutze diesen Kandidaten getrennt vom täglichen Vault.
+Graph und Prüfung benötigen keine externe KI. Die drei Dateien gehören in denselben Plugin-Ordner. Sichere vor dem Update das Plugin und seine Einstellungen.
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.19.1
+# Local activity in BigBBoy Agent Pulse UI 0.20.0
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -74,6 +74,43 @@ Enable the existing local receiver or a dedicated chat-host channel. Use the cop
 ```
 
 Use the same operation ID for retries. Each peer has a separate scope. A host credential determines the parent independently of the supplied label. A generic receiver accepts declarations only. A reported read pulses toward the child avatar in cyan. A reported write pulses toward the note in blue. Dashed lines indicate a pending or unconfirmed outcome. Events with failed outcomes, absent or off-screen targets, and earlier sessions do not produce a fresh connection to a different note. Select a child to inspect its declared history and separate read and write totals. Signatures, enabled plugins and coincident activity never turn a declaration into verified authorship.
+
+## Individual clients
+
+In Settings → Local activity, expand the MCP / REST section. Give the client a unique name, select its host and protocol, then issue and copy its key. Existing MCP connections keep working unchanged. Configure the caller to send a receipt to the loopback address shown in settings. The listener does not proxy requests or open a vault API. A reporter must supply the metadata itself. The generic channel cannot obtain a registered client's identity.
+
+Use `Authorization: Bearer <client-key>` with `Content-Type: application/json`. Keep credentials out of URLs, note text and posted fields. Use a stable, distinct `operation_id` per action, or an MCP request ID unique within a session. Retries must reuse the same identifier. A valid credential binds the caller, even if the payload names a different actor. A rejected credential is recorded as unknown. Revoking a key invalidates it immediately. Reissue under a new client identity when needed. The Receipts button remains available for earlier calls.
+
+```json
+{"operation_id":"example-read","op":"read","path":"Field/Notes.md","status":"success","device_id":"desk","device_scope":"local"}
+```
+
+```json
+{"operation_id":"example-search","op":"search","result_count":0,"status":"success","automation_id":"weekly-review"}
+```
+
+For `/event` or `/check-in`, use `create`, `modify`, `delete`, `rename` or `move` for changes. Send `previous` and `path` for both ends of a move. Supported outcomes include `success`, `refused` and `failed`. Optional `device_id`, `device_scope` (`local` or `other`), `collaborator_id` and `automation_id` are source declarations. Omitted information stays unknown. Use an opaque identifier. Never post account credentials or unnecessary request material.
+
+To show a handoff, send the first record under the delegating key and the second under the receiving key. Supply `target_client_id` to distinguish two registered clients on the same host. The ID appears in the client's receipt. Shared file names and nearby timestamps do not link tasks.
+
+```json
+{"op":"handoff","handoff_id":"review-example","executor":"codex","task_id":"outline","status":"success"}
+```
+
+```json
+{"op":"read","operation_id":"review-example-read","handoff_id":"review-example","path":"Field/Notes.md","status":"success"}
+```
+
+## Reading the journal
+
+The time-ordered history merges multiple signals for one operation. The same local database has an append-only receipt log for status changes. Both stores roll off after seven days or 50,000 entries each. Activity recorded before upgrading may lack receipts. The player uses original event times and shows the interval covered by the selected records. Multiplied speeds group screen updates without changing the underlying events.
+
+- The changes view includes line positions and link counts when a prior fingerprint exists. Recent non-sensitive excerpts stay in a small memory cache only. A restart can leave positions without excerpts. Monitoring never inserts signatures, accepts changes, undoes changes or writes a report. A matching native editor input and saved revision are evidence of typing. Opening a note or changing it programmatically is insufficient.
+- A paragraph can carry `<!-- ai-block source="Codex" -->`, optionally closed by `<!-- /ai-block -->`. The `#agent-authored` tag can also have a named suffix. Generic tags identify no particular author. The note view counts non-space characters, excludes metadata and separates declarations, traceable inserted lines and unknowns. A replacement or absent baseline can leave text unattributed. Fingerprints are bounded to Markdown files up to 512 KiB and fewer than 20,000 lines.
+- Session trees require explicit parent identifiers. Child changes roll up once. Tool calls, explicit skill references and reads of skill guides are separate facts. The coding tool adapter extracts skill names locally and never saves prompt text. Chat-client conversations are not inspected. A stopped, expired or old session does not count as live work.
+- Hourly usage and shares come from request counts or differences between cumulative readings. Blank cells lack measurements. Costs require reported USD fields. No conversion from token totals to subscription cost takes place. Quota cards show the last reported windows, sample times and reset times.
+- Daily counts distinguish observed actions from caller declarations. Searches without a result count stay unknown unless the tool explicitly signals a miss. Two distinct writers, or a write after a different reader, within 120 seconds can trigger an informational alert. Reports remain marked as such. No tools are blocked.
+
 
 ## Release and recovery
 

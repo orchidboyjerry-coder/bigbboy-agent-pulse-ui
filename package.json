@@ -1,6 +1,6 @@
 {
   "name": "bigbboy-agent-pulse-ui",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Follow verified AI and file activity in your graph, inspect note history, and monitor vault health with local-only evidence.",
   "main": "main.js",
   "scripts": {
@@ -13,7 +13,7 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "typecheck": "tsc -noEmit -skipLibCheck",
     "check-release": "node scripts/check-release.mjs",
-    "test": "node --test tests/codex.test.mjs tests/coords-hidden.test.mjs tests/core.test.mjs tests/follow.test.mjs tests/galaxy.test.mjs tests/gargantua-world.test.mjs tests/interaction.test.mjs tests/kernel.test.mjs tests/patrol.test.mjs tests/phase1.test.mjs tests/phase2.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs tests/r09eye.test.mjs tests/r09galaxy.test.mjs tests/r10demo.test.mjs tests/r10dock.test.mjs tests/r10eye.test.mjs tests/r10stars.test.mjs tests/r11eye.test.mjs tests/r12cx.test.mjs tests/r12eye.test.mjs tests/r12monitor.test.mjs tests/r12physics.test.mjs tests/r13beams.test.mjs tests/r13eye.test.mjs tests/r13insights.test.mjs tests/r13integration.test.mjs tests/r13tails.test.mjs tests/r13telemetry.test.mjs tests/r13visual.test.mjs tests/r14comets.test.mjs tests/r14eye.test.mjs tests/r14links.test.mjs tests/r14ui.test.mjs tests/r15dock.test.mjs tests/r15draw.test.mjs tests/r15retention.test.mjs tests/r16stars.test.mjs tests/r18bundle.test.mjs tests/r18events.test.mjs tests/r18hands.test.mjs tests/r18hosts.test.mjs tests/r19trace.test.mjs tests/brainPeers.test.mjs tests/v25.test.mjs tests/vessel22.test.mjs"
+    "test": "node --test tests/codex.test.mjs tests/coords-hidden.test.mjs tests/core.test.mjs tests/follow.test.mjs tests/galaxy.test.mjs tests/gargantua-world.test.mjs tests/interaction.test.mjs tests/kernel.test.mjs tests/patrol.test.mjs tests/phase1.test.mjs tests/phase2.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs tests/r09eye.test.mjs tests/r09galaxy.test.mjs tests/r10demo.test.mjs tests/r10dock.test.mjs tests/r10eye.test.mjs tests/r10stars.test.mjs tests/r11eye.test.mjs tests/r12cx.test.mjs tests/r12eye.test.mjs tests/r12monitor.test.mjs tests/r12physics.test.mjs tests/r13beams.test.mjs tests/r13eye.test.mjs tests/r13insights.test.mjs tests/r13integration.test.mjs tests/r13tails.test.mjs tests/r13telemetry.test.mjs tests/r13visual.test.mjs tests/r14comets.test.mjs tests/r14eye.test.mjs tests/r14links.test.mjs tests/r14ui.test.mjs tests/r15dock.test.mjs tests/r15draw.test.mjs tests/r15retention.test.mjs tests/r16stars.test.mjs tests/r18bundle.test.mjs tests/r18events.test.mjs tests/r18hands.test.mjs tests/r18hosts.test.mjs tests/r19trace.test.mjs tests/brainPeers.test.mjs tests/closure.test.mjs tests/v25.test.mjs tests/vessel22.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

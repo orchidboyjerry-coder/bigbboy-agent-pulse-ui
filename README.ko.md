@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **한국어** · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.1 · 로컬 후보 버전**
+**0.20.0**
+
+## 로컬 작업 기록
+
+설정에서 AI와 MCP 클라이언트별로 키를 발급하거나 취소하세요. 최대 7일의 작업 기록, 노트 변경, 세션 트리, 시간별 토큰 사용량을 볼 수 있습니다. 서명과 자체 보고는 신고로 구분하며 비용이나 한도 자료가 없으면 확인할 수 없다고 표시합니다. 실제 시각에 맞춰 1×부터 1200×까지 재생합니다.
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## 핵심 기능
 
-그래프와 검사는 외부 AI 없이 동작합니다. 세 파일을 같은 플러그인 폴더에 둡니다. 업데이트 전에 플러그인과 설정을 백업하고 이 후보는 일상 보관함과 분리하세요.
+그래프와 검사는 외부 AI 없이 동작합니다. 세 파일을 같은 플러그인 폴더에 둡니다. 업데이트 전에 플러그인과 설정을 백업하세요.
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

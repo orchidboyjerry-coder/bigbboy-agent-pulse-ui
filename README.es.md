@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.19.1 · Versión candidata local**
+**0.20.0**
+
+## Actividad local
+
+Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 1× a 1200×.
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 
-El grafo y las revisiones funcionan sin IA externa. Guarda los tres archivos en la misma carpeta del complemento. Antes de actualizar, haz una copia de los archivos y los ajustes. Mantén esta versión separada de tu bóveda habitual.
+El grafo y las revisiones funcionan sin IA externa. Guarda los tres archivos en la misma carpeta del complemento. Guarda una copia del complemento y los ajustes antes de actualizar.
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

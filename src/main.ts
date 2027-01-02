@@ -147,9 +147,9 @@ export default class BigBBoyAgentPulsePlugin extends Plugin {
     this.monitor.start(rows=>{
       if(rows.some(r=>!r.past&&r.via!=="status"&&r.op!=="signature"&&r.op!=="activity"&&["hook","session","codex"].includes(r.via))&&this.testLoopActive)this.stopContinuousTestLoop(true);
       this.overlayManager.monitorChanged(rows);
-    },(path,peer)=>{
+    },(path,peer,principal)=>{
       this.traceView?.close();
-      this.traceView=new OperationPanel(this.app,this.monitor,path,peer);
+      this.traceView=new OperationPanel(this.app,this.monitor,path,peer,principal);
       this.traceView.open();
     });
 

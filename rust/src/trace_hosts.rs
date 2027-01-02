@@ -49,7 +49,27 @@ fn scoped(c: &V, x: &V) -> V {
                 "agent_id",
             ],
         ),
-        ("agent", &["agent_type", "agent_role"]),
+        (
+            "agent",
+            &[
+                "agent_nickname",
+                "agent_name",
+                "agent_type",
+                "agent_role",
+                "agent_id",
+            ],
+        ),
+        (
+            "parentSession",
+            &[
+                "parent_thread_id",
+                "parent_session_id",
+                "parentSessionId",
+                "parentThreadId",
+            ],
+        ),
+        ("parentTurn", &["parent_turn_id", "parentTurnId"]),
+        ("model", &["model", "model_id", "modelId"]),
         (
             "trigger",
             &[
@@ -272,7 +292,7 @@ fn put_target(r: &mut V, c: &V, input: &V, local: bool) -> bool {
     attach(r, c, if !p.is_empty() { p } else { end }, "", local)
 }
 fn diff(r: &mut V, x: &V) {
-    if let Some(text) = x["unified_diff"].as_str() {
+    if let Some(text) = first_val(x, &["unified_diff", "diff", "unifiedDiff"]).as_str() {
         let mut added = 0;
         let mut removed = 0;
         for line in text.lines() {
@@ -326,6 +346,21 @@ fn patch(c: &V, x: &V, state: &str) -> Vec<V> {
         }
         if state == "success" {
             diff(&mut r, change);
+            if op == "create" && !r["added"].is_null() {
+                r["removed"] = json!(0)
+            }
+            if op == "delete" {
+                if let Some(old) = change["content"].as_str() {
+                    r["removed"] = json!(old.lines().count())
+                }
+                if !r["removed"].is_null() {
+                    r["added"] = json!(0)
+                }
+            }
+            if op == "move" && change["diff"].as_str() == Some("") {
+                r["added"] = json!(0);
+                r["removed"] = json!(0)
+            }
             r["applied"] = json!(true)
         }
         enrich(&mut r, x);
@@ -377,6 +412,55 @@ fn basename(p: &str) -> String {
         .unwrap_or("")
         .to_ascii_lowercase()
 }
+fn skill_file(path: &str) -> Option<String> {
+    let parts = path.replace('\\', "/");
+    let mut parts = parts.trim_end_matches('/').rsplit('/');
+    if !parts.next()?.eq_ignore_ascii_case("SKILL.md") {
+        return None;
+    }
+    Some(parts.next().filter(|n| token(n))?.to_string())
+}
+// Extract only explicit names. Never return the user's text. Ignore code,
+// shell variables and environment variable syntax.
+pub(crate) fn references(text: &str) -> V {
+    let mut names = std::collections::BTreeSet::new();
+    let mut fence = false;
+    for line in text.lines().take(4096) {
+        let line = line.trim_start();
+        if line.starts_with("~~~") || line.starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        for (index, part) in line.split('`').enumerate() {
+            if index % 2 != 0 {
+                continue;
+            }
+            for (i, _) in part.match_indices('$') {
+                if !part[..i].ends_with(|c: char| c.is_whitespace() || "[(,".contains(c)) && i != 0
+                {
+                    continue;
+                }
+                let rest = &part[i + 1..];
+                let name = rest
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+                    .next()
+                    .unwrap_or("");
+                if name.len() <= 64
+                    && name.starts_with(|c: char| c.is_ascii_lowercase())
+                    && token(name)
+                    && !rest[name.len()..].starts_with([':', '/', '=', '(', '.'])
+                    && names.len() < 32
+                {
+                    names.insert(name);
+                }
+            }
+        }
+    }
+    json!(names)
+}
 fn command(c: &V, x: &V, state: &str) -> Vec<V> {
     let args = rows(&x["command"]);
     let raw = if args.is_empty() {
@@ -408,7 +492,7 @@ fn command(c: &V, x: &V, state: &str) -> Vec<V> {
         "move-item" | "mv" | "rename-item" => Some("move"),
         "copy-item" | "cp" => Some("copy"),
         "remove-item" | "rm" | "del" | "unlink" => Some("delete"),
-        "set-content" | "add-content" | "touch" => Some("write"),
+        "set-content" | "add-content" | "out-file" | "touch" => Some("write"),
         "new-item" => Some("create"),
         _ => None,
     };
@@ -426,7 +510,7 @@ fn command(c: &V, x: &V, state: &str) -> Vec<V> {
                 .and_then(|i| args.get(i + 2))
         };
         let read = matches!(op, "read" | "search");
-        let arg = named(&["-literalpath", "-path"]).or_else(|| {
+        let arg = named(&["-literalpath", "-path", "-filepath"]).or_else(|| {
             if op == "search" {
                 if args.len() == 3 && !args[1].starts_with('-') {
                     args.get(2)
@@ -544,15 +628,13 @@ fn command(c: &V, x: &V, state: &str) -> Vec<V> {
             }
         }
     }
-    if hits.is_empty() && state == "success" && simple == Some("read") {
-        if let Some(f) = args.iter().skip(1).find(|a| basename(a) == "skill.md") {
-            let parts = f.replace('\\', "/");
-            let name = parts.split('/').rev().nth(1).unwrap_or("");
-            if parts.contains("/skills/") && token(name) {
-                original["op"] = json!("skill");
-                original["skill"] = json!(name);
-                original["phase"] = json!("loaded");
-            }
+    if state == "success" && simple == Some("read") {
+        for name in args.iter().skip(1).filter_map(|a| skill_file(a)).take(16) {
+            let mut meta = original.clone();
+            meta["op"] = json!("skill");
+            meta["skill"] = json!(name);
+            meta["phase"] = json!("accessed");
+            hits.push(meta)
         }
     }
     if hits.is_empty() {
@@ -564,7 +646,9 @@ fn command(c: &V, x: &V, state: &str) -> Vec<V> {
 
 fn structured_tool(c: &V, x: &V, tool: &str, input: &V, state: &str, mcp: bool) -> Vec<V> {
     let name = tool.rsplit("__").next().unwrap_or(tool);
-    let op = if matches!(s(x, "server"), "skills" | "skill")
+    let op = if (matches!(s(x, "server"), "skills" | "skill")
+        || tool.starts_with("mcp__skills__")
+        || tool.starts_with("skills__"))
         && matches!(name, "read" | "load" | "use" | "invoke")
     {
         "skill"
@@ -572,6 +656,7 @@ fn structured_tool(c: &V, x: &V, tool: &str, input: &V, state: &str, mcp: bool) 
         operation(tool)
     };
     let mut r = base(c, op, state);
+    safeput(&mut r, "server", first(x, &["server", "server_name"]));
     safeput(&mut r, "tool", name);
     enrich(&mut r, x);
     if mcp || tool.starts_with("mcp__") {
@@ -580,7 +665,8 @@ fn structured_tool(c: &V, x: &V, tool: &str, input: &V, state: &str, mcp: bool) 
             .strip_prefix("mcp__")
             .and_then(|t| t.split_once("__").map(|p| p.0))
         {
-            safeput(&mut r, "plugin", server)
+            safeput(&mut r, "plugin", server);
+            safeput(&mut r, "server", server)
         }
     }
     let res = first_val(
@@ -602,6 +688,14 @@ fn structured_tool(c: &V, x: &V, tool: &str, input: &V, state: &str, mcp: bool) 
             .is_some_and(|code| code != 0)
     {
         r["state"] = json!("failed")
+    }
+    if op == "read" && state == "success" {
+        if let Some(skill) = skill_file(path(input)) {
+            r["op"] = json!("skill");
+            r["skill"] = json!(skill);
+            r["phase"] = json!("accessed");
+            return vec![r];
+        }
     }
     if op == "command" {
         let mut v = json!({"command":first(input,&["command","cmd"]),"exit_code":first_val(result,&["exit_code","exitCode"])});
@@ -628,6 +722,12 @@ fn structured_tool(c: &V, x: &V, tool: &str, input: &V, state: &str, mcp: bool) 
             first(input, &["skill", "name", "skill_name"]),
         );
         safeput(&mut r, "skill", s(input, "package"));
+        if let Some(t) = first(input, &["skill", "name", "skill_name"])
+            .rsplit(':')
+            .next()
+        {
+            safeput(&mut r, "skill", t)
+        }
         r["phase"] = json!(if matches!(name, "load" | "read") {
             "loaded"
         } else {
@@ -717,15 +817,37 @@ fn usage(c: &V, x: &V) -> Vec<V> {
     let mut r = base(c, "usage", "success");
     enrich(&mut r, info);
     enrich(&mut r, x);
-    let total = first_val(
-        info,
+    let request = first(
+        x,
         &[
-            "thread_token_usage",
-            "total_token_usage",
-            "totalTokenUsage",
-            "usage",
+            "response_id",
+            "request_id",
+            "responseId",
+            "requestId",
+            "message_id",
         ],
     );
+    let is_request = info["usage"].is_object() && !info["total_token_usage"].is_object()
+        || x["metric"] == "request";
+    if is_request {
+        r["metric"] = json!("request");
+        safeput(&mut r, "request", request);
+    } else {
+        r["metric"] = json!("snapshot")
+    }
+    let total = if is_request && info["usage"].is_object() {
+        &info["usage"]
+    } else {
+        first_val(
+            info,
+            &[
+                "thread_token_usage",
+                "total_token_usage",
+                "totalTokenUsage",
+                "usage",
+            ],
+        )
+    };
     let last = first_val(info, &["last_token_usage", "lastTokenUsage"]);
     put_num(
         &mut r,
@@ -743,6 +865,30 @@ fn usage(c: &V, x: &V) -> Vec<V> {
         ("cached", "cached_input_tokens"),
     ] {
         put_num(&mut r, k, &total[field])
+    }
+    for (k, fields) in [
+        (
+            "input",
+            &["input_tokens", "inputTokens", "input", "promptTokenCount"][..],
+        ),
+        (
+            "outputTokens",
+            &[
+                "output_tokens",
+                "outputTokens",
+                "output",
+                "candidatesTokenCount",
+            ],
+        ),
+        (
+            "tokens",
+            &["total_tokens", "totalTokens", "totalTokenCount", "total"],
+        ),
+    ] {
+        put_num(&mut r, k, first_val(total, fields));
+    }
+    if !request.is_empty() && is_request && r["request"].is_null() {
+        r["request"] = json!(fingerprint(request));
     }
     if let (Some(used), Some(window)) = (r["context"].as_f64(), r["window"].as_f64()) {
         if window > 0. {
@@ -784,7 +930,19 @@ fn usage(c: &V, x: &V) -> Vec<V> {
         }
         let mut v = base(c, "quota", "success");
         v["quota"] = json!(name);
-        put_num(&mut v, "used", used);
+        if let Some(u) = used.as_f64().filter(|u| (0.0..=100.0).contains(u)) {
+            put_num(&mut v, "used", used);
+            put_num(
+                &mut v,
+                "remainingPercent",
+                &json!(((100.0 - u) * 10000.0).round() / 10000.0),
+            );
+        }
+        put_num(
+            &mut v,
+            "windowMinutes",
+            first_val(pool, &["window_minutes", "windowMinutes"]),
+        );
         put_num(&mut v, "remaining", &pool["remaining"]);
         let mut when = reset.as_i64().unwrap_or(0);
         if when > 0 && when < 10_000_000_000 {
@@ -806,7 +964,14 @@ fn usage(c: &V, x: &V) -> Vec<V> {
 }
 fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
     let (op, state) = match kind {
-        "taskstarted" | "turnstarted" | "beforeagent" | "sessionstart" | "userpromptsubmit" => {
+        "paused" | "turnpaused" | "taskpaused" | "sessionpaused" | "suspended" => {
+            ("turn", "paused")
+        }
+        "ratelimitexceeded" | "usagelimitreached" | "quotaexceeded" | "outofquota" => {
+            ("turn", "limited")
+        }
+        "turnresumed" | "taskresumed" | "resumed" | "sessionresumed" | "taskstarted"
+        | "turnstarted" | "beforeagent" | "sessionstart" | "userpromptsubmit" => {
             ("turn", "running")
         }
         "taskcomplete" | "taskcompleted" | "turncompleted" | "turncomplete" | "turnended"
@@ -873,7 +1038,8 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
         ),
         "error" | "streamerror" | "toolerror" => ("error", "failed"),
         "retry" | "streamretry" | "retrying" => ("retry", "running"),
-        "skillloaded" | "skillinvoked" | "skillused" => ("skill", "success"),
+        "skillreference" | "skillaccessed" | "skillactivated" | "skillcalled" | "skillloaded"
+        | "skillinvoked" | "skillused" => ("skill", "success"),
         "pluginloaded" | "pluginused" | "plugininvoked" => ("plugin", "success"),
         "turncontext"
         | "sessionmeta"
@@ -892,7 +1058,21 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
     if kind == "threadsettingsapplied" {
         enrich(&mut r, &x["thread_settings"])
     }
+    safeput(
+        &mut r,
+        "parentTurn",
+        s(&x["turn_attribution"], "parent_turn_id"),
+    );
     safeput(&mut r, "trigger", s(&x["turn_attribution"], "turn_trigger"));
+    if r["state"] == "limited"
+        || matches!(
+            first(x, &["code", "error_code", "reason"]),
+            "usage_limit_reached" | "quota_exceeded" | "rate_limit_exceeded"
+        )
+    {
+        r["limited"] = json!(true);
+        r["state"] = json!("limited")
+    }
     safeput(
         &mut r,
         "parent",
@@ -917,7 +1097,15 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
             .pointer("/source/subagent/thread_spawn/parent_thread_id")
             .and_then(V::as_str)
         {
-            safeput(&mut r, "parent", parent)
+            safeput(&mut r, "parent", parent);
+            safeput(&mut r, "parentSession", parent);
+            let spawn = &x["source"]["subagent"]["thread_spawn"];
+            safeput(
+                &mut r,
+                "agent",
+                first(spawn, &["agent_nickname", "agent_role", "agent_id"]),
+            );
+            safeput(&mut r, "parentTurn", s(spawn, "parent_turn_id"));
         }
         if [
             "model", "policy", "tier", "effort", "reviewer", "origin", "parent", "window",
@@ -937,6 +1125,9 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
                 x,
                 &[
                     "agent_thread_id",
+                    "agentThreadId",
+                    "new_thread_id",
+                    "receiverThreadId",
                     "receiver_thread_id",
                     "target_thread_id",
                     "child_thread_id",
@@ -954,6 +1145,31 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
             ),
         );
         safeput(&mut r, "tool", first(x, &["tool", "kind"]));
+        safeput(
+            &mut r,
+            "agent",
+            first(
+                x,
+                &[
+                    "agent_nickname",
+                    "agentNickname",
+                    "agent_name",
+                    "agent_role",
+                ],
+            ),
+        );
+        if r["op"] == "handoff" {
+            safeput(
+                &mut r,
+                "executor",
+                first(x, &["executor", "to", "target_host"]),
+            );
+            safeput(
+                &mut r,
+                "handoff",
+                first(x, &["handoff", "handoff_id", "transfer_id"]),
+            );
+        }
     }
     if op == "goal" {
         safeput(
@@ -964,8 +1180,16 @@ fn lifecycle(c: &V, x: &V, kind: &str) -> Vec<V> {
         safeput(&mut r, "goal", s(&x["goal"], "status"))
     }
     if op == "skill" || op == "plugin" {
-        safeput(&mut r, op, first(x, &["name", "id"]));
-        r["phase"] = json!(if kind.ends_with("loaded") {
+        safeput(
+            &mut r,
+            op,
+            first(x, &["skill_name", "skillName", "name", "id"]),
+        );
+        r["phase"] = json!(if kind == "skillreference" {
+            "reference"
+        } else if kind == "skillaccessed" {
+            "accessed"
+        } else if kind.ends_with("loaded") {
             "loaded"
         } else {
             "called"
@@ -988,6 +1212,34 @@ pub(crate) fn codex(c: &V, p: &V) -> Vec<V> {
 }
 fn codex_row(c: &V, p: &V) -> Vec<V> {
     let k = lower(s(p, "type"));
+    if k == "worldstate" {
+        let mut out = vec![];
+        for proc in rows(&p["state"]["command_sessions"]["sessions"])
+            .iter()
+            .take(96)
+        {
+            let id = proc["session_id"]
+                .as_i64()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| s(proc, "session_id").to_owned());
+            if !token(&id) {
+                continue;
+            }
+            let state = match lower(s(proc, "status")).as_str() {
+                "running" | "active" => "running",
+                "exited" | "completed" => result(proc, "success"),
+                "killed" | "stopped" | "terminated" => "interrupted",
+                "failed" => "failed",
+                _ => continue,
+            };
+            let mut r = base(c, "command", state);
+            r["request"] = json!(format!("proc-{id}"));
+            r["background"] = json!(true);
+            r["tool"] = json!("shell");
+            out.push(r)
+        }
+        return out;
+    }
     let nested = matches!(k.as_str(), "itemcompleted" | "itemstarted" | "itemupdated");
     let x = if nested { &p["item"] } else { p };
     let mut ctx = scoped(c, x);
@@ -995,6 +1247,9 @@ fn codex_row(c: &V, p: &V) -> Vec<V> {
         safeput(&mut ctx, "turn", s(p, "turn_id"))
     }
     let mut typ = lower(s(x, "type"));
+    if k == "tokenusagerecord" && typ.is_empty() {
+        typ = k.clone()
+    }
     if typ == "extension" {
         typ = lower(first(x, &["kind", "name", "extension_type"]));
         if typ.contains("websearch")
@@ -1045,6 +1300,22 @@ fn codex_row(c: &V, p: &V) -> Vec<V> {
         return records;
     }
     match typ.as_str() {
+        "taskstatus" | "turnstatus" | "agentstatus" | "sessionstatus" | "taskstatuschanged" => {
+            let state = result(x, "unknown");
+            let op = match first(x, &["status", "state"]) {
+                "waiting_for_approval" | "pending_approval" => "approval",
+                "waiting_for_input"
+                | "waiting_reply"
+                | "waiting_for_user"
+                | "waiting_for_user_input" => "input",
+                _ => "turn",
+            };
+            let mut r = base(&ctx, op, state);
+            if state == "limited" {
+                r["limited"] = json!(true)
+            }
+            vec![r]
+        }
         "filechange" | "patchapplyend" | "patchapplybegin" => patch(&ctx, x, status),
         "mcptoolcall" | "mcptoolcallbegin" | "mcptoolcallend" | "dynamictoolcall" => {
             let raw = first_val(x, &["arguments", "args", "input"]);
@@ -1148,6 +1419,9 @@ pub(crate) fn tool_events(c: &V, x: &V) -> Vec<V> {
             } else {
                 "unknown"
             }
+        }
+        "taskstatus" | "turnstatus" | "agentstatus" | "sessionstatus" | "taskstatuschanged" => {
+            return codex_row(&ctx, x)
         }
         _ => return lifecycle(&ctx, x, &event),
     };
@@ -1294,6 +1568,9 @@ pub(crate) fn machine(c: &V, x: &V) -> Vec<V> {
                 first(x, &["tool_call_id", "tool_use_id", "invocation_id"]),
             );
             match kind {
+                "skill_activated" | "skill_invoked" | "skill_used" | "skill_loaded" => {
+                    lifecycle(&context, x, &lower(kind))
+                }
                 "file_operation" => {
                     let op = match s(x, "operation") {
                         "create" => "create",
@@ -1359,6 +1636,22 @@ pub(crate) fn machine(c: &V, x: &V) -> Vec<V> {
                         "tokens",
                         first_val(x, &["total_tokens", "total_token_count"]),
                     );
+                    safeput(
+                        &mut r,
+                        "request",
+                        first(x, &["request_id", "response_id", "span_id"]),
+                    );
+                    if r["request"].is_null() && r["call"].is_null() {
+                        r["request"] = json!(fingerprint((
+                            num(c, "at"),
+                            kind,
+                            s(&context, "session"),
+                            s(&r, "model"),
+                            num(&r, "input"),
+                            num(&r, "outputTokens"),
+                            num(&r, "tokens")
+                        )));
+                    }
                     r["metric"] = json!("request");
                     vec![r]
                 }
@@ -1394,6 +1687,11 @@ pub(crate) fn channel(c: &V, x: &V) -> Vec<V> {
         let has_result = x.get("result").is_some() || x.get("error").is_some();
         let state = result(x, if has_result { "success" } else { "intent" });
         events = structured_tool(&ctx, x, name, &params["arguments"], state, true);
+        if matches!(x["error"]["code"].as_i64(), Some(401 | 403)) || x["denied"] == true {
+            for e in &mut events {
+                e["state"] = json!("refused")
+            }
+        }
     } else if s(c, "via") == "rest" && !s(x, "method").is_empty() {
         let method = s(x, "method").to_ascii_uppercase();
         let op = match method.as_str() {
@@ -1432,7 +1730,9 @@ pub(crate) fn channel(c: &V, x: &V) -> Vec<V> {
         && x.get("op").is_none()
         && x.get("action").is_none()
     {
-        let state = if x["result"]["isError"] == true || !x["error"].is_null() {
+        let state = if matches!(x["error"]["code"].as_i64(), Some(401 | 403)) {
+            "refused"
+        } else if x["result"]["isError"] == true || !x["error"].is_null() {
             "failed"
         } else {
             "success"

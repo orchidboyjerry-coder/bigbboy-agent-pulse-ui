@@ -7,6 +7,7 @@ export interface LocalChannel {
   credential(token:string): string | undefined;
   receive(client:string,route:string,body:Buffer,media:string): number;
   online(port:number):void;
+  refused?:(client:string|undefined,route:string,code:number)=>void;
 }
 
 export interface EventServerCallbacks {
@@ -75,8 +76,12 @@ export class ConstellationEventServer {
   }
 
   private receive(server: http.Server, req: http.IncomingMessage, res: http.ServerResponse) {
+    let proved:string|undefined;
     const reply = (status: number, accepted = 0) => {
       if (res.writableEnded || res.destroyed) return;
+      if(status>=400&&req.method==="POST"&&["/event","/check-in","/audit/mcp","/audit/rest"].includes(req.url??"")){
+        try{this.callbacks.audit?.refused?.(proved,req.url!,status)}catch{}
+      }
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       if (status !== 200) res.setHeader("Connection", "close");
@@ -101,7 +106,7 @@ export class ConstellationEventServer {
       const supplied=/^Bearer +([a-f0-9]{64})$/i.exec(req.headers.authorization||"")?.[1];
       return supplied?audit.credential(supplied):undefined;
     };
-    const channel=identify();
+    const channel=identify();proved=channel;
     const valid = () => channel ? identify()===channel :
       !reserved&&authorized(req.headers, this.callbacks.getAuthToken().trim());
     if (!valid()) return reply(401);

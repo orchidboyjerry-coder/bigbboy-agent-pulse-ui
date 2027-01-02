@@ -1,3 +1,5 @@
+import {Notice} from "obsidian";
+import {alertText} from "./operationReport";
 import {BrainPeers} from "./brainPeers";
 import type { App,TFile } from "obsidian";
 import { EvidenceLedger,eventTime,HANDS,type LogSink,type Operation,type TraceData } from "./evidenceLedger";
@@ -24,7 +26,7 @@ export class OperationMonitor {
   readonly eye:EyeWork={ongoing:[],until:0};
   private ending=false;
   private surface?: (rows:Operation[])=>void;
-  private openPanel?: (path?:string,peer?:string)=>void;
+  private openPanel?: (path?:string,peer?:string,principal?:string)=>void;
   private onError=false;
   private status="";
   private lastLive="";
@@ -40,14 +42,14 @@ export class OperationMonitor {
     this.peers=new BrainPeers(app,this.book,hosts,()=>{
       this.surface?.([]);this.onSettings();
     });
-    this.witness=new VaultWitness(app,this.book,()=>void this.peers.pluginsChanged().catch(()=>{}));
+    this.witness=new VaultWitness(app,this.book,()=>void this.peers.pluginsChanged().catch(()=>{}),p=>this.protected(p));
     if(desktop&&root){
       this.sensors=new HostSensors(this.book,onSettings,()=>this.peers.logsChanged());
       this.audit=new LocalAudit(this.book,hosts,onSettings);
     }
     this.unlisten=this.book.listen(()=>{this.peers.refresh();this.update(this.book.changed())});
   }
-  start(changed:(rows:Operation[])=>void,open:(path?:string,peer?:string)=>void){
+  start(changed:(rows:Operation[])=>void,open:(path?:string,peer?:string,principal?:string)=>void){
     this.surface=changed;this.openPanel=open;
     const ident=(this.app as unknown as {appId?:string}).appId;
     const key=this.book.root||(ident?ident+"|"+this.app.vault.getName():"");
@@ -55,7 +57,7 @@ export class OperationMonitor {
     void this.peers.pluginsChanged().catch(()=>{});
     if(this.sensors)void this.witness.configWatch();
   }
-  open(path?:string,peer?:string){this.openPanel?.(path,peer)}
+  open(path?:string,peer?:string,principal?:string){this.openPanel?.(path,peer,principal)}
   get hostList(){return this.hosts()}
   get language(){return this.prefs().language}
   label(key:string){return tr(this.prefs().language,key)}
@@ -82,6 +84,11 @@ export class OperationMonitor {
   private update(changes:Operation[]){
     if(this.ending)return;
     const now=Date.now();
+    if(changes.length){
+      const alerts=this.book.conflicts(changes,now);
+      if(alerts.length)new Notice(alerts.slice(-3).map(a=>this.label(a.kind)+" · "+alertText(this,a)+" · "+
+         (this.protected(a.path)?this.label("missing"):a.path)).join("\n"),6500);
+    }
     const known=new Set(this.hosts().filter(h=>h.enabled&&h.detected&&h.role==="hand"&&
       (h.evidence.includes("session")||!!h.process?.count||this.audit?.connected(h.id))).map(h=>h.id));
     const live=this.book.live(now).filter(r=>known.has(r.actor));
@@ -127,7 +134,7 @@ export class OperationMonitor {
   tick(){
     if(this.ending)return;
     const now=Date.now();
-    this.book.prune(now);this.peers.refresh(false,now);
+    this.book.prune(now);this.witness.prune(now);this.peers.refresh(false,now);
     if(this.eye.ongoing.length||this.eye.completed||now-this.lastProbe<20000)this.update([]);
     if(this.sensors)void this.sensors.refresh(this.hosts()).catch(()=>{this.onError=true});
   }

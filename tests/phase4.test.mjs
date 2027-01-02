@@ -190,7 +190,7 @@ test("phase 4 i18n: 8 locales, identical keys, no empty values, no Traditional C
   assert.notEqual(map.en.centerTitle, map.zh.centerTitle);
 });
 
-test("phase 4: wiring, version 0.19.1, zero purple, allowed z-index, no writes, npm test wiring", () => {
+test("phase 4: wiring, version 0.20.0, zero purple, allowed z-index, no writes, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const ov = rd("src/nativeGraphOverlay.ts");
   assert.ok(ov.includes("renderPhase4CenterSection"));
@@ -199,8 +199,8 @@ test("phase 4: wiring, version 0.19.1, zero purple, allowed z-index, no writes, 
   for (const k of ["phase4Enabled", "phase4AlertCenter", "phase4IncludeConflicts", "phase4IncludeBlocked", "phase4SnoozeMin", "phase4Overview"]) assert.ok(st.includes(k), k);
   assert.ok(!st.includes("phase4IncludeHealth"), "health findings do not have a second alert page");
   assert.equal((ov.match(/t1p-repair-panel t1p-health-panel/g) || []).length, 1);
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.19.1");
-  assert.equal(JSON.parse(rd("package.json")).version, "0.19.1");
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.20.0");
+  assert.equal(JSON.parse(rd("package.json")).version, "0.20.0");
   const css = rd("styles.css");
   const p4 = css.slice(css.indexOf("Phase 4: unified operations center"));
   assert.ok(p4.length > 100);

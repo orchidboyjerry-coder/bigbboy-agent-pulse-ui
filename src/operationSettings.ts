@@ -2,6 +2,8 @@ import {peerName,describePeer} from "./peerRail";
 import {Setting,Notice} from "obsidian";
 import type BigBBoyAgentPulsePlugin from "./main";
 import type {OperationMonitor} from "./operationMonitor";
+import {principalHosts} from "./localAudit";
+import {handIds} from "./hostProfiles";
 import {productName} from "./evidenceLedger";
 export function linkLabel(m:OperationMonitor,id:string){
   const audit=m.audit;
@@ -34,7 +36,11 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
   if(!audit)return;
   const apply=(action:()=>void)=>{
     try{
-      action();plugin.configureEvents();redisplay();
+      const changed=audit.enabled;
+      action();
+      if(changed!==audit.enabled||!plugin.events.status().listening)plugin.configureEvents();
+      redisplay();
+      container.querySelector<HTMLDetailsElement>(".bbp-authorizations")?.setAttribute("open","");
     }catch{new Notice(t("setupConflict"));redisplay()}
   };
   new Setting(container).setClass("bbp-allow-hands").setName(t("approve")).setDesc(t("approveHelp"))
@@ -51,10 +57,35 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
   for(const id of ["chatgpt","claude","grok"]){
     const on=audit.brainEnabled(id);
     const line=new Setting(clients).setName(productName(id)).setDesc(on?linkLabel(m,id):t("off"));
+    line.addButton(b=>b.setButtonText(t("receipts")).onClick(()=>m.open(undefined,undefined,id)));
     if(on)line.addButton(b=>b.setButtonText(t("copyKey")).onClick(async()=>{
       try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("unavailable"))}
     }));
     line.addToggle(c=>c.setValue(on).onChange(value=>apply(()=>audit.setBrain(id,value))));
+  }
+  const controls=(line:Setting,id:string)=>{
+    line.addButton(b=>b.setButtonText(t("receipts")).onClick(()=>m.open(undefined,undefined,id)));
+    if(audit.allowed(id))line.addButton(b=>b.setButtonText(t("copyKey")).onClick(async()=>{
+      try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("unavailable"))}
+    }));
+    return line;
+  };
+  if(audit.hands)for(const id of handIds){
+    controls(new Setting(clients).setName(productName(id)).setDesc(linkLabel(m,id)),id)
+      .addToggle(c=>c.setValue(audit.allowed(id)).onChange(on=>apply(()=>audit.setHand(id,on))));
+  }
+  new Setting(clients).setName(t("principals")).setDesc(t("principalHelp")).setHeading();
+  let title="",host=principalHosts[0],kind:"local"|"mcp"="mcp";
+  new Setting(clients).setClass("bbp-client-enroll")
+    .addText(field=>field.setPlaceholder(t("caller")).onChange(v=>{title=v}))
+    .addDropdown(d=>{for(const id of principalHosts)d.addOption(id,productName(id));d.setValue(host).onChange(v=>{host=v})})
+    .addDropdown(d=>d.addOption("mcp","MCP").addOption("local",t("report")).onChange(v=>{kind=v==="mcp"?"mcp":"local"}))
+    .addButton(b=>b.setButtonText(t("issue")).onClick(()=>apply(()=>audit.issue(title,host,kind))));
+  for(const entry of audit.clients){
+    const active=audit.allowed(entry.id);
+    const line=controls(new Setting(clients).setClass("bbp-client-entry").setName(entry.name)
+      .setDesc([productName(entry.host),entry.kind==="mcp"?"MCP":t("report"),active?t("enabled"):t("revoked")].join(" · ")),entry.id);
+    if(active)line.addButton(b=>b.setButtonText(t("revoke")).onClick(()=>apply(()=>audit.revoke(entry.id))));
   }
   const socket=plugin.events.status();
   if(socket.listening)clients.createEl("code",{text:"http://127.0.0.1:"+socket.port+" · /check-in · /event · /audit/mcp · /audit/rest"});

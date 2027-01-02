@@ -2,11 +2,17 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.19.1 · Local candidate**
+**0.20.0**
+
+## Local activity
+
+Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 1× to 1200×.
+
+[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
-The graph and inspections work without an external AI. Keep the three files together in the plugin folder. Back up your plugin and settings before an upgrade. Keep this candidate separate from your daily vault.
+The graph and inspections work without an external AI. Keep the three files together in the plugin folder. Back up your plugin and settings before upgrading.
 
 `.obsidian/plugins/bigbboy-agent-pulse-ui/` · `manifest.json` · `main.js` · `styles.css`
 

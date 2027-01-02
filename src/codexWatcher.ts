@@ -35,6 +35,11 @@ interface TrackedSessionFile {
   lastMtimeMs: number;
   lastEmitAt: number;
   lastEmitKey: string;
+  traceModel?:string;
+  traceTier?:string;
+  traceEffort?:string;
+  traceAgent?:string;
+  traceParentTurn?:string;
   traceTurn?:string;
   traceParent?:string;
   traceTrigger?:string;
@@ -361,7 +366,30 @@ export class CodexSessionWatcher {
             if (got.bytesRead !== count) throw Error("short read");
             return desktopModule<typeof import("node:crypto")>("node:crypto").createHash("sha256").update(buf).digest("hex");
           };
-          if (tr.boundary && tr.offset && (await signature(tr.offset)) !== tr.boundary) {
+          if(!tr.boundary&&tr.offset&&this.trace&&recent.indexOf(item)<3&&now-item.mtimeMs<3600000){
+            // Prime only the metadata for a session already open at startup.
+            // Do not turn a historical tool, message or pending job into work.
+            const length=Math.min(tr.offset,item===recent[0]?1572864:196608);
+            const tail=Buffer.alloc(length);
+            const got=await fh.read(tail,0,length,tr.offset-length);
+            if(!this.enabled||gen!==this.scanGeneration)return;
+            const end=tail.lastIndexOf(10,got.bytesRead-1)+1;
+            const start=tr.offset>length?tail.indexOf(10)+1:0;
+            if(end>start){
+              const log=tail.subarray(start,end).toString("utf8").split(/\r?\n/);
+              let quota="";
+              for(const line of log){
+                const prefix=line.slice(0,256);
+                if(/"(?:task_started|turn_started|turn_context|session_meta|thread_settings_applied|token_usage_record)"/.test(prefix))
+                  this.processLines(tr,[line],vaultNotes,true);
+                if(/"token_count"/.test(prefix))quota=line;
+              }
+              if(quota)this.processLines(tr,[quota],vaultNotes,true);
+            }
+            if(got.bytesRead>end&&end)tr.remainder=Buffer.from(tail.subarray(end,got.bytesRead));
+            tail.fill(0);
+          }
+          if (tr.boundary && tr.offset && (tr.offset===item.size&&tr.lastMtimeMs!==item.mtimeMs||(await signature(tr.offset)) !== tr.boundary)) {
             tr = fresh(item, 0); // in-place truncation followed by a larger write
             this.tracked.set(name, tr);
           }
@@ -398,7 +426,7 @@ export class CodexSessionWatcher {
       if (gen === this.scanGeneration) this.scanning = false;
     }
   }
-  private processLines(tr: TrackedSessionFile, lines: string[], scanNotes?: () => string[]): void {
+  private processLines(tr: TrackedSessionFile, lines: string[], scanNotes?: () => string[], prime=false): void {
     // session_meta describes the original creator, not every future writer of the rollout.
     const suffix = tr.sessionId.match(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)?.[0];
     if (suffix) tr.sessionId = suffix;
@@ -436,19 +464,48 @@ export class CodexSessionWatcher {
       // a new cursor, so it never inherits the turn of its predecessor.
       if (typeof payload.cwd==="string")tr.cwd=payload.cwd;
       if(topType==="session_meta"){
-        const source=payload.source as {subagent?:{thread_spawn?:{parent_thread_id?:string}}};
-        tr.traceParent=source?.subagent?.thread_spawn?.parent_thread_id;
+        const source=payload.source as {subagent?:{thread_spawn?:Record<string,string>}};
+        const spawn=source?.subagent?.thread_spawn;
+        tr.traceParent=spawn?.parent_thread_id;
+        tr.traceAgent=spawn?.agent_nickname||spawn?.agent_role||spawn?.agent_id;
+        tr.traceParentTurn=spawn?.parent_turn_id;
       }
       if(["turn_context","task_started","turn_started"].includes(topType==="turn_context"?topType:pType)){
-        if(explicit)tr.traceTurn=explicit;
+        if(explicit&&explicit!==tr.traceTurn){
+          tr.traceTrigger=undefined;tr.traceEffort=undefined;tr.traceTurn=explicit;
+        }
         const attribution=payload.turn_attribution as Record<string,unknown>|undefined;
         tr.traceTrigger=typeof attribution?.turn_trigger==="string"?attribution.turn_trigger:
           typeof payload.trigger_source==="string"?payload.trigger_source:
-          typeof payload.turn_source==="string"?payload.turn_source:undefined;
+          typeof payload.turn_source==="string"?payload.turn_source:tr.traceTrigger;
       }
       const monitorType=pType||topType;
+      const settings=payload.thread_settings as Record<string,unknown>|undefined;
+      if(["turn_context","thread_settings_applied","token_usage_record","model_changed"].includes(monitorType)&&(!turn||!tr.traceTurn||tr.traceTurn===turn)){
+        if(turn)tr.traceTurn=turn;
+        const meta=settings??payload;
+        if(typeof meta.model==="string")tr.traceModel=meta.model;
+        if(typeof meta.service_tier==="string")tr.traceTier=meta.service_tier;
+        const effort=meta.effort??meta.reasoning_effort;
+        if(typeof effort==="string")tr.traceEffort=effort;
+      }
+      if(prime&&monitorType!=="token_count")continue;
+      const link=!turn||!tr.traceTurn||tr.traceTurn===turn;
+      const traceAt=eventTime(obj.timestamp??payload.timestamp),traceSequence=String(obj.ordinal??ref??"");
+      const scope={actor:"codex",via:"codex" as const,session:thread,turn:turn||tr.traceTurn||head.current,cwd:tr.cwd,
+        parentSession:tr.traceParent,parent:tr.traceParent,parentTurn:tr.traceParentTurn,agent:tr.traceAgent,
+        ...(link?{model:tr.traceModel,trigger:tr.traceTrigger,effort:tr.traceEffort,tier:tr.traceTier}:{}),
+        at:traceAt,seq:traceSequence,past:prime};
+      if(!prime&&this.trace&&monitorType==="item_completed"&&item?.type==="UserMessage"){
+        const items=Array.isArray(item.content)?item.content:[];
+        for(const part of items){
+          if(typeof part?.text!=="string"||!part.text.includes("$"))continue;
+          for(const name of plan<string[]>("trace-skills",part.text.slice(0,65536)))
+            this.trace({type:"skill_reference",name},{...scope,call:ref||undefined});
+        }
+      }
       const structured=monitorType!=="item_completed"&&monitorType!=="item_started"||
-        /^(FileChange|CommandExecution|McpToolCall|SubAgentActivity|ImageView|Extension|ContextCompaction|WebSearch|Goal|DynamicToolCall|CollabAgentToolCall)$/i.test(String(item?.type??""));
+        /^(FileChange|CommandExecution|McpToolCall|SubAgentActivity|ImageView|Extension|ContextCompaction|WebSearch|Goal|DynamicToolCall|CollabAgentToolCall|SkillInvoked|SkillLoaded|SkillUsed|RequestUserInput|PermissionRequest|ApprovalRequest)$/i.test(String(item?.type??""));
       if(this.trace && structured && !["message","reasoning","agent_message","encrypted","user_message","agent_reasoning","additional_tools"].includes(monitorType)){
         const projection:Record<string,unknown>={...payload,type:monitorType};
         for(const field of ["encrypted_content","output","base_instructions","input_text","prompt","instructions","internal_chat_message_metadata_passthrough","user_instructions","developer_instructions","creator_user_id","creator_account_id","environment","local_image_paths"]){
@@ -457,11 +514,17 @@ export class CodexSessionWatcher {
         if(["custom_tool_call","function_call"].includes(monitorType)&&["exec","wait","js"].includes(String(payload.name))){
           delete projection.input;delete projection.arguments;
         }
-        this.trace(projection,{actor:"codex",via:"codex",session:thread,
-          turn:turn||tr.traceTurn||head.current,call:ref||undefined,cwd:tr.cwd,parent:tr.traceParent,
-          trigger:tr.traceTrigger,at:eventTime(obj.timestamp??payload.timestamp),
-          seq:String(obj.ordinal??ref??"")});
+        if(monitorType==="world_state"){
+          const w=payload.state as {command_sessions?:unknown}|undefined;
+          if(!w?.command_sessions)continue;
+          projection.state={command_sessions:w.command_sessions};
+        }
+        if(prime){delete projection.info;delete projection.usage}
+        this.trace(projection,{...scope,call:ref||undefined});
       }
+      if(prime)continue;
+      if(["turn_complete","turn_completed","task_complete","task_failed","turn_aborted"].includes(pType)&&
+           (!explicit||explicit===tr.traceTurn)){tr.traceTurn=undefined;tr.traceTrigger=undefined}
       const toolOutput = pType === "function_call_output" || pType === "custom_tool_call_output";
       const outcome = /^(?:task|turn)[_/]/.test(pType)
         ? plan<"started" | "complete" | "error" | "cancelled" | "">("desktop-state", [pType,

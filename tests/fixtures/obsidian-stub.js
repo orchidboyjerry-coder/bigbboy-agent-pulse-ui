@@ -25,3 +25,5 @@ export function requireApiVersion(version) {
   }
   return true;
 }
+
+export class MarkdownView {}
