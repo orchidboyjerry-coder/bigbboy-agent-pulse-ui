@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.5 · Desktop only**
+**0.20.6 · Desktop only**
 
 ## Local activity
 
 Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 0.5× / 1× / 2×.
 
-[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.6 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
@@ -24,7 +24,7 @@ Open playback and daily reports from the panel. Use the flask in the eye menu or
 
 ## Hosts and privacy
 
-The right column shows active Codex threads and current Grok Bot roles individually. A cyan ring indicates a read, rotating green a write and grey idle. Hover for the first 20 characters of a title. Click to isolate one participant and again to reset. Hover +N for the full list.
+The right column shows active Codex threads and current Grok Bot roles individually. A cyan ring indicates a read, rotating green a write and grey idle. Hover for the first 20 characters of a title. Click to isolate one participant and again to reset. Hover +N for the full list. Choose Show in the eye menu to show work capsules. Busy avatars rise above smaller, dimmed standby avatars. Angled traces connect avatars. Idle patrol resumes when no task targets a note in this vault, if enabled.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
@@ -45,9 +45,9 @@ Grok Bot Desktop is detected from its local process, installation and app data. 
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-## Subagent avatars
+## Subagents
 
-MCP channels and local reporters also appear in the right column. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Select an avatar for its history.
+Settings lists MCP channels and local reporters. Only per-channel log names, sizes and modification times are inspected. Log contents are never read. Connection status requires explicit evidence. Vault AI plugins appear under Obsidian based on installed manifests and the enabled list. Enabling a plugin alone never establishes authorship. Choose Timeline to see their history.
 
 Enable local reporting or an individual channel, then copy the check-in address and corresponding credential. Avatar activity uses the outer ring only. The endpoint receives operation metadata only. It cannot serve or modify notes.
 

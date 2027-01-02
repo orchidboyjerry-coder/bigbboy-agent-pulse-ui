@@ -27,8 +27,8 @@ export function compileRust() {
 // npm run build also runs on hosts with only Node. Bundle the exact Rust
 // release module when its entire source tree matches. Edited sources, tests
 // and watch mode always build with Cargo.
-const inputsHash = "9288aad3a14760fd7de132093c10abab1783fa5768d0eaf43530ace87bc1938d";
-const imageHash = "be6ef4883d69e4eff62852c5648d26c5dc41dcc409f1fa0192244097a0ceef57";
+const inputsHash = "2a7884f42320fad17644820ef5aa3b0d25b4971b99a7a3ad2ae69ef16fbd4ee6";
+const imageHash = "c20e4ecc547f6e9a1ee41966791f36938e8b08c8a44d5ed6e577e738f2bd94c6";
 function matchesInputs() {
   const sources = fs.readdirSync(path.join(dir,"src")).filter(n => n.endsWith(".rs")).map(n => "src/" + n);
   const digest = createHash("sha256");

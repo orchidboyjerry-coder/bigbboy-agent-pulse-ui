@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.20.5 · Solo escritorio**
+**0.20.6 · Solo escritorio**
 
 ## Actividad local
 
 Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 0.5× / 1× / 2×.
 
-[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.6 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 
@@ -24,7 +24,7 @@ Desde el panel puedes reproducir actividad y generar el informe diario. Inicia u
 
 ## Anfitriones y privacidad
 
-Cada conversación activa de Codex y cada función de Grok Bot tiene su propio avatar a la derecha. El anillo cian indica lectura, el verde giratorio escritura y el gris reposo. Pasa el ratón para ver los primeros 20 caracteres del título. Pulsa para destacar un participante y vuelve a pulsar para restaurar. Pasa el ratón por +N para ver la lista completa.
+Cada conversación activa de Codex y cada función de Grok Bot tiene su propio avatar a la derecha. El anillo cian indica lectura, el verde giratorio escritura y el gris reposo. Pasa el ratón para ver los primeros 20 caracteres del título. Pulsa para destacar un participante y vuelve a pulsar para restaurar. Pasa el ratón por +N para ver la lista completa. En el menú del ojo, expande las tareas. Los avatares activos suben y los que están en espera se reducen y atenúan. Las pistas en ángulo conectan avatares. Si está activa, la revisión se reanuda cuando ninguna tarea afecta a una nota de esta bóveda.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
@@ -47,7 +47,7 @@ Grok Bot se detecta mediante el proceso, la instalación y los datos locales. Co
 
 ## Subagentes
 
-Los canales MCP y los emisores locales también aparecen a la derecha. Solo se revisan los nombres, tamaños y fechas de los archivos de registro. No se lee su contenido. La conexión requiere confirmación. Los complementos de IA se agrupan en Obsidian según los manifiestos y la lista de activación. La activación no demuestra la autoría de un cambio. Pulsa un avatar para ver su historial.
+Los canales MCP y los emisores locales se muestran en los ajustes. Solo se revisan los nombres, tamaños y fechas de los archivos de registro. No se lee su contenido. La conexión requiere confirmación. Los complementos de IA se agrupan en Obsidian según los manifiestos y la lista de activación. La activación no demuestra la autoría de un cambio. Consulta su historial en la cronología.
 
 Activa el registro local o un canal y copia la dirección y la credencial. Solo el anillo indica la actividad del avatar. El punto de registro no proporciona ni cambia las notas.
 

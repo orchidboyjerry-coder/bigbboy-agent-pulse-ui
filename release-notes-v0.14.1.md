@@ -20,15 +20,12 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-patrol.png" alt="Patrol" width="290" /><br/>
       <sub><b>① 自主巡检 & 智能避让</b><br/>停靠在留白处零遮挡 · 右侧 10 Bot 静默</sub>
     </td>
     <td align="center" width="33%">
-      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-anomaly.png" alt="Anomaly" width="290" /><br/>
       <sub><b>② 滑行零拖尾 & 仅标异常</b><br/>健康节点不留常驻圈 · 仅异常留琥珀环</sub>
     </td>
     <td align="center" width="33%">
-      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.14.0-takeover.png" alt="Takeover" width="290" /><br/>
       <sub><b>③ 真实 Codex 任务接管</b><br/>高能任务光脉瞬切 · 两套连线一眼分清</sub>
     </td>
   </tr>

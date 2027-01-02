@@ -334,7 +334,7 @@ export class DockPanel {
     const orbRowEl = this.orbPanelEl.createDiv({ cls: "t1p-orb-toolbar-row" });
     if(this.cb.onToggleTest)this.addOrbControl(orbRowEl,"test","flask-conical","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "fit", "scan", "t1p-orb-chip");
-    if(!this.cb.getRail?.())this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
+    this.addOrbControl(orbRowEl, "mode", "layout-grid", "t1p-orb-chip");
     if(this.cb.onOperations)this.addOrbControl(orbRowEl,"operations","activity","t1p-orb-chip");
     this.addOrbControl(orbRowEl, "healthCenter", "heart-pulse", "t1p-orb-chip");
     this.addOrbControl(orbRowEl, "lang", "globe", "t1p-orb-chip");
@@ -1180,6 +1180,7 @@ export class DockPanel {
 
   public getBotHandoffAnchorPoint(botId: string): { x: number; y: number } | null {
     const hostRect = this.hostEl.getBoundingClientRect();
+    if (this.cb.getRail?.()) return this.people.handoffPort(botId, this.cb.getSettings().dockSide === "left", hostRect);
     const rightAnchor = this.handoffAnchorEls.get(botId);
     if (rightAnchor) {
       const aRect = rightAnchor.getBoundingClientRect();
@@ -1425,7 +1426,7 @@ export class DockPanel {
     if (trailTitle) syncText(trailTitle, s.tabTrail);
 
     if(rail){
-      this.people.sync(rail,this.cb.getHosts?.()??[],settings.language);
+      this.people.sync(rail,this.cb.getHosts?.()??[],settings.language,isExpanded,this.handoffBots,settings.enableHandoffArcs !== false);
     }else{
       this.rebuildCardsIfNeeded(agents,s);
       this.syncHostAvatars(brains,linked,settings.language);

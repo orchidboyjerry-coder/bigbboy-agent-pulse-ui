@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-**0.20.5 · Somente para computador**
+**0.20.6 · Somente para computador**
 
 ## Atividade local
 
 Nas configurações, emita ou revogue uma chave para cada IA ou cliente MCP. Consulte até sete dias de comprovantes, alterações, sessões e consumo de tokens por hora. Assinaturas e relatos aparecem como declarações. Custos e limites ausentes ficam indisponíveis. A reprodução segue os horários originais de 0.5× / 1× / 2×.
 
-[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.6 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Recursos principais
 
@@ -24,7 +24,7 @@ No painel, reproduza atividades e gere relatórios diários. Inicie um teste pel
 
 ## Hosts e privacidade
 
-A coluna direita mostra cada conversa ativa do Codex e cada função do Grok Bot. O anel ciano indica leitura, o verde giratório gravação e o cinza repouso. Passe o mouse para ver os primeiros 20 caracteres do título. Clique para destacar uma atividade e novamente para restaurar. Passe o mouse em +N para ver todos.
+A coluna direita mostra cada conversa ativa do Codex e cada função do Grok Bot. O anel ciano indica leitura, o verde giratório gravação e o cinza repouso. Passe o mouse para ver os primeiros 20 caracteres do título. Clique para destacar uma atividade e novamente para restaurar. Passe o mouse em +N para ver todos. Expanda as tarefas no menu do olho. Os avatares ativos sobem e os que estão em espera ficam menores e esmaecidos. Trilhas angulares ligam os avatares. Se ativada, a verificação recomeça quando não há tarefas em notas deste cofre.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
@@ -47,7 +47,7 @@ O Grok Bot é detectado pelo processo, pela instalação e pelos dados locais. C
 
 ## Subagentes
 
-Os canais MCP e os clientes locais também aparecem à direita. Apenas nomes, tamanhos e datas dos arquivos de log são verificados. O conteúdo não é lido. A conexão requer confirmação explícita. Os plugins de IA aparecem no grupo Obsidian conforme os manifestos e a lista de ativação. A ativação não comprova autoria. Clique no avatar para ver o histórico.
+Os canais MCP e os clientes locais aparecem nas configurações. Apenas nomes, tamanhos e datas dos arquivos de log são verificados. O conteúdo não é lido. A conexão requer confirmação explícita. Os plugins de IA aparecem no grupo Obsidian conforme os manifestos e a lista de ativação. A ativação não comprova autoria. Consulte o histórico na linha do tempo.
 
 Ative o envio local ou um canal e copie o endereço e a credencial. A atividade do avatar aparece apenas no anel externo. O endereço recebe apenas metadados e não fornece nem altera notas.
 

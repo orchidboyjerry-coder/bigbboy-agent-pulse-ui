@@ -49,17 +49,14 @@ pub extern "C" fn bus(port: f64, lane: f64, lanes: f64, left: bool, w: f64, fixe
     range(port + dir * dist, 4.0, w - 4.0)
 }
 
-#[no_mangle]
-pub extern "C" fn trace(
-    ax: f64,
-    ay: f64,
-    bx: f64,
-    by: f64,
+pub(crate) fn elbow(
+    [ax, ay]: [f64; 2],
+    [bx, by]: [f64; 2],
     input: f64,
     left: bool,
     w: f64,
     custom: f64,
-) {
+) -> [f64; 12] {
     let lane = input.max(0.0);
     let dir = if left { -1.0 } else { 1.0 };
     let x = if custom.is_nan() {
@@ -74,15 +71,30 @@ pub extern "C" fn trace(
         .clamp(0.0, 8.0);
     let stub = x - dir * chamfer;
     let h = if by >= ay { chamfer } else { -chamfer };
+    [ax, ay, stub, ay, x, ay + h, x, by - h, stub, by, bx, by]
+}
+
+#[no_mangle]
+pub extern "C" fn trace(
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    input: f64,
+    left: bool,
+    w: f64,
+    custom: f64,
+) {
+    let points = elbow([ax, ay], [bx, by], input, left, w, custom);
     floats(|v| {
-        v[..12].copy_from_slice(&[ax, ay, stub, ay, x, ay + h, x, by - h, stub, by, bx, by]);
+        v[..12].copy_from_slice(&points);
         let mut total = 0.0;
         for i in 0..5 {
             let j = i * 2;
             v[i + 12] = (v[j + 2] - v[j]).hypot(v[j + 3] - v[j + 1]);
             total += v[i + 12];
         }
-        v[17..20].copy_from_slice(&[total, chamfer, lane]);
+        v[17..20].copy_from_slice(&[total, (points[5] - ay).abs(), input.max(0.0)]);
     })
 }
 

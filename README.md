@@ -2,13 +2,13 @@
 
 **简体中文** · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.5 · 仅桌面端**
+**0.20.6 · 仅桌面端**
 
 ## 本机操作记录
 
 在设置中为 AI 和 MCP 客户端分别签发或撤销密钥。可查看七天内的回执、笔记变更、会话树和按小时统计的 Token 用量。文件署名和主动上报会标为声明。没有数据的费用和额度会标为不可用。回放按原始时间支持 0.5× / 1× / 2×。
 
-[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.6 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## 核心功能
 
@@ -24,7 +24,7 @@
 
 ## 宿主与隐私
 
-右侧头像栏按本机运行中的 Codex 对话和当前 Grok Bot 岗位逐个显示。青环表示读，绿色转环表示写，灰环表示空闲。悬停查看标题前 20 个字，点击只突出它的操作，再点取消。空间不足时悬停「+N」查看全部。
+右侧头像栏按本机运行中的 Codex 对话和当前 Grok Bot 岗位逐个显示。青环表示读，绿色转环表示写，灰环表示空闲。悬停查看标题前 20 个字，点击只突出它的操作，再点取消。空间不足时悬停「+N」查看全部。在眼球面板点「展开」切换工作胶囊。工作中的头像排在前面，待命头像缩小变淡。头像间的折线是电路。没有本库笔记任务时，眼球会按设置自动巡检。
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
@@ -41,15 +41,15 @@
 
 `~/.local/share/bigbboy-agent-pulse-ui/` · `127.0.0.1` · [Hooks, OTLP, MCP, REST](./docs/local-monitoring.md)
 
-Windows 下，OpenAI.Codex 包内的 ChatGPT.exe 归入 Codex。只有独立的 ChatGPT 应用会显示 ChatGPT 头像。编程应用的进程用于识别安装和连接状态，眼球只根据实际会话显示工作状态。本地事件保留活动与回放，不会添加新的宿主头像。
+Windows 下，OpenAI.Codex 包内的 ChatGPT.exe 归入 Codex。只有独立的 ChatGPT 应用会被识别为 ChatGPT。编程应用的进程用于识别安装和连接状态，眼球只根据实际会话显示工作状态。本地事件保留活动与回放，不会添加新的宿主头像。
 
 Grok Bot 桌面版可通过本机进程、程序安装目录和应用数据目录识别。在「设置 → 宿主 → Grok Bot」或头像提示中查看当前 Bot 名称。插件只读本机名单，核对当前桌面所选身份，排除群组和已移除、隐藏的条目。无法确认当前名单时会显示提示，不以头像缓存代替，不把名单写入笔记或设置。
 
 [Claude Code](https://code.claude.com/docs/en/sessions) · [Gemini CLI](https://geminicli.com/docs/cli/session-management/) · [Obsidian](https://docs.obsidian.md/Developer%20policies#Disclosures)
 
-## 子头像
+## 子智能体
 
-MCP 通道和本地报到者也在右侧列出。只检查逐通道日志的文件名、大小和修改时间，不读取日志内容。需要明确的本机信号才能确认连接。库内 AI 插件按安装清单和启用列表归入 Obsidian 组。仅凭安装或启用不能认定谁改了笔记。点击子头像查看记录。
+在插件设置中查看 MCP 通道和本地报到者。只检查逐通道日志的文件名、大小和修改时间，不读取日志内容。需要明确的本机信号才能确认连接。库内 AI 插件按安装清单和启用列表归入 Obsidian 组。仅凭安装或启用不能认定谁改了笔记。点击「时间线」查看记录。
 
 在设置里启用本机上报或经授权的独立通道，复制报到地址和对应凭证。头像只通过外环显示活动。只接受操作元数据，不提供笔记读写服务。
 

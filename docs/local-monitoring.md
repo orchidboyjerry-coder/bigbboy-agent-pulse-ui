@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.5
+# Local activity in BigBBoy Agent Pulse UI 0.20.6
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -55,7 +55,7 @@ An explicit handoff needs an originating declaration and a matching executor ref
 
 ## Subagents
 
-A chat host can have multiple Obsidian MCP channels. Each has its own entry in the participant column. A channel with an unambiguous roster match uses the corresponding role. The Obsidian group holds AI plugins discovered from the current vault's plugin manifests, the presence of main.js, and community-plugins.json. Missing enablement data stays unknown. A listed plugin alone has no authority over any edit. This observer does not load plugin code or read third-party plugin settings.
+A chat host can have multiple Obsidian MCP channels. Each has an entry in the plugin settings and its own timeline. A channel with an unambiguous roster match uses the corresponding role. The Obsidian group holds AI plugins discovered from the current vault's plugin manifests, the presence of main.js, and community-plugins.json. Missing enablement data stays unknown. A listed plugin alone has no authority over any edit. This observer does not load plugin code or read third-party plugin settings.
 
 On desktop the monitor checks the host's local logs directory for mcp-server-<name>.log entries. Only names identifying Obsidian and channels explicitly associated by local reports are shown. The file can show recent activity but cannot confirm a connection or identify a note. A channel's own authenticated connection or disconnection notice supplies that status. Generic server names can be linked by reporting their exact name as the channel.
 
@@ -126,6 +126,8 @@ The existing community plugin ID stays `bigbboy-agent-pulse-ui`. Use the standar
 See [Obsidian developer policies](https://docs.obsidian.md/Developer%20policies), [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin%20guidelines) and the [embedded dependency notices](../rust/THIRD_PARTY_NOTICES.txt).
 
 ## Reading the graph and history
+
+Use the grid button in the eye menu to expand or collapse working avatars. The right column shows active Codex conversations and configured Grok Bot roles. The thin angled circuits connect participants. They do not indicate a note operation. A conversation without a vault target keeps its place in the column while the eye is free to run automatic health checks.
 
 Open the eye menu and select the flask to test the graph on real note positions. The example actions do not modify notes or increase star counts. Stop the test with the same button. The camera follows the eye across zoom, resize and reopening until you click unlock or press Esc in the graph. Hold Space in the focused graph to lock. A locked demo visits each eligible note in this graph, including notes outside the original frame. The manual test changes avatar rings and simulates eye connections without sending work to any host. Motion settings that request reduced animation also disable release momentum.
 

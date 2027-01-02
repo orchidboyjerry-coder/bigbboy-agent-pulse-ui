@@ -13,7 +13,7 @@ import { isPathProtected } from "./types";
 import { tr } from "./operationI18n";
 
 export {isWrite} from "./evidenceLedger";
-export type Participant={key:string;host:string;kind:"thread"|"hand"|"role"|"brain"|"channel";peer?:string;channel?:string;title:string;glyph:string;state:"idle"|"read"|"write";mark:number;paths:string[]};
+export type Participant={key:string;ports?:string[];host:string;kind:"thread"|"hand"|"role"|"brain"|"channel";peer?:string;channel?:string;title:string;glyph:string;state:"idle"|"read"|"write";mark:number;paths:string[]};
 export type Owner=Pick<Participant,"key"|"mark"|"title">;
 export type RailState={people:Participant[];owners:Record<string,Owner>};
 export interface EyeWork {
@@ -53,7 +53,7 @@ export class OperationMonitor {
     }
     const view=this.peers.view;
     const rail=plan<RailState>("trace-rail",{
-      running:threads,now,titles:this.titles,local:threads.length?this.book.titles():{},
+      scope:"graph",running:threads,now,titles:this.titles,local:threads.length?this.book.titles():{},
       hosts:hosts.map(h=>({id:h.id,enabled:h.enabled,detected:h.detected,name:h.name,role:h.role,roles:h.profile?.roles})),
       jobs:this.eye.ongoing,peers:view.peers,rays:view.rays
     });

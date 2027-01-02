@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.5 · Nur Desktop**
+**0.20.6 · Nur Desktop**
 
 ## Lokale Aktivitäten
 
 In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 0.5× / 1× / 2×.
 
-[0.20.5 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.6 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
@@ -24,7 +24,7 @@ Im Menü kannst du Aktivitäten abspielen und Tagesberichte erstellen. Starte ei
 
 ## Hosts und Datenschutz
 
-Rechts erscheint je ein Avatar pro aktivem Codex-Chat und pro aktueller Grok-Bot-Rolle. Türkis steht für Lesen, ein rotierender grüner Ring für Schreiben und Grau für Leerlauf. Beim Überfahren werden die ersten 20 Zeichen des Titels angezeigt. Ein Klick hebt die Tätigkeit hervor, ein zweiter hebt die Auswahl auf. +N zeigt beim Überfahren die vollständige Liste.
+Rechts erscheint je ein Avatar pro aktivem Codex-Chat und pro aktueller Grok-Bot-Rolle. Türkis steht für Lesen, ein rotierender grüner Ring für Schreiben und Grau für Leerlauf. Beim Überfahren werden die ersten 20 Zeichen des Titels angezeigt. Ein Klick hebt die Tätigkeit hervor, ein zweiter hebt die Auswahl auf. +N zeigt beim Überfahren die vollständige Liste. Im Augenmenü öffnet „Einblenden“ die Arbeitsdetails. Aktive Avatare stehen über den kleineren, blasseren in Bereitschaft. Abgewinkelte Leiterbahnen verbinden die Avatare. Ohne Auftrag für eine Notiz dieses Tresors startet die automatische Prüfung, sofern aktiviert.
 
 - ChatGPT · Claude · Grok / Grok Bot
 - Codex `~/.codex/sessions` · Claude Code `~/.claude/projects` · Cursor `~/.cursor/projects/*/agent-transcripts` · Gemini CLI `~/.gemini/tmp/*/chats`
@@ -47,7 +47,7 @@ Grok Bot Desktop wird anhand des Prozesses, der Installation und der lokalen App
 
 ## Unteragenten
 
-MCP-Kanäle und lokale Melder stehen ebenfalls rechts. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Ein Klick öffnet den Verlauf.
+Die Einstellungen zeigen MCP-Kanäle und lokale Melder. Nur Dateinamen, Größen und Änderungszeiten der Kanalprotokolle werden geprüft. Der Inhalt bleibt privat. Der Verbindungsstatus benötigt einen Beleg. KI-Plugins stehen je nach Manifest und Aktivierung in der Obsidian-Gruppe. Die Aktivierung belegt keine Urheberschaft. Der Verlauf ist in der Zeitleiste verfügbar.
 
 Aktiviere lokale Meldungen oder einen Einzelkanal und kopiere Meldeadresse und Zugangsdaten. Nur der äußere Ring zeigt die Aktivität an. Der Endpunkt empfängt nur Metadaten und liefert oder ändert keine Notizen.
 

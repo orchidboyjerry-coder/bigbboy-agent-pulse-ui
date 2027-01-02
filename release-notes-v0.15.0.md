@@ -13,14 +13,12 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.15.0-hero.png" alt="v0.15.0 Galaxy" width="780" /><br/>
   <sub><b>星系全景</b> · 中心黑洞、围绕它运转的节点星系与右侧 Bot 头像轨</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="https://raw.githubusercontent.com/orchidboyjerry-coder/bigbboy-agent-pulse-ui/main/assets/v0.15.0-write.png" alt="生命血管" width="290" /><br/>
       <sub><b>① 生命血管</b><br/>写入时，细血管从眼球伸向目标节点</sub>
     </td>
     <td align="center" width="33%">

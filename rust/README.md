@@ -4,7 +4,7 @@ Users install the normal Obsidian desktop files `main.js`, `manifest.json` and `
 
 ## Rebuild the plugin
 
-Run these commands in the repository root. The 0.20.5 reference build uses Windows x86_64, Rust 1.100.1, Node 24.19.0, npm 11.17.0, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
+Run these commands in the repository root. The 0.20.6 reference build uses Windows x86_64, Rust 1.100.1, Node 24.19.0, npm 11.17.0, TypeScript 5.9.3 and esbuild 0.25.12. Install the native Rust linker for the developer machine if running native unit tests.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
@@ -22,7 +22,7 @@ The Cargo and npm lockfiles fix the inputs. The build uses the active Rust toolc
 
 ## Integration
 
-For Node-only builds run `npm ci --ignore-scripts` and `npm run build`. The release includes `rust/pulse_core.wasm` compiled from the Rust source in this repository with the Cargo lockfile. Its SHA-256 is `be6ef4883d69e4eff62852c5648d26c5dc41dcc409f1fa0192244097a0ceef57`. The prebuild hook checks both the module digest and the Rust input digest before embedding it. It checks for zero imports and derives TypeScript signatures from the module exports.
+For Node-only builds run `npm ci --ignore-scripts` and `npm run build`. The release includes `rust/pulse_core.wasm` compiled from the Rust source in this repository with the Cargo lockfile. Its SHA-256 is `c20e4ecc547f6e9a1ee41966791f36938e8b08c8a44d5ed6e577e738f2bd94c6`. The prebuild hook checks both the module digest and the Rust input digest before embedding it. It checks for zero imports and derives TypeScript signatures from the module exports.
 
 To independently reproduce the module use the commands above. The verification step compiles all Rust sources and compares every byte with the distributed module. When the Rust sources change, the build uses Cargo automatically. Tests and development builds always use Cargo. The intermediate `generated/pulse.ts` is regenerated on demand. The watch build follows Rust source changes. Do not distribute `generated`, Cargo targets or npm dependencies.
 

@@ -1548,7 +1548,7 @@ class GraphLeafOverlay {
     const patrolNodeIds = this.patrolActive && !this.patrolYield && this.patrolPhase !== "glide"
         ? this.patrolInspectNodes.filter((_, i) => this.patrolVesselMotion(i, this.patrolInspectNodes.length, this.frozenAt || nowMs).reach > 0.005)
         : undefined;
-    const duty=this.manager.monitor?.eye;
+    const duty=this.manager.monitor && this.manager.graphEye;
     const live=duty && !this.manager.isTestLoopRunning() && !this.manager.isReplaying() && !this.codexJellyfish.isReplaying() &&
       (duty.ongoing.length>0 || (!!duty.completed && duty.until>nowMs));
     this.flow.step(effPerf,!!(demo||live||this.scanPulse||this.manager.getActiveSessions().size),!!this.motionPreference?.matches);
@@ -1611,7 +1611,7 @@ class GraphLeafOverlay {
       reducedMotion: reduced,
       resolveTargetNodeIds: (s, c) => this.resolveTargetNodeIds(s, c),
       getBotAnchorPoint: () => null,
-      getBotHandoffAnchorPoint: () => null,
+      getBotHandoffAnchorPoint: (id) => this.dock.getBotHandoffAnchorPoint(id),
       getOneHopNeighbors: (p) => Array.from(neighbors(p) ?? []),
       hasNativeLink: (a,b) => neighbors(a)?.has(b) === true,
       getNodeTelemetry: (nodeId) => this.manager.getNodeTelemetry(nodeId),
@@ -3519,7 +3519,7 @@ class GraphLeafOverlay {
   }
 
   private observingCodex(): boolean {
-    if(this.manager.monitor)return !!this.manager.monitor.eye.ongoing.length&&!this.manager.isReplaying()&&!this.codexJellyfish.isReplaying()&&!this.manager.isTestLoopRunning();
+    if(this.manager.monitor)return !!this.manager.graphEye.ongoing.length&&!this.manager.isReplaying()&&!this.codexJellyfish.isReplaying()&&!this.manager.isTestLoopRunning();
     if (!this.manager.isCodexAvailable() || this.manager.isTestLoopRunning() ||
       this.manager.isReplaying() || !this.codexJellyfish.hasObservedWork()) return false;
     const name = this.observerLabel();
@@ -3528,7 +3528,7 @@ class GraphLeafOverlay {
   }
 
   public observerLabel(): string | undefined {
-    const jobs=this.manager.monitor?.eye.ongoing;
+    const jobs=this.manager.monitor && this.manager.graphEye.ongoing;
     if(jobs?.length)return productName(jobs[0].actor);
     return this.codexJellyfish.getObserverName()?.split(" · ")[0];
   }
@@ -3544,7 +3544,7 @@ class GraphLeafOverlay {
     const report = this.healthSource();
     const live = this.observingCodex() ? this.codexJellyfish.getInspectSnapshot() : null;
     const error = this.scanFailed || live?.state === "error" || !!report?.issues.some(i => i.code.startsWith("broken-link") || i.code === "missing-attachment" || i.code === "secret-risk");
-    const confirm = live?.state === "waiting" || !!report?.counts.confirm;
+    const confirm = live?.state === "waiting" || !!this.manager.monitor?.eye.ongoing.some(r=>r.state==="waiting") || !!report?.counts.confirm;
     this.dock.setEyeStatus(this.manager.isTestLoopRunning() ? "confirm" : error ? "error" : confirm ? "confirm" : "idle");
   }
 
@@ -5481,6 +5481,9 @@ export class NativeGraphOverlayManager {
 
   get monitor(){return this.cb?.monitor}
   private peerRevision=-1;
+  // A host can be busy without touching this vault. Only the graph's note
+  // projection may take the eye away from the idle health scheduler.
+  graphEye: {ongoing:Operation[];completed?:Operation;until:number}={ongoing:[],until:0};
   private armSignature="";
   private pulseHeat=new Map<string,number>();
   private pulseHeatAt=0;
@@ -5491,8 +5494,11 @@ export class NativeGraphOverlayManager {
       this.peerRevision=monitor.peers.revision;
       this.broadcastDomSync();
     }
-    const {ongoing,completed,until}=monitor.eye;
-    const recent=completed&&Date.now()<until?completed:undefined;
+    const {completed,until}=monitor.eye;
+    const inVault=(r:Operation)=>!!r.path && eyeAction(r).target && this.markdownFile(r.path)?.path===r.path;
+    const ongoing=monitor.eye.ongoing.filter(inVault);
+    const recent=completed&&Date.now()<until&&inVault(completed)?completed:undefined;
+    this.graphEye={ongoing,completed:recent,until};
     for(const r of changes){
       if(r.past||r.joined||!r.path)continue;
       const real=r.state==="success"&&["direct","correlated"].includes(r.evidence);
@@ -5510,7 +5516,7 @@ export class NativeGraphOverlayManager {
     }
     if(changes.length){
       this.pulseHeatAt=0;
-      const traffic=changes.filter(r=>r.path&&eyeAction(r).target&&this.markdownFile(r.path)?.path===r.path);
+      const traffic=changes.filter(inVault);
       if(traffic.length)for(const ov of this.overlays.values())ov.noteTraffic(traffic.length);
     }
     const signature=ongoing.map(r=>r.id+"-"+r.state+"-"+r.path).join(",")+(recent?.id??"");
@@ -5518,7 +5524,7 @@ export class NativeGraphOverlayManager {
       const lead=ongoing[0]??recent;
       if(lead){
         const items=ongoing.length?ongoing:[lead];
-        const goal=items.flatMap(j=>j.path&&eyeAction(j).target&&this.markdownFile(j.path)?.path===j.path?
+        const goal=items.flatMap(j=>j.path?
           [{query:j.path,mode:"amber" as const,dashed:true,label:productName(j.actor)+" · "+basenameOf(j.path)}]:[]);
         const sig:CodexJellyfishSignal={taskId:lead.id,threadId:lead.session,observerName:productName(lead.actor),targets:goal,
           state:!ongoing.length?"complete":lead.state==="waiting"?"waiting":isWrite(lead.op)?"writing":lead.op==="read"?"reading":lead.op==="command"?"command":"thinking",

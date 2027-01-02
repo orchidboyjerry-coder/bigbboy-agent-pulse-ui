@@ -68,7 +68,9 @@ fn roster(a: &V) -> V {
                         )
                     });
                 by_actor.insert((id, session), people.len());
-                people.push(person(id, session, &title, "", "thread"));
+                let mut row = person(id, session, &title, "", "thread");
+                row["ports"] = json!([fingerprint(session)]);
+                people.push(row);
             }
         } else if id == "grok" && !rows(&h["roles"]).is_empty() {
             for role in rows(&h["roles"]) {
@@ -95,7 +97,9 @@ fn roster(a: &V) -> V {
                         .or_insert(index);
                 }
                 let hashed = first(role, &["source", "name"]);
-                people.push(person(id, hashed, display, &glyph, "role"));
+                let mut row = person(id, hashed, display, &glyph, "role");
+                row["ports"] = json!([hashed, fingerprint(name), fingerprint(display)]);
+                people.push(row);
             }
         } else if s(h, "role") == "brain" {
             by_actor.insert((id, ""), people.len());
@@ -186,35 +190,140 @@ fn roster(a: &V) -> V {
             );
         }
     }
+    // The host panel still sees every channel. Graph portraits are per
+    // active conversation and per configured role, never a duplicate host.
+    if a["scope"] == "graph" {
+        people.retain(|p| matches!(s(p, "kind"), "thread" | "role"));
+    }
     json!({"people":people,"owners":owners})
+}
+
+/// The participant strip has no note coordinates. Its only endpoints are
+/// neighbouring faces (or the outside of their expanded capsules).
+fn layout(a: &V) -> V {
+    let px = |k: &str| a[k].as_f64().unwrap_or(0.).max(0.);
+    let h = px("height").floor() as i64;
+    let w = px("width").floor() as i64;
+    let bottom = px("bottom").ceil() as i64;
+    let side = a["controlRight"] == true && (a["expanded"] == true || bottom > h - 105);
+    let inset = if side {
+        (px("inset").ceil() as i64 + 20).min((w - 56).max(4))
+    } else {
+        20
+    };
+    let top = if a["controlRight"] == true && !side {
+        bottom + 12
+    } else {
+        62
+    };
+    let top = top.min((h - 54).max(2));
+    let available = (h - top - 10).max(36);
+    let list_width = (w - inset - 60).clamp(70, 284);
+    let full = a["full"] == true;
+    let capsule = (w - inset - 24).clamp(48, 196);
+    let demo = rows(&a["duty"]);
+    let mut routes = BTreeMap::new();
+    for endpoint in rows(&a["handoffs"]).iter().filter_map(V::as_str) {
+        let id = json!(fingerprint(endpoint));
+        let mut matched = rows(&a["people"])
+            .iter()
+            .filter(|p| p["key"] == endpoint || rows(&p["ports"]).contains(&id));
+        if let Some(p) = matched.next() {
+            if matched.next().is_none() {
+                routes.insert(endpoint, s(p, "key"));
+            }
+        }
+    }
+    let mut order = Vec::new();
+    for (i, p) in rows(&a["people"]).iter().enumerate() {
+        let state = if !demo.is_empty() {
+            demo.iter()
+                .filter(|d| d["key"] == p["key"])
+                .map(|d| s(d, "state"))
+                .max_by_key(|v| *v == "write")
+                .unwrap_or("idle")
+        } else if s(p, "state") != "idle" {
+            s(p, "state")
+        } else if p["kind"] == "thread" || routes.values().any(|k| *k == s(p, "key")) {
+            // A running conversation alone can be busy, but cannot claim a note.
+            "running"
+        } else {
+            "idle"
+        };
+        let busy = state != "idle";
+        let size = match (full, busy) {
+            (true, true) => 48,
+            (false, false) => 28,
+            _ => 36,
+        };
+        order.push((i, state, size));
+    }
+    // Keep the old stable two bands. Project into the viewport only after ranking.
+    order.sort_by_key(|(_, state, _)| {
+        crate::actors::dock_order(
+            0,
+            *state != "idle",
+            false,
+            false,
+            matches!(*state, "read" | "write"),
+        )
+    });
+    let fits = order.iter().map(|(_, _, size)| size + 10).sum::<i64>() <= available + 10;
+    let mut y = 0;
+    let mut visible = Vec::new();
+    let mut ports = Vec::new();
+    let mut span = 36;
+    for (i, state, size) in &order {
+        let reserve = if fits { 0 } else { 46 };
+        if y + size + reserve > available {
+            break;
+        }
+        let wide = full && *state != "idle" && capsule >= 104;
+        let width = if wide { capsule } else { *size };
+        span = span.max(width);
+        ports.push((width, y + size / 2));
+        visible
+            .push(json!({"index":i,"state":state,"top":y,"size":size,"width":width,"wide":wide}));
+        y += size + 10;
+    }
+    let direct = visible.len();
+    let overflow = order.len() - direct;
+    let mut traces = Vec::new();
+    let edge = (span + 20) as f64;
+    for (i, pair) in ports.windows(2).enumerate() {
+        let [(wa, ya), (wb, yb)] = [pair[0], pair[1]];
+        // Alternate the two sides. Cross the wide/compact boundary on its
+        // aligned edge, so a trace never runs through a caption.
+        let left = wa == wb && i % 2 == 0;
+        let port = |w: i64| {
+            if left {
+                edge - w as f64 - 2.
+            } else {
+                edge + 2.
+            }
+        };
+        let points = crate::circuit::elbow(
+            [port(wa), ya as f64],
+            [port(wb), yb as f64],
+            0.,
+            left,
+            edge + 20.,
+            f64::NAN,
+        );
+        traces.push(points);
+    }
+    let ranked: Vec<_> = order
+        .iter()
+        .map(|(i, state, _)| json!({"index":i,"state":state}))
+        .collect();
+    json!({"ranked":ranked,"routes":routes,"top":top,"direct":direct,"overflow":overflow,"left":inset,"width":list_width,
+           "height":available,"span":span,"visible":visible,"traces":traces,"next":y})
 }
 
 pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
     Some(match op {
         "trace-rail" => roster(a),
-        "trace-rail-fit" => {
-            // getBoundingClientRect returns fractional CSS pixels under UI zoom.
-            let px = |key: &str| a[key].as_f64().unwrap_or(0.).max(0.);
-            let h = px("height").floor() as i64;
-            let w = px("width").floor() as i64;
-            let bottom = px("bottom").ceil() as i64;
-            let side = a["controlRight"] == true && (a["expanded"] == true || bottom > h - 105);
-            let inset = if side {
-                (px("inset").ceil() as i64 + 12).min((w - 50).max(4))
-            } else {
-                16
-            };
-            let top = if a["controlRight"] == true && !side {
-                bottom + 12
-            } else {
-                62
-            };
-            let top = top.min((h - 54).max(2));
-            let slots = ((h - top) / 46).max(1);
-            let n = num(a, "count");
-            let direct = if n > slots { slots - 1 } else { n };
-            json!({"top":top,"direct":direct,"overflow":n-direct,"left":inset,"width":(w-inset-56).clamp(70,284),"height":(h-top-10).max(30)})
-        }
+        "trace-rail-fit" => layout(a),
         "trace-demo-owners" => {
             let cast = rows(&a["people"]);
             let offset = num(a, "offset") as usize;
