@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.1 · Desktop only**
+**0.20.2 · Desktop only**
 
 ## Local activity
 
 Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 1× to 1200×.
 
-[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 

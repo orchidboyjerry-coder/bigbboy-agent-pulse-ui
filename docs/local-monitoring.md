@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.1
+# Local activity in BigBBoy Agent Pulse UI 0.20.2
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 

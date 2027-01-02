@@ -48,6 +48,9 @@ pub(crate) fn request(op: &str, args: Value) -> Option<Value> {
         "alerts" => crate::status::alerts(&args),
         "repair-catalog" => crate::health::catalog(&args),
         "health-folders" => Some(json!(crate::health::template_roots(args.as_str()?))),
+        "toolbar-viewport" => Some(crate::toolbar::visible_frame(&args)),
+        "toolbar-shortcuts" => Some(crate::toolbar::shortcuts(&args)),
+        "toolbar-popover" => Some(crate::toolbar::popover(&args)),
         "toolbar-position" => Some(json!(crate::toolbar::saved_position(
             args[0].as_str().unwrap_or(""),
             args[1].as_f64().unwrap_or(-1.),
@@ -68,9 +71,7 @@ pub(crate) fn request(op: &str, args: Value) -> Option<Value> {
             ))))
         }
         "route" | "bot-state" | "normalize" | "ingest" => crate::events::plan(op, &args),
-        "locale" | "graph-keys" => {
-            crate::settings::plan(op, &args)
-        }
+        "locale" | "graph-keys" => crate::settings::plan(op, &args),
         "ports" | "tests" | "github" | "channels" => crate::radar::plan(op, &args),
         "feedback" | "capsule" | "report-link" => crate::session::plan(op, &args),
         _ => crate::tasks::plan(op, &args),

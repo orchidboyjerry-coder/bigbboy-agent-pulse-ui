@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.20.1 · Solo escritorio**
+**0.20.2 · Solo escritorio**
 
 ## Actividad local
 
 Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 1× a 1200×.
 
-[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 

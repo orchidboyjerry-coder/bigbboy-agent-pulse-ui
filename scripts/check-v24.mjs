@@ -71,7 +71,7 @@ ok(!purpleHex.test(rd("styles.css").replace(/\/\*[\s\S]*?\*\//g, "")) && !purple
 const man = JSON.parse(rd("manifest.json")), pkg = JSON.parse(rd("package.json"));
 ok(man.author === "BigBBoy" && pkg.author === "BigBBoy", "author BigBBoy (manifest + package)");
 ok(pkg.license === "LicenseRef-All-Rights-Reserved" && /All Rights Reserved/i.test(rd("LICENSE")), "All Rights Reserved intact");
-ok(man.version === "0.20.1" && pkg.version === "0.20.1", "version match (manifest " + man.version + ", package " + pkg.version + ")");
+ok(man.version === "0.20.2" && pkg.version === "0.20.2", "version match (manifest " + man.version + ", package " + pkg.version + ")");
 ok(!/reportIndexFile|索引\.md/.test(rd("src/interactiveBridge.ts")) && !/reportIndexFile/.test(rd("src/nativeGraphOverlay.ts")), "no automatic index-file writes remain");
 function hasProjectSpecificGuard(source) {
   return /\bisL\d+(?:Uuid|[A-Z][a-z]*\d+|\w*LockedFile)/u.test(source);

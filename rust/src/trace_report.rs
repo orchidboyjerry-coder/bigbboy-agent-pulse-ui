@@ -117,19 +117,27 @@ pub(crate) fn make(a: &V) -> V {
     }
     for (i, alert) in rows(&d["alerts"]).iter().enumerate() {
         let path = s(alert, "path");
-        let path = if hidden.contains(path) {
+        let path = if path.trim().is_empty() {
+            String::new()
+        } else if hidden.contains(path) {
             t("missing")
         } else {
             safe(path)
         };
-        let _ = writeln!(
-            md,
-            "- {} · {} · {} · {}",
-            s(&a["alerts"][i], "time"),
+        let line = [
+            s(&a["alerts"][i], "time").to_owned(),
             t(s(alert, "kind")),
             safe(s(&a["alerts"][i], "description")),
-            path
-        );
+            path,
+        ];
+        let fields = line
+            .iter()
+            .map(|v| v.trim().trim_end_matches('·').trim_end())
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>();
+        if !fields.is_empty() {
+            let _ = writeln!(md, "- {}", fields.join(" · "));
+        }
     }
     let _ = writeln!(md, "\n## {}\n", t("timeline"));
     for (i, e) in rows(&d["timeline"]).iter().enumerate() {

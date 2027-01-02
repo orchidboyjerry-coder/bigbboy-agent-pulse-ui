@@ -455,6 +455,12 @@ impl Book {
             .filter(|r| path_matches(r, &q) && (a["changes"] != true || mutating(s(r, "op"))))
             .map(|r| s(r, "id"))
             .collect::<Vec<_>>();
+        if a["changes"] == true {
+            result["unknownChanges"] = json!(events
+                .iter()
+                .filter(|id| self.get(id).is_some_and(|e| e["actor"] == "unknown"))
+                .count());
+        }
         result["matches"] = json!(events);
         result
     }

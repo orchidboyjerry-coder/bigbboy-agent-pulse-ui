@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.1 · Ordinateur uniquement**
+**0.20.2 · Ordinateur uniquement**
 
 ## Activité locale
 
 Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 1× à 1200×.
 
-[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Fonctions principales
 

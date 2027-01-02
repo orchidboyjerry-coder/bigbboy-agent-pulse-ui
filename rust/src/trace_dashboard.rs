@@ -179,22 +179,10 @@ pub(crate) fn groups(alerts: &[V]) -> V {
     for (kind, list) in by {
         let n = list.len();
         let last = num(list[0], "at");
-        let first = num(list[n - 1], "at");
-        let mut dots = BTreeMap::<i64, usize>::new();
-        for a in &list {
-            let pos = if first == last {
-                0
-            } else {
-                (num(a, "at") - first) * 31 / (last - first)
-            };
-            *dots.entry(pos).or_default() += 1;
-        }
-        let line = dots
-            .iter()
-            .map(|(k, count)| json!({"offset":k*1000/31,"n":count}))
-            .collect::<Vec<_>>();
         let entries = list.iter().take(240).copied().collect::<Vec<_>>();
-        groups.push(json!({"kind":kind,"count":n,"items":entries,"dots":line,"first":first,"last":last,"clipped":entries.len()<n}));
+        groups.push(
+            json!({"kind":kind,"count":n,"items":entries,"last":last,"clipped":entries.len()<n}),
+        );
     }
     groups.sort_by_key(|v| std::cmp::Reverse(num(v, "last")));
     V::Array(groups)

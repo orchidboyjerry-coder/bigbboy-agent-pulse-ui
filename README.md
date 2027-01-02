@@ -2,13 +2,13 @@
 
 **简体中文** · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.1 · 仅桌面端**
+**0.20.2 · 仅桌面端**
 
 ## 本机操作记录
 
 在设置中为 AI 和 MCP 客户端分别签发或撤销密钥。可查看七天内的回执、笔记变更、会话树和按小时统计的 Token 用量。文件署名和主动上报会标为声明。没有数据的费用和额度会标为不可用。回放按原始时间支持 1× 到 1200×。
 
-[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.2 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## 核心功能
 

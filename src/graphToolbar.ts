@@ -1,5 +1,5 @@
 import { setIcon } from "obsidian";
-import { floats, kernel } from "./pulseKernel";
+import { floats, kernel, plan } from "./pulseKernel";
 import { coreText } from "./coreI18n";
 import { isToolbarDrag, placeToolbar } from "./toolbarLayout";
 import type { ToolbarPosition } from "./types";
@@ -12,6 +12,12 @@ const nativeFrameStyle = {
   border: "1px solid var(--background-modifier-border)",
 };
 
+export function graphViewport(host:HTMLElement){
+  const win=host.ownerDocument.defaultView??window;
+  const viewport=win.visualViewport;
+  const left=viewport?.offsetLeft??0,top=viewport?.offsetTop??0;
+  return {left,top,right:left+(viewport?.width??win.innerWidth),bottom:top+(viewport?.height??win.innerHeight)};
+}
 interface ToolbarCallbacks {
   position: () => ToolbarPosition | undefined;
   save: (position: ToolbarPosition) => void;
@@ -42,6 +48,9 @@ export class GraphToolbar {
     this.attach();
     this.resize.observe(cards);
     this.resize.observe(host);
+    const win=this.host.ownerDocument.defaultView;
+    win?.addEventListener("resize",this.refit);
+    win?.visualViewport?.addEventListener("resize",this.refit);
   }
 
   public setLanguage(language: string): void {
@@ -122,7 +131,7 @@ export class GraphToolbar {
     } else if (!this.restoreStyle) {
       // Some themes force a glass treatment with !important. Release our overrides on expansion.
       const style = frame.style;
-      const saved = [...Object.keys(nativeFrameStyle), "--t1p-toolbar-x", "--t1p-toolbar-y"].map(name =>
+      const saved = [...Object.keys(nativeFrameStyle), "--t1p-toolbar-x", "--t1p-toolbar-y","--bbp-button-size"].map(name =>
         [name, style.getPropertyValue(name), style.getPropertyPriority(name)] as const);
       this.restoreStyle = () => {
         for (const [name, value, priority] of saved) style.setProperty(name, value, priority);
@@ -134,6 +143,7 @@ export class GraphToolbar {
 
   private resetFrame(): void {
     this.cancelPointer?.();
+    if(this.frame?.classList.contains("bbp-short-frame"))this.frame.classList.remove("bbp-short-frame");
     this.restoreStyle?.();
     this.restoreStyle = undefined;
     this.suppressClick = false;
@@ -150,11 +160,15 @@ export class GraphToolbar {
     if (this.savedWand) this.scanButton?.replaceWith(this.savedWand);
     else this.scanButton?.remove();
     this.scanButton = this.savedWand = undefined;
-    this.frame.classList.remove("t1p-native-toolbar");
+    this.frame.classList.remove("t1p-native-toolbar","bbp-short-frame");
     this.frame = null;
   }
 
+  private refit=()=>this.fit();
   destroy(): void {
+    const win=this.host.ownerDocument.defaultView;
+    win?.removeEventListener("resize",this.refit);
+    win?.visualViewport?.removeEventListener("resize",this.refit);
     this.detach();
     this.resize.disconnect();
     this.host.classList.remove("bbp-compact","bbp-controls-cover");
@@ -198,18 +212,23 @@ export class GraphToolbar {
     if (this.cancelPointer) return;
     if (this.frame && this.restoreStyle) {
       const host = this.host.getBoundingClientRect();
+      const box=plan<{x:number;y:number;width:number;height:number;horizontal:boolean;button:number}>(
+        "toolbar-viewport",{host,viewport:graphViewport(this.host)});
+      if(!box.width||!box.height)return;
+      this.frame.classList.toggle("bbp-short-frame",box.horizontal);
+      this.frame.style.setProperty("--bbp-button-size",box.button+"px");
       const bar = this.frame.getBoundingClientRect();
-      if (!host.width || !host.height || !bar.width || !bar.height) return;
+      if (!bar.width || !bar.height) return;
       const cards = this.cards.getBoundingClientRect();
       // The right rail follows this frame. Avoiding its old rectangle
       // would push the two elements down on every layout pass.
       const avoid = !this.cards.parentElement?.classList.contains("is-right") && cards.width && cards.height ? {
-        left: cards.left - host.left, top: cards.top - host.top,
-        right: cards.right - host.left, bottom: cards.bottom - host.top,
+        left: cards.left - host.left-box.x, top: cards.top - host.top-box.y,
+        right: cards.right - host.left-box.x, bottom: cards.bottom - host.top-box.y,
       } : undefined;
-      const layout = placeToolbar(host.width, host.height, bar.width, bar.height,
-        drop ?? this.cb.position() ?? { edge: "right", offset: 0 }, avoid);
-      this.move(layout.x, layout.y);
+      const request=drop?{x:drop.x-box.x,y:drop.y-box.y}:this.cb.position()??{edge:"right" as const,offset:0};
+      const layout=placeToolbar(box.width,box.height,bar.width,bar.height,request,avoid);
+      this.move(layout.x+box.x,layout.y+box.y);
       if (drop) this.cb.save(layout.position);
     }
     this.positionHosts();

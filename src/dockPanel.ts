@@ -1,8 +1,8 @@
 import {groupHosts,type PeerView} from "./brainPeers";
 import {PeerRail} from "./peerRail";
 import {tr as opText} from "./operationI18n";
-import { byteBuffer, kernel } from "./pulseKernel";
-import { GraphToolbar } from "./graphToolbar";
+import { byteBuffer, kernel, plan } from "./pulseKernel";
+import { GraphToolbar, graphViewport } from "./graphToolbar";
 import { Menu, setIcon } from "obsidian";
 import {
   getExtStrings,
@@ -97,6 +97,7 @@ export interface DockPanelCallbacks {
 type OrbAction = "operations" | "fit" | "mode" | "healthCenter" | "lang" | "more" | "trail" | "heat" | "replay" | "zen" | "report" | "patrol" | "healthMarkers";
 
 interface OrbControlDom {
+  icon: string;
   el: HTMLElement;
   iconEl: HTMLElement;
   labelEl: HTMLElement;
@@ -221,6 +222,7 @@ export class DockPanel {
   private popoverCleanup: (() => void) | null = null;
   private popoverAnchor: HTMLElement | null = null;
   private controls = new Map<OrbAction, OrbControlDom>();
+  private overflowActions:OrbAction[]=[];
 
   private cardsContainerEl: HTMLElement;
   private readonly hostAvatars = new Map<string, HTMLElement>();
@@ -649,7 +651,8 @@ export class DockPanel {
         if (!e.repeat) this.handleOrbAction(key);
       }
     });
-    this.controls.set(key, { el, iconEl, labelEl });
+    el.dataset.action=key;
+    this.controls.set(key, { el, iconEl, labelEl, icon });
   }
 
   private handleOrbAction(key: OrbAction): void {
@@ -774,24 +777,35 @@ export class DockPanel {
     const eye = this.orbCoreEl.getBoundingClientRect();
     const frame = this.orbCoreEl.closest(".t1p-native-toolbar")?.getBoundingClientRect() ?? eye;
     const cards = this.cardsContainerEl.getBoundingClientRect();
-    const left = frame.left - host.left < host.right - frame.right;
-    const up = eye.top - host.top > host.bottom - eye.bottom;
-    const center = host.left + host.width / 2;
-    let x = left ? frame.right + 6 : frame.left - 6;
-    if (cards.height && eye.bottom + 8 > cards.top && eye.top - 8 < cards.bottom) {
-      if (left && cards.right < center) x = Math.max(x, cards.right + 6);
-      if (!left && cards.left > center) x = Math.min(x, cards.left - 6);
+    const keys=[...this.controls.keys()].filter(k=>k!=="more");
+    const layout=plan<{x:number;y:number;left:boolean;up:boolean;room:number;height:number;visible:number;
+      padX:number;padY:number;size:number}>("toolbar-shortcuts",{
+        viewport:graphViewport(this.hostEl),host,bar:frame,eye,cards,count:keys.length
+      });
+    const stage=this.orbStageEl,panel=this.orbPanelEl;
+    stage.toggleClass("is-left",layout.left);
+    stage.toggleClass("is-up",layout.up);
+    stage.style.left=layout.x+"px";
+    stage.style.top=layout.y+"px";
+    panel.style.setProperty("--t1p-orb-room",layout.room+"px");
+    panel.style.setProperty("--t1p-orb-height",layout.height+"px");
+    panel.style.setProperty("--bbp-shortcut-size",layout.size+"px");
+    panel.style.setProperty("--bbp-shortcut-pad-x",layout.padX+"px");
+    panel.style.setProperty("--bbp-shortcut-pad-y",layout.padY+"px");
+    const next=keys.slice(layout.visible);
+    const changed=next.length!==this.overflowActions.length;
+    const focus=panel.ownerDocument.activeElement;
+    for(const k of keys){
+      const el=this.controls.get(k)!.el;
+      el.hidden=next.includes(k);
+      if(el.hidden&&el===focus)this.controls.get("more")?.el.focus({preventScroll:true});
     }
-    x -= host.left;
-    const y = (up ? eye.bottom : eye.top) - host.top;
-    this.orbStageEl.toggleClass("is-left", left);
-    this.orbStageEl.toggleClass("is-up", up);
-    this.orbStageEl.style.left = `${x}px`;
-    this.orbStageEl.style.top = `${y}px`;
-    const room = (left ? host.width - x : x) - 8;
-    const height = (up ? y : host.height - y) - 8;
-    this.orbPanelEl.style.setProperty("--t1p-orb-room", `${Math.max(0, room)}px`);
-    this.orbPanelEl.style.setProperty("--t1p-orb-height", `${Math.max(0, height)}px`);
+    const sep=panel.querySelector<HTMLElement>(".t1p-orb-sep");
+    if(sep)sep.hidden=layout.visible===0;
+    this.overflowActions=next;
+    if(changed&&this.morePopoverOpen)this.renderMorePopover();
+    if(this.langPopoverEl&&this.popoverAnchor?.hidden)this.popoverAnchor=this.controls.get("more")?.el??null;
+    if(this.langPopoverEl||this.morePopoverOpen)this.repositionPortalPopover();
   }
 
   private closeOtherPopovers(except?: "trail" | "more" | "lang"): void {
@@ -884,9 +898,6 @@ export class DockPanel {
   private placePortalPopover(pop: HTMLElement): void {
     const anchor = this.popoverAnchor;
     if (!anchor) return;
-    const win = this.hostEl.ownerDocument.defaultView || window;
-    const vw = win.innerWidth;
-    const vh = win.innerHeight;
     const a = anchor.getBoundingClientRect();
     // Reset to the origin via a CSS class so the measured size is not squeezed by a previous position.
     pop.style.removeProperty("left");
@@ -895,12 +906,9 @@ export class DockPanel {
     const w = pop.offsetWidth;
     const h = pop.offsetHeight;
     pop.removeClass("t1p-popover-measure");
-    const gap = 8;
-    let top = a.bottom + gap;
-    if (top + h > vh - 8 && a.top - gap - h >= 8) top = a.top - gap - h;
-    const left = a.left + a.width / 2 - w / 2;
-    pop.style.left = `${Math.round(Math.max(8, Math.min(left, vw - w - 8)))}px`;
-    pop.style.top = `${Math.round(Math.max(8, Math.min(top, vh - h - 8)))}px`;
+    const {x,y}=plan<{x:number;y:number}>("toolbar-popover",{viewport:graphViewport(this.hostEl),anchor:a,width:w,height:h});
+    pop.style.left=x+"px";
+    pop.style.top=y+"px";
   }
 
   private toggleMorePopover(): void {
@@ -956,23 +964,38 @@ export class DockPanel {
       },
     ];
 
+    const overflow=this.overflowActions.map(action=>{
+      const control=this.controls.get(action)!;
+      const label=action==="fit"?coreText(settings.language,"fit"):
+        action==="lang"?getRuntimeStrings(settings.language).replayTabLang:
+        action==="mode"?control.labelEl.textContent:control.el.title;
+      return {action,icon:control.icon,label:label||control.el.title,active:control.el.hasClass("is-active")};
+    });
+    items.unshift(...overflow);
     const grid = this.morePopoverEl.createDiv({ cls: "t1p-more-grid" });
     for (const it of items) {
       const btn = grid.createDiv({
         cls: `t1p-more-item ${it.active ? "is-active" : ""}`,
         attr: { role: "button", tabindex: "0" },
       });
+      btn.dataset.action=it.action;
       btn.setAttribute("title", it.label);
       btn.setAttribute("aria-label", it.label);
-      if (it.action !== "report") btn.setAttribute("aria-pressed", String(it.active));
+      if (it.action !== "report"&&!this.overflowActions.includes(it.action)) btn.setAttribute("aria-pressed", String(it.active));
       const ic = btn.createSpan({ cls: "t1p-more-ic", attr: { "aria-hidden": "true" } });
       setIcon(ic, it.icon);
       btn.createSpan({ cls: "t1p-more-lbl", text: it.label });
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.closeMorePopover();
-        this.handleOrbAction(it.action);
+        if(it.action==="lang")this.toggleLangPopover(this.controls.get("more")?.el);
+        else this.handleOrbAction(it.action);
         this.syncDomState();
+      });
+      btn.addEventListener("keydown",e=>{
+        if(e.key!=="Enter"&&e.key!==" ")return;
+        e.stopPropagation();e.preventDefault();
+        if(!e.repeat)btn.click();
       });
     }
   }

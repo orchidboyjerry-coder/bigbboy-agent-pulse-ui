@@ -27,3 +27,10 @@ export function requireApiVersion(version) {
 }
 
 export class MarkdownView {}
+
+// Host declarations for bundles that do not open the report. Native Markdown
+// rendering is exercised in Obsidian, never emulated by an HTML substitute.
+export class Component { load(){} unload(){} }
+export class MarkdownRenderer {
+  static async render(){throw new Error("MarkdownRenderer requires the Obsidian host")}
+}

@@ -3,7 +3,7 @@ import {sessionHistory} from "./sessionHistory";
 import {noteOrigins,noteDiff} from "./activityDetails";
 import {describePeer,peerName} from "./peerRail";
 import type {Peer} from "./brainPeers";
-import { App,Modal,TFile,setIcon,ButtonComponent } from "obsidian";
+import { App,Modal,TFile,setIcon,ButtonComponent,Component,MarkdownRenderer } from "obsidian";
 import type {OperationMonitor} from "./operationMonitor";
 import {pending,isWrite,type Operation,type TraceSummary} from "./evidenceLedger";
 import {actorLabel,dayTime,operationLabel,activityReport,failureText} from "./operationReport";
@@ -32,6 +32,36 @@ export class OperationPanel extends Modal{
   private removeListener?:()=>void;
   private replay?:OperationReplay;
   private renderTimer?:number;
+  private previousPage="";
+  private daily?:{text:string;el:HTMLElement;owner:Component};
+  private releaseReport(){
+    const prior=this.daily;
+    this.daily=undefined;
+    prior?.owner.unload();
+  }
+  private displayReport(text:string,scroll:number){
+    const el=this.body.createDiv({cls:"bbp-daily markdown-rendered",attr:{"aria-busy":"true"}});
+    const owner=new Component();
+    owner.load();this.daily={text,el,owner};
+    void MarkdownRenderer.render(this.app,text,el,"",owner).then(()=>{
+      if(this.closed||this.daily?.el!==el)return;
+      for(const table of Array.from(el.querySelectorAll<HTMLTableElement>("table"))){
+        const labels=Array.from(table.tHead?.rows[0]?.cells??[],th=>th.textContent??"");
+        if(!labels.length)continue;
+        for(const part of Array.from(table.tBodies))for(const row of Array.from(part.rows)){
+          for(const cell of Array.from(row.cells))cell.dataset.label=labels[cell.cellIndex]??"";
+        }
+        table.addClass("bbp-report-table");
+      }
+      el.removeAttribute("aria-busy");
+      this.body.scrollTop=scroll;
+    }).catch(()=>{
+      if(this.closed||this.daily?.el!==el)return;
+      el.empty();el.removeAttribute("aria-busy");
+      el.createDiv({cls:"bbp-warning",text:this.t("reportError")});
+      this.releaseReport();
+    });
+  }
   private t:(k:string)=>string;
   private state?:TraceSummary;
   private windowSize=65;
@@ -59,6 +89,7 @@ export class OperationPanel extends Modal{
     b.createSpan({text:label});b.addEventListener("click",run);return b;
   }
   private build(){
+    this.releaseReport();
     const m=this.monitor,t=this.t,el=this.contentEl;el.empty();
     const h=el.createDiv({cls:"bbp-history-head"});
     const caption=h.createDiv({cls:"bbp-hint",text:t("retention")});
@@ -105,24 +136,28 @@ export class OperationPanel extends Modal{
   private show(){
     const m=this.monitor,t=this.t;
     this.replay?.close();this.replay=undefined;
-    const scroll=this.body.scrollTop;
     const tab=this.page;
+    const same=this.previousPage===tab;
+    const scroll=same?this.body.scrollTop:0;
+    this.previousPage=tab;
     this.live.empty();
     const jobs=m.eye.ongoing;
     const active=[...new Set(jobs.map(j=>actorLabel(m,j.actor)+" · "+t(j.state==="waiting"&&j.op==="approval"?"awaitApproval":
       j.state==="waiting"&&j.op==="input"?"awaitInput":j.state)))].join(" · ");
-    this.live.createSpan({text:jobs.length?active+" · "+t("active")+" × "+jobs.length:t("inactive")});
+    this.live.createSpan({text:jobs.length?active+" × "+jobs.length:t("inactive")});
     for(const b of Array.from(this.index.children)){
       const key=(b as HTMLElement).dataset.page;
       b.classList.toggle("is-active",key===tab);
       b.setAttribute("aria-selected",String(key===tab));
     }
+    const markdown=tab==="daily"?activityReport(m):undefined;
+    if(markdown!==undefined&&this.daily?.text===markdown&&this.daily.el.parentElement===this.body)return;
+    this.releaseReport();
     this.body.empty();
+    this.body.scrollTop=0;
     this.contentEl.querySelector<HTMLElement>(".bbp-selectors")?.toggleClass("is-hidden",tab==="hosts"||tab==="daily");
     if(tab==="hosts"){this.hosts(m.book.summary(168,"","",Date.now(),"","",{panel:true}));return}
-    if(tab==="daily"){
-      this.body.createEl("pre",{cls:"bbp-daily",text:activityReport(m)});return;
-    }
+    if(markdown!==undefined){this.displayReport(markdown,scroll);return}
     const current=m.peers.view.peers.find(p=>p.id===this.peer);
     if(current)this.peerDetail(this.body,current,false);
     const filter={hours:this.hours,path:this.focus,actor:this.actor,now:Date.now(),peer:this.peer,
@@ -138,6 +173,9 @@ export class OperationPanel extends Modal{
       alertsView(this.body,m,state.dashboard.groups,p=>this.note(p));
     }else if(tab!=="overview"){
       if(!events.length)this.empty();
+      if(tab==="changes"&&state.unknownChanges){
+        this.body.createDiv({cls:"bbp-hint bbp-source-hint",text:t("unknownChanges").replace("{n}",state.unknownChanges.toLocaleString())});
+      }
       for(const r of events.slice(-this.windowSize).reverse())this.record(r);
       if(events.length>this.windowSize)this.button(this.body,t("more"),()=>{this.windowSize+=80;this.show()});
     }
@@ -148,7 +186,11 @@ export class OperationPanel extends Modal{
   private title(text:string){this.body.createEl("h4",{text})}
   private chart(s:TraceSummary){
     const m=this.monitor,t=this.t;
-    this.body.createDiv({text:t("unverified"),cls:"bbp-hint"});
+    const about=this.body.createDiv({cls:"bbp-hint"});
+    for(const part of t("unverified").split(/(\S*’\S+)/u)){
+      if(part.includes("’"))about.createSpan({text:part,cls:"bbp-nobreak"});
+      else about.append(part);
+    }
     const head=this.body.createDiv({cls:"bbp-kpis"});
     for(const [label,n]of [["read",s.total.reads],["search",s.total.searches],["write",s.total.writes],["alerts",s.alertsTotal]]as const){
       const tile=head.createDiv();count(tile,n??0);tile.createSpan({cls:"bbp-kpi-label",text:t(label)});
@@ -203,17 +245,22 @@ export class OperationPanel extends Modal{
     card.dataset.evidence=e.evidence;card.dataset.state=e.state;
     const summary=card.createEl("summary"),top=summary.createDiv({cls:"bbp-event-top"});
     const peer=e.caller&&e.caller!==e.actor?" · "+e.caller:e.peerName&&e.peerName!==e.actor?" · "+e.peerName:"";
-    top.createEl("strong",{text:actorLabel(m,e.actor)+peer});
+    const unknown=e.actor==="unknown";
+    const groupUnknown=this.page==="changes"&&unknown&&!peer;
+    const target=e.previous?e.previous+" → "+e.path:e.path||e.tool||t("noTarget");
+    top.createEl("strong",{text:groupUnknown?target:actorLabel(m,e.actor)+peer});
     top.createSpan({text:[e.protocol==="mcp"?[e.server||e.plugin,e.tool].filter(Boolean).join("/"):"",operationLabel(m,e)].filter(Boolean).join(" · ")});
     top.createEl("time",{text:dayTime(e.at)});
-    const sub=summary.createDiv({cls:"bbp-event-meta"});
-    sub.createSpan({cls:"bbp-proof",text:t(e.evidence)});
-    sub.createSpan({text:e.previous?e.previous+" → "+e.path:e.path||e.tool||t("noTarget")});
+    if(!groupUnknown){
+      const sub=summary.createDiv({cls:"bbp-event-meta"});
+      if(!unknown||e.evidence!=="unknown")sub.createSpan({cls:"bbp-proof",text:t(e.evidence)});
+      sub.createSpan({text:target});
+    }
     const details=card.createDiv({cls:"bbp-facts"});
     const pair=(k:string,v:string,numeric=false)=>{details.createSpan({text:t(k)});details.createSpan({text:v,cls:numeric?"is-numeric":""})};
     pair("channel",t(e.via));
     pair("operationId",e.id);
-    if(isWrite(e.op)||e.device||e.collaborator||e.automation)pair("location",t(e.location??"unknown"));if(e.past&&pending(e))pair("status",t("past"));
+    if(isWrite(e.op)||e.device||e.collaborator||e.automation)pair("location",t(e.location??"missing"));if(e.past&&pending(e))pair("status",t("past"));
     for(const key of ["caller","principal","device","collaborator","automation","server","parentSession","parentTurn","linksAdded","linksRemoved","client","delegator","executor","agent","session","turn","call","parent","child","project","trigger","batch","task","handoff","protocol","tool","plugin","skill","phase","version","reason","model","effort","tier","goal","policy","reviewer","readOnlyHint","background","duration","input","outputTokens","tokens","context","window","load","quota","used","remaining","remainingPercent","windowMinutes","reset","cost","count","lines","added","removed","properties","links","tags","miss"] as const){
       const v=e[key];if(v==null||v==="")continue;
       const label=key==="input"?"inputTokens":key==="load"?"context":key==="executor"?"actor":key==="miss"?"misses":key;
@@ -309,7 +356,7 @@ export class OperationPanel extends Modal{
     }
   }
   onClose(){
-    this.closed=true;this.removeListener?.();
+    this.closed=true;this.removeListener?.();this.releaseReport();
     if(this.renderTimer!==undefined)window.clearTimeout(this.renderTimer);
     this.replay?.close();this.contentEl.empty();
   }

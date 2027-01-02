@@ -10,7 +10,7 @@ type Hour={hour:number;n:number|null;height:number};
 type Share={id:string;n:number;share:number};
 type Skill={actor:string;name:string;called?:number;reference?:number;accessed?:number;loaded?:number};
 type Device={actor:string;location:string;device:string;collaborator:string;automation:string;count:number;at:number;evidence:string;id:string};
-type AlertGroup={kind:string;count:number;items:TraceAlert[];dots:{offset:number;n:number}[];first:number;last:number;clipped:boolean};
+type AlertGroup={kind:string;count:number;items:TraceAlert[];clipped:boolean};
 type Bar={id:string;tone:number;total:number;parts:{key:string;n:number;share:number}[]};
 export interface UsageView{
   total:number|null;cost:number|null;hours:Hour[];days:{day:number;hours:Hour[]}[];
@@ -146,11 +146,6 @@ export function alertsView(el:HTMLElement,m:OperationMonitor,groups:AlertGroup[]
     const head=wrap.createEl("summary");
     setIcon(head.createSpan({cls:"bbp-alert-icon"}),"bell");
     const title=head.createEl("strong");title.createSpan({text:m.label(g.kind)});count(title," × "+g.count.toLocaleString());
-    const line=head.createDiv({cls:"bbp-alert-track",attr:{title:dayTime(g.first)+" → "+dayTime(g.last),"aria-hidden":"true"}});
-    for(const dot of g.dots){
-      const mark=line.createSpan({attr:{title:"× "+dot.n}});
-      mark.style.setProperty("--bbp-offset",String(dot.offset));
-    }
     setIcon(head.createSpan({cls:"bbp-chevron"}),"chevron-down");
     wrap.addEventListener("toggle",()=>{
       if(!wrap.open||wrap.childElementCount>1)return;

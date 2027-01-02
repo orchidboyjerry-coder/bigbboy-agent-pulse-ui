@@ -35,7 +35,7 @@ export interface TraceUsage {
 }
 export interface TraceAlert extends Failure {tool?:string;via?:string;caller?:string;otherName?:string;op?:string;otherOp?:string;declared?:boolean;prior?:string; id:string;at:number;actor:string;path:string;kind:string;other:string }
 export interface TraceSummary {
-  dashboard:import("./panelViews").Dashboard;matches:string[];
+  dashboard:import("./panelViews").Dashboard;matches:string[];unknownChanges?:number;
   usage:TraceUsage;
   report:{reported:Record<string,Record<string,number>>;top:{actor:string;path:string;n:number;declared:boolean}[]};
   transfers:{id:string;source:string;target:string;actions:string[]}[];
