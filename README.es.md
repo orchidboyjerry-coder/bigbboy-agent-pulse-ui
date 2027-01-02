@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · **Español** · [Português](./README.pt-BR.md)
 
-**0.20.0**
+**0.20.1 · Solo escritorio**
 
 ## Actividad local
 
 Emite o revoca una clave por IA o cliente MCP en los ajustes. Consulta hasta siete días de comprobantes, cambios, sesiones y consumo de tokens por hora. Las firmas y los informes propios se indican como declaraciones. Los costes y límites ausentes no se calculan. La reproducción respeta los tiempos originales de 1× a 1200×.
 
-[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Funciones principales
 
@@ -31,7 +31,7 @@ Al abrir por primera vez en el escritorio se detectan aplicaciones locales. Los 
 
 Un ojo muestra un vaso con el nombre del anfitrión por cada operación de programación activa. Solo conecta rutas confirmadas a notas. Actividad permite filtrar por ejecutor, archivo y periodo. El menú contextual conserva el historial de nombres. Se cuentan las operaciones verificadas y las firmas se muestran aparte. Al pulsar Grabar solo se guarda el lienzo de reproducción.
 
-En escritorio se leen instalaciones, procesos, registros estructurados de herramientas de programación y carpetas de habilidades y complementos fuera de la bóveda. Los objetivos de Codex son de solo lectura. No se accede a conversaciones, cachés ni datos de inicio de sesión. En móvil se desactivan la detección, los hooks y el puerto. IndexedDB conserva localmente hasta 50 000 entradas de siete días y se limpia al inicio y durante el uso. No hay análisis externo.
+En escritorio se leen instalaciones, procesos, registros estructurados de herramientas de programación y carpetas de habilidades y complementos fuera de la bóveda. Los objetivos de Codex son de solo lectura. No se accede a conversaciones, cachés ni datos de inicio de sesión. Solo para Obsidian de escritorio. La detección, los registros y el puerto local requieren Node.js. IndexedDB conserva localmente hasta 50 000 entradas de siete días y se limpia al inicio y durante el uso. No hay análisis externo.
 
 En Ajustes puedes desactivar anfitriones o indicar carpetas. Solo con autorización explícita se añaden los hooks de usuario indicados. Se filtran con Node.js instalado y el módulo Rust local. La telemetría opcional de Claude Code y Gemini CLI se limita a la dirección local, sin prompts ni contenido innecesario. Se respetan los ajustes existentes y la confianza del anfitrión. Revocar el permiso o cerrar normalmente elimina solo las entradas propias.
 

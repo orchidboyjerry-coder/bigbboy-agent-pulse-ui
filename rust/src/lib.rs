@@ -32,11 +32,16 @@ mod visual;
 
 mod trace;
 mod trace_content;
+mod trace_dashboard;
 mod trace_files;
 mod trace_hosts;
 mod trace_history;
+mod trace_ledger;
 mod trace_sessions;
+mod trace_stream;
 mod trace_metrics;
 mod trace_roster;
 mod trace_otel;
+mod trace_policy;
+mod trace_report;
 mod peers;

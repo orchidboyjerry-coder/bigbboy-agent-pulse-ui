@@ -1,16 +1,10 @@
 import {peerName,describePeer} from "./peerRail";
 import {Setting,Notice} from "obsidian";
 import type BigBBoyAgentPulsePlugin from "./main";
-import type {OperationMonitor} from "./operationMonitor";
 import {principalHosts} from "./localAudit";
 import {handIds} from "./hostProfiles";
 import {productName} from "./evidenceLedger";
-export function linkLabel(m:OperationMonitor,id:string){
-  const audit=m.audit;
-  const state=audit?.state(id)??"off";
-  return [m.label(state==="conflict"?"setupConflict":state),
-    audit?.needsTelemetry(id)&&state!=="hookOnly"?m.label("hookOnly"):""].filter(Boolean).join(" · ");
-}
+import {channelStatus} from "./panelViews";
 export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulsePlugin,redisplay:()=>void){
   const m=plugin.monitor;
   if(!m)return;
@@ -50,28 +44,31 @@ export function operationSettings(container:HTMLElement,plugin:BigBBoyAgentPulse
   clients.createDiv({cls:"bbp-hint",text:t("brainHelp")});
   new Setting(clients).setName(t("checkIn")).setDesc(t("checkinHelp")).addButton(b=>b.setButtonText(t("copyEndpoint")).onClick(async()=>{
     const link=plugin.events.status();
-    if(!link.listening){new Notice(t("off"));return}
+    if(!link.listening){new Notice(t("whyReceiver"));return}
     try{await navigator.clipboard.writeText("http://127.0.0.1:"+link.port+"/check-in");new Notice(t("copied"))}
-    catch{new Notice(t("unavailable"))}
+    catch{new Notice(t("copyError"))}
   }));
   for(const id of ["chatgpt","claude","grok"]){
     const on=audit.brainEnabled(id);
-    const line=new Setting(clients).setName(productName(id)).setDesc(on?linkLabel(m,id):t("off"));
+    const line=new Setting(clients).setName(productName(id));
+    channelStatus(line.descEl,m,id);
     line.addButton(b=>b.setButtonText(t("receipts")).onClick(()=>m.open(undefined,undefined,id)));
     if(on)line.addButton(b=>b.setButtonText(t("copyKey")).onClick(async()=>{
-      try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("unavailable"))}
+      try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("copyError"))}
     }));
     line.addToggle(c=>c.setValue(on).onChange(value=>apply(()=>audit.setBrain(id,value))));
   }
   const controls=(line:Setting,id:string)=>{
     line.addButton(b=>b.setButtonText(t("receipts")).onClick(()=>m.open(undefined,undefined,id)));
     if(audit.allowed(id))line.addButton(b=>b.setButtonText(t("copyKey")).onClick(async()=>{
-      try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("unavailable"))}
+      try{await audit.copy(id);new Notice(t("copied"))}catch{new Notice(t("copyError"))}
     }));
     return line;
   };
   if(audit.hands)for(const id of handIds){
-    controls(new Setting(clients).setName(productName(id)).setDesc(linkLabel(m,id)),id)
+    const line=new Setting(clients).setName(productName(id));
+    channelStatus(line.descEl,m,id);
+    controls(line,id)
       .addToggle(c=>c.setValue(audit.allowed(id)).onChange(on=>apply(()=>audit.setHand(id,on))));
   }
   new Setting(clients).setName(t("principals")).setDesc(t("principalHelp")).setHeading();

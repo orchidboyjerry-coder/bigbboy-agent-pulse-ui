@@ -477,7 +477,7 @@ pub(crate) fn declaration(c: &V, x: &V) -> Vec<V> {
     vec![r]
 }
 
-fn parse(c: &V, x: &V) -> V {
+pub(crate) fn parse(c: &V, x: &V) -> V {
     if num(c, "at") <= 0 || !token(s(c, "actor")) {
         return json!([]);
     }
@@ -504,6 +504,7 @@ fn parse(c: &V, x: &V) -> V {
             .take(512)
             .filter_map(|mut r| {
                 provenance(&mut r, c, x);
+                crate::trace_dashboard::failure(&mut r, x);
                 crate::peers::identify(c, x, &mut r);
                 if c["checkin"] == true {
                     if !r["peer"].is_string() && !r["principal"].is_string() {
@@ -522,6 +523,18 @@ fn parse(c: &V, x: &V) -> V {
     )
 }
 pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
+    if let Some(answer) = crate::trace_policy::plan(op, a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::trace_stream::plan(op, a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::trace_ledger::plan(op, a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::trace_dashboard::plan(op, a) {
+        return Some(answer);
+    }
     Some(match op {
         "trace-plugins" => crate::peers::plugins(a),
         "trace-channel-files" => crate::peers::logs(a),
@@ -572,6 +585,7 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
                 }
                 r["client"] = c["actor"].clone();
                 provenance(&mut r, c, x);
+                crate::trace_dashboard::failure(&mut r, x);
                 output.push(finish(r, c));
             }
             V::Array(output)
@@ -580,6 +594,7 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
         "trace-parse" => parse(&a[0], &a[1]),
         "trace-contribution" => crate::trace_content::contribution(a),
         "trace-preview" => crate::trace_content::preview(a),
+        "trace-witness" => crate::trace_content::witness(a),
         "trace-digest" => files::digest(a.as_str()?),
         "trace-delta" => files::delta(&a[0], &a[1]),
         "trace-path" => json!(files::relative(
@@ -591,6 +606,7 @@ pub(crate) fn plan(op: &str, a: &V) -> Option<V> {
         "trace-collisions" => json!(crate::trace_metrics::collisions(
             &rows(a).iter().collect::<Vec<_>>()
         )),
+        "trace-report" => crate::trace_report::make(a),
         "trace-sessions" => crate::trace_sessions::tree(a),
         "trace-stats" => history::stats(a),
         "trace-growth" => history::growth(rows(a)),

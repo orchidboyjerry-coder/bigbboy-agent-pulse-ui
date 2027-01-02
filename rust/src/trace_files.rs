@@ -406,7 +406,7 @@ pub(crate) fn delta(a: &V, b: &V) -> V {
     if a.is_null() || b.is_null() || a["cut"] == true || b["cut"] == true {
         return json!({});
     }
-    let mut d = json!({});
+    let mut d = json!({"beforeHash":a["hash"],"afterHash":b["hash"]});
     for field in ["rows", "properties", "tags", "links"] {
         let left = rowkeys(&a[field]);
         let right = rowkeys(&b[field]);

@@ -13,7 +13,7 @@ export const hostLabels = {
   searching: ["正在查找","Searching","検索中","검색 중","Suche läuft","Recherche en cours","Buscando","Procurando"],
   connected: ["已连接","Connected","接続済み","연결됨","Verbunden","Connecté","Conectado","Conectado"],
   offline: ["已识别，离线","Detected, offline","検出済み、オフライン","감지됨, 오프라인","Erkannt, offline","Détecté, hors ligne","Detectado, sin conexión","Detectado, offline"],
-  missing: ["没认出","Not detected","未検出","감지되지 않음","Nicht erkannt","Non détecté","No detectado","Não detectado"],
+  missing: ["受限","Limited","制限あり","제한됨","Eingeschränkt","Limité","Limitado","Limitado"],
   disabled: ["已关闭","Disabled","無効","꺼짐","Deaktiviert","Désactivé","Desactivado","Desativado"],
   working: ["正在运行","Running","実行中","실행 중","Aktiv","En cours","En ejecución","Em execução"],
   roster: ["当前 Bot","Current bots","現在のボット","현재 봇","Aktuelle Bots","Bots actuels","Bots actuales","Bots atuais"],

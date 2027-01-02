@@ -258,5 +258,26 @@ pub(crate) fn tree(a: &V) -> V {
             "changes":n.total.dump(),"state":state,"declared":n.declared}));
     }
     result.sort_by_key(|v| std::cmp::Reverse(num(v, "at")));
+    let nodes_by_key = result
+        .iter()
+        .map(|n| (s(n, "key").to_owned(), s(n, "session").to_owned()))
+        .collect::<BTreeMap<_, _>>();
+    let mut children = BTreeMap::<String, Vec<String>>::new();
+    for n in &result {
+        if let Some(key) = n["parent"].as_str() {
+            children
+                .entry(key.to_owned())
+                .or_default()
+                .push(s(n, "key").to_owned())
+        }
+    }
+    for n in &mut result {
+        n["children"] = json!(children.remove(s(n, "key")).unwrap_or_default());
+        n["parentId"] = if let Some(key) = n["parent"].as_str() {
+            json!(nodes_by_key.get(key))
+        } else {
+            V::Null
+        };
+    }
     V::Array(result)
 }

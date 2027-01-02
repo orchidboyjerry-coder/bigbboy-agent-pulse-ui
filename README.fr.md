@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · **Français** · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.0**
+**0.20.1 · Ordinateur uniquement**
 
 ## Activité locale
 
 Créez ou révoquez une clé par IA ou client MCP dans les paramètres. Consultez jusqu’à sept jours de reçus, de modifications, de sessions et de consommation horaire de jetons. Les signatures et déclarations sont identifiées comme telles. Les coûts et limites absents restent indisponibles. La lecture respecte les horodatages de 1× à 1200×.
 
-[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Fonctions principales
 
@@ -31,7 +31,7 @@ Au premier démarrage sur ordinateur, les applications de discussion apparaissen
 
 Un seul œil affiche un vaisseau par opération de programmation en cours, avec le nom de son hôte. Seuls les chemins confirmés rejoignent une note. Activité filtre les opérations par auteur, fichier et période. Le clic droit retrouve les anciens noms. Le décompte retient les actions vérifiées. Les signatures restent séparées. Un clic enregistre uniquement le canevas de relecture.
 
-Sur ordinateur, la détection lit les installations, les processus, les événements des outils de programmation et les dossiers de compétences et d’extensions hors du coffre. Les objectifs Codex restent en lecture seule. Aucun accès aux discussions, au cache du navigateur ou aux identifiants. Sur mobile, la détection, les hooks et le port local sont désactivés. IndexedDB garde localement sept jours de métadonnées, au plus 50 000 lignes, avec purge au démarrage et pendant l’utilisation. Aucune analyse externe.
+Sur ordinateur, la détection lit les installations, les processus, les événements des outils de programmation et les dossiers de compétences et d’extensions hors du coffre. Les objectifs Codex restent en lecture seule. Aucun accès aux discussions, au cache du navigateur ou aux identifiants. La version pour ordinateur est requise. La détection, la lecture des journaux et le port local utilisent Node.js. IndexedDB garde localement sept jours de métadonnées, au plus 50 000 lignes, avec purge au démarrage et pendant l’utilisation. Aucune analyse externe.
 
 Désactivez un hôte ou changez son dossier dans les réglages. Seule une autorisation explicite ajoute les hooks utilisateur ci-dessous. Node.js déjà installé et le module Rust local filtrent les entrées. La télémétrie facultative de Claude Code et Gemini CLI reste locale, sans prompts ni contenu superflu. Les réglages existants sont conservés. Validez la confiance dans l’application si nécessaire. La révocation ou la fermeture normale retire uniquement nos ajouts.
 

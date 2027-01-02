@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Deutsch** · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.0**
+**0.20.1 · Nur Desktop**
 
 ## Lokale Aktivitäten
 
 In den Einstellungen kannst du für jeden KI- oder MCP-Client einen Schlüssel ausstellen oder widerrufen. Belege, Änderungen, Sitzungsbäume und stündliche Tokenwerte bleiben bis zu sieben Tage sichtbar. Signaturen und Meldungen sind als Angaben markiert. Fehlende Kosten und Limits bleiben unbekannt. Die Wiedergabe folgt den Zeitstempeln mit 1× bis 1200×.
 
-[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Kernfunktionen
 
@@ -31,7 +31,7 @@ Die Desktop-App erkennt beim ersten Öffnen lokale Programme. Chat-Apps erschein
 
 Ein Auge zeigt für jede laufende Programmieraktion ein Gefäß mit dem Namen des Hosts. Nur eindeutige Pfade führen zu einer Notiz. Aktivität im Augenmenü filtert nach Akteur, Pfad und Zeit. Ein Rechtsklick öffnet den Verlauf einschließlich Umbenennungen. Nur belegte Aktionen zählen. Signaturen erscheinen separat. Ein Klick startet die Aufnahme der Wiedergabefläche.
 
-Auf dem Desktop liest die Erweiterung Installations- und Prozessdaten, strukturierte Entwicklerprotokolle sowie Skill- und Plugin-Verzeichnisse außerhalb des Tresors. Codex-Ziele sind schreibgeschützt. Keine Chatverläufe, Browser-Caches oder Anmeldedaten werden gelesen. Mobil bleiben Erkennung, Hooks und Listener aus. IndexedDB speichert lokal höchstens 50.000 Einträge für sieben Tage. Die Bereinigung läuft beim Start und im Betrieb. Keine Übertragung an externe Analysedienste.
+Auf dem Desktop liest die Erweiterung Installations- und Prozessdaten, strukturierte Entwicklerprotokolle sowie Skill- und Plugin-Verzeichnisse außerhalb des Tresors. Codex-Ziele sind schreibgeschützt. Keine Chatverläufe, Browser-Caches oder Anmeldedaten werden gelesen. Nur für Obsidian Desktop. Erkennung, Protokolle und lokaler Empfang benötigen Node.js. IndexedDB speichert lokal höchstens 50.000 Einträge für sieben Tage. Die Bereinigung läuft beim Start und im Betrieb. Keine Übertragung an externe Analysedienste.
 
 Hosts und Ordner lassen sich in den Einstellungen wählen. Erst nach Freigabe werden Benutzer-Hooks ergänzt. Vorhandenes Node.js und das lokale Rust-Modul filtern die Eingaben. Optionale Telemetrie von Claude Code und Gemini CLI bleibt auf dem Rechner. Prompts und unnötige Inhalte sind deaktiviert. Bestehende Einstellungen bleiben erhalten. Vertrauen im Host bestätigen. Beim Widerruf oder normalen Entladen werden nur eigene Einträge entfernt.
 

@@ -505,7 +505,7 @@ pub(crate) fn increment(v: &mut V, k: &str, by: i64) {
     v[k] = json!(num(v, k).saturating_add(by))
 }
 fn alert(alerts: &mut Vec<V>, r: &V, kind: &str, other: &str) {
-    alerts.push(json!({"id":s(r,"id"),"kind":kind,"at":num(r,"at"),"path":s(r,"path"),"actor":s(r,"actor"),"other":other}));
+    alerts.push(crate::trace_dashboard::alert(r, kind, other));
 }
 pub(crate) fn verified(r: &V) -> bool {
     matches!(s(r, "evidence"), "correlated" | "direct")
@@ -514,6 +514,9 @@ pub(crate) fn verified(r: &V) -> bool {
         && r["ambiguous"] != true
 }
 pub(crate) fn stats(a: &V) -> V {
+    query(a, rows(&a["rows"]).iter().collect())
+}
+pub(crate) fn query(a: &V, input: Vec<&V>) -> V {
     let now = num(a, "now");
     let since = num(a, "since").max(now - 7 * DAY);
     let start = num(a, "day");
@@ -532,8 +535,8 @@ pub(crate) fn stats(a: &V) -> V {
     let mut handoffs = vec![];
     let mut changed = 0;
     let mut claim_counts = json!({});
-    let mut rows: Vec<_> = rows(&a["rows"])
-        .iter()
+    let mut rows: Vec<_> = input
+        .into_iter()
         .filter(|r| !r["joined"].is_string() && num(r, "at") >= since && num(r, "at") <= now + 5000)
         .collect();
     rows.sort_by_key(|r| num(r, "at"));
@@ -583,12 +586,8 @@ pub(crate) fn stats(a: &V) -> V {
         let child = s(r, "child");
         let reliable = verified(r);
         let writer = mutating(op);
-        let real = meaningful(op) && (reliable || r["applied"] == true);
-        let actor = if r["evidence"] == "declared" || r["ambiguous"] == true {
-            "unknown"
-        } else {
-            action
-        };
+        let metric = crate::trace_metrics::category(r);
+        let actor = crate::trace_metrics::owner(r);
         if op == "signature" && r["phase"] != "removed" {
             increment(&mut claim_counts, action, 1)
         }
@@ -597,6 +596,12 @@ pub(crate) fn stats(a: &V) -> V {
         }
         if !child.is_empty() {
             children.insert((action, child));
+        }
+        if r["parentSession"].is_string()
+            && !session.is_empty()
+            && r["parentSession"] != r["session"]
+        {
+            children.insert((action, session));
         }
         if (op == "turn" || op == "child") && !session.is_empty() && num(r, "began") > 0 {
             let end = if active(r) {
@@ -624,16 +629,7 @@ pub(crate) fn stats(a: &V) -> V {
         if matches!(op, "risk" | "sync" | "conflict" | "health") {
             alert(&mut alerts, r, op, "")
         }
-        if !real {
-            continue;
-        }
-        let category = if writer {
-            "writes"
-        } else if op == "search" {
-            "searches"
-        } else {
-            "reads"
-        };
+        let Some(category) = metric else { continue };
         hours[(at + tz).rem_euclid(DAY) as usize / 3_600_000] += 1;
         increment(&mut totals, category, 1);
         increment(&mut by_actor[actor], category, 1);
@@ -691,9 +687,13 @@ pub(crate) fn stats(a: &V) -> V {
     }
     let count = alerts.len();
     let cut = count.saturating_sub(240);
-    json!({"actors":by_actor,"files":by_file,"models":models,"total":totals,"hours":hours,"daily":report["activity"],"report":report,"usage":usage,"transfers":transfers,"claims":claim_counts,
+    let mut result = json!({"actors":by_actor,"files":by_file,"models":models,"total":totals,"hours":hours,"daily":report["activity"],"report":report,"usage":usage,"transfers":transfers,"claims":claim_counts,
   "sessions":sessions.len(),"children":children.len(),"peak":peak,"alerts":&alerts[cut..],"alertsTotal":count,
-  "handoffs":handoffs,"attributedLines":changed,"visible":visible})
+  "handoffs":handoffs,"attributedLines":changed,"visible":visible});
+    if a["panel"] == true {
+        result["dashboard"] = crate::trace_dashboard::compose(&result, &selected, &alerts);
+    }
+    result
 }
 
 // Net observed changes, never an invented initial vault size. A delete

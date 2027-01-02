@@ -1501,7 +1501,10 @@ pub(crate) fn project_hook(a: &V) -> V {
     V::Array(
         tool_events(c, x)
             .into_iter()
-            .map(|r| finish(r, c))
+            .map(|mut r| {
+                crate::trace_dashboard::failure(&mut r, x);
+                finish(r, c)
+            })
             .collect(),
     )
 }

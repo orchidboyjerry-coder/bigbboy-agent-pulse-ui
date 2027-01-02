@@ -1,7 +1,7 @@
 import {ButtonComponent} from "obsidian";
 import {type Operation} from "./evidenceLedger";
 import {type OperationMonitor} from "./operationMonitor";
-import {plan} from "./pulseKernel";
+import {floats,plan} from "./pulseKernel";
 import {actorLabel,dayTime,operationLabel} from "./operationReport";
 import {ink} from "./theme";
 
@@ -12,6 +12,7 @@ export class OperationReplay {
   private position:HTMLInputElement;
   private story:{min:number;max:number;points:number[]};
   private frame=0;
+  private times?:Float64Array;
   private speed=1;
   private cursor=0;
   private anchor=0;
@@ -43,7 +44,7 @@ export class OperationReplay {
     const exact=ctl.createEl("input",{cls:"bbp-rate",attr:{type:"number",min:"1",max:"1200",step:"1",value:"1","aria-label":t("speed")+" ×"}});
     const change=(v:number)=>{
       if(this.tick!==undefined)this.advanceClock();
-      this.speed=Math.max(1,Math.min(1200,Math.round(v||1)));exact.value=String(this.speed);select.value=exact.value;
+      this.speed=plan<number>("trace-clock",{speed:v});exact.value=String(this.speed);select.value=exact.value;
     };
     select.addEventListener("change",()=>change(Number(select.value)));
     exact.onchange=()=>change(Number(exact.value));
@@ -92,15 +93,16 @@ export class OperationReplay {
   }
   private now(){return this.win.performance.now()}
   private advanceClock(){
-    const now=this.now(),last=this.rows.length-1;
-    this.cursor=Math.min(this.rows[last].at,this.cursor+Math.max(0,now-this.anchor)*this.speed);
-    this.anchor=now;
-    let next=this.frame;
-    // The time cursor may cross many entries. Advance over every timestamp
-    // in source order and paint once. The scrubber still visits every entry.
-    while(next<last&&this.rows[next+1].at<=this.cursor)next++;
+    const now=this.now();
+    this.times??=Float64Array.from(this.rows,r=>r.at);
+    floats(this.times.length).set(this.times);
+    const {cursor,frame:next,delay}=plan<{frame:number;cursor:number;delay:number|null}>("trace-clock",{
+      size:this.times.length,cursor:this.cursor,speed:this.speed,elapsed:now-this.anchor
+    });
+    this.cursor=cursor;this.anchor=now;
     if(next!==this.frame){this.frame=next;this.draw()}
     else this.coverage.setText(dayTime(Math.round(this.cursor))+" · "+(this.frame+1)+" / "+this.rows.length);
+    return delay;
   }
   private start(){
     this.pause();
@@ -109,10 +111,9 @@ export class OperationReplay {
     this.play.setText(this.m.label("pause"));this.draw();
     const advance=()=>{
       if(this.closed)return;
-      this.advanceClock();
-      if(this.frame+1>=this.rows.length){this.pause();this.stopRecording();return}
-      const delay=(this.rows[this.frame+1].at-this.cursor)/this.speed;
-      this.tick=this.win.setTimeout(advance,Math.min(250,Math.max(25,delay)));
+      const delay=this.advanceClock();
+      if(delay==null){this.pause();this.stopRecording();return}
+      this.tick=this.win.setTimeout(advance,delay);
     };
     this.tick=this.win.setTimeout(advance,16);
   }

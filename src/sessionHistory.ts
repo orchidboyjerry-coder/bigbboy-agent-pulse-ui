@@ -1,3 +1,4 @@
+import {restricted} from "./panelViews";
 import {ButtonComponent} from "obsidian";
 import {plan} from "./pulseKernel";
 import {actorLabel,dayTime,operationLabel} from "./operationReport";
@@ -6,7 +7,7 @@ import type {OperationMonitor} from "./operationMonitor";
 
 type ChangeTotals={added:number;removed:number;missing:number;nested:number};
 type Session={
-  key:string;parent?:string;parentTurn?:string;actor:string;caller?:string;session:string;agent:string;
+  key:string;children:string[];parentId?:string;parent?:string;parentTurn?:string;actor:string;caller?:string;session:string;agent:string;
   first:number;at:number;state:string;declared:boolean;ids:string[];
   skills:{name:string;called:number;reference:number;loaded:number;accessed:number}[];
   changes:ChangeTotals&{actions:number;files:(ChangeTotals&{path:string})[]};
@@ -15,11 +16,7 @@ export const sessionGroups=(rows:Operation[],live:readonly Operation[])=>plan<Se
 export function sessionHistory(box:HTMLElement,m:OperationMonitor,events:Operation[],openNote:(path:string)=>void){
   const t=(key:string)=>m.label(key),tree=sessionGroups(events,m.book.live());
   const index=new Map(tree.map(n=>[n.key,n]));
-  const children=new Map<string,Session[]>();
-  for(const n of tree){
-    const key=n.parent||"",list=children.get(key)??[];
-    list.push(n);children.set(key,list);
-  }
+  if(!tree.some(n=>n.parent)){const line=box.createDiv({cls:"bbp-inline-stat"});line.createSpan({text:t("child")});restricted(line,m,"whyChildren")}
   if(!tree.length){box.createDiv({cls:"bbp-empty",text:t("noData")});return}
   const fmt=(v:ChangeTotals)=>[(!v.missing||v.added||v.removed)?"+"+v.added+"  −"+v.removed:"",
     v.missing?t("missingLines")+" × "+v.missing:"",v.nested?t("child")+" × "+v.nested:""].filter(Boolean).join(" · ");
@@ -35,7 +32,7 @@ export function sessionHistory(box:HTMLElement,m:OperationMonitor,events:Operati
     wrap.addEventListener("toggle",()=>{
       if(!wrap.open||wrap.childElementCount>1)return;
       const detail=wrap.createDiv({cls:"bbp-session-body"});
-      if(node.parent)detail.createDiv({cls:"bbp-hint",text:[t("parent"),index.get(node.parent)?.session,node.parentTurn].filter(Boolean).join(" · ")});
+      if(node.parent)detail.createDiv({cls:"bbp-hint",text:[t("parent"),node.parentId,node.parentTurn].filter(Boolean).join(" · ")});
       if(node.changes.files.length){
         detail.createEl("strong",{text:t("changedFiles")+" × "+node.changes.files.length});
         for(const file of node.changes.files){
@@ -51,7 +48,7 @@ export function sessionHistory(box:HTMLElement,m:OperationMonitor,events:Operati
           detail.createDiv({cls:"bbp-skill-stat",text:[item.name,...stats].join(" · ")});
         }
       }
-      for(const child of children.get(node.key)??[])show(detail,child,level+1);
+      for(const key of node.children)show(detail,index.get(key)!,level+1);
       const timeline=detail.createDiv({cls:"bbp-session-events"});
       let end=0;
       const more=()=>{
@@ -78,5 +75,5 @@ export function sessionHistory(box:HTMLElement,m:OperationMonitor,events:Operati
       more();
     });
   };
-  for(const root of children.get("")??[])show(box,root,0);
+  for(const root of tree)if(!root.parent)show(box,root,0);
 }

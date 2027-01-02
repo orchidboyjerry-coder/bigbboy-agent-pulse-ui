@@ -1,4 +1,5 @@
-import {operationSettings,linkLabel} from "./operationSettings";
+import {channelStatus,hostStatus,restricted} from "./panelViews";
+import {operationSettings} from "./operationSettings";
 import { kernel } from "./pulseKernel";
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import { syncHostIcon } from "./dockPanel";
@@ -75,14 +76,16 @@ export class ConstellationSettingTab extends PluginSettingTab {
         if (product.textContent !== next.name) product.setText(next.name);
         row.settingEl.dataset.hostStatus = next.status;
         const monitor=plugin.monitor;
-        const text = [tr(next.role),tr(next.status),
-          next.evidence.includes("installation")||next.evidence.includes("package")?monitor?.label("installed"):"",
-          next.evidence.includes("process")?monitor?.label("online"):"",
-          next.evidence.includes("session")?monitor?.label("logging"):"",
-          next.detected&&monitor?.audit&&["codex","claude-code","cursor","gemini-cli","grok","claude","chatgpt"].includes(id)?linkLabel(monitor,id):""
-        ].filter(Boolean).join(" · ");
-        if (status.textContent !== text) status.setText(text);
-        status.title = text;
+        const text=[tr(next.role),next.evidence.includes("installation")||next.evidence.includes("package")?monitor?.label("installed"):"",
+          next.evidence.includes("process")?monitor?.label("online"):"",next.evidence.includes("session")?monitor?.label("logging"):""].filter(Boolean).join(" · ");
+        status.empty();
+        status.createSpan({text});
+        if(monitor){
+          hostStatus(status,monitor,next);
+          if(next.detected&&monitor.audit&&["codex","claude-code","cursor","gemini-cli","grok","claude","chatgpt"].includes(id)){
+            channelStatus(status,monitor,id);
+          }
+        }
         input.placeholder = tr("automatic");
         input.title = next.directory || tr("automatic");
         updateToggle(next.enabled);
@@ -95,8 +98,8 @@ export class ConstellationSettingTab extends PluginSettingTab {
         if (bots === undefined) return;
         roster = rows.createDiv({cls:"t1p-host-roster",attr:{"data-owner":id}});
         row.settingEl.after(roster);
-        roster.createDiv({cls:"t1p-host-roster-label", text:bots === null
-          ? tr("rosterUnavailable") : tr("roster") + " · " + bots.length});
+        if(bots===null&&monitor)restricted(roster,monitor,"whyRoster",next.name);
+        else if(bots)roster.createDiv({cls:"t1p-host-roster-label",text:tr("roster")+" · "+bots.length});
         if (bots?.length) {
           const list = roster.createDiv({cls:"t1p-host-members",attr:{role:"list"}});
           for (const bot of bots) list.createSpan({text:bot,attr:{role:"listitem",title:bot}});

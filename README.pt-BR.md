@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · **Português**
 
-**0.20.0**
+**0.20.1 · Somente para computador**
 
 ## Atividade local
 
 Nas configurações, emita ou revogue uma chave para cada IA ou cliente MCP. Consulte até sete dias de comprovantes, alterações, sessões e consumo de tokens por hora. Assinaturas e relatos aparecem como declarações. Custos e limites ausentes ficam indisponíveis. A reprodução segue os horários originais de 1× a 1200×.
 
-[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Recursos principais
 
@@ -31,7 +31,7 @@ Ao abrir pela primeira vez no computador, os aplicativos de conversa aparecem co
 
 Um olho mostra um vaso com o nome do aplicativo para cada operação de programação em andamento. Só caminhos confirmados se ligam a notas. Atividade permite filtrar por executor, arquivo e período. O menu de contexto mostra o histórico de nomes. Apenas operações verificadas entram nas contagens. Assinaturas aparecem em separado. O botão de gravação salva apenas a tela da reprodução.
 
-No computador, o plugin lê instalações, processos, registros estruturados de ferramentas de programação e pastas de habilidades e extensões fora do cofre. Os objetivos do Codex são somente leitura. Não há acesso a conversas, caches de navegador ou dados de login. No celular, a detecção, os hooks e a porta ficam desativados. O IndexedDB retém no aparelho até 50 mil registros dos últimos sete dias, com limpeza ao iniciar e durante o uso. Sem análise externa.
+No computador, o plugin lê instalações, processos, registros estruturados de ferramentas de programação e pastas de habilidades e extensões fora do cofre. Os objetivos do Codex são somente leitura. Não há acesso a conversas, caches de navegador ou dados de login. Somente para computadores. Detecção, leitura de registros e porta local exigem Node.js. O IndexedDB retém no aparelho até 50 mil registros dos últimos sete dias, com limpeza ao iniciar e durante o uso. Sem análise externa.
 
 Em configurações, desative aplicativos ou indique pastas. Somente com autorização explícita os hooks de usuário abaixo são adicionados. A instalação existente do Node.js e o módulo Rust local filtram os dados. A telemetria opcional do Claude Code e Gemini CLI é local, sem prompts ou conteúdo desnecessário. Configurações existentes são preservadas. Confirme a confiança no aplicativo quando necessário. Revogar ou encerrar normalmente remove apenas as entradas próprias.
 

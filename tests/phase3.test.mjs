@@ -254,11 +254,11 @@ test("phase 3 i18n: 8 locales, identical keys, no empty values, no Traditional C
   for (const l of langs) for (const k of ["s_github", "s_host", "s_process", "s_channel"]) assert.ok(p2[l][k], l + "." + k);
 });
 
-test("phase 3: wiring, version 0.20.0, zero purple, npm test wiring", () => {
+test("phase 3: wiring, version 0.20.1, zero purple, npm test wiring", () => {
   const rd = (f) => fs.readFileSync(path.join(root, f), "utf8");
   const css = rd("styles.css");
   const p3 = css;
-  assert.equal(JSON.parse(rd("manifest.json")).version, "0.20.0");
+  assert.equal(JSON.parse(rd("manifest.json")).version, "0.20.1");
   assert.doesNotMatch(rd("src/nativeGraphOverlay.ts"), /getPhase3Avatars|renderPhase3RadarSection|new Phase3Runtime/);
   assert.doesNotMatch(rd("src/dockPanel.ts"), /t1p-p3-badge|t1p-p3-health|domain:/);
   assert.doesNotMatch(rd("src/settings.ts"), /phase3PortMonitor|phase3ResourceRadar|phase3HostAvatars/);

@@ -1,7 +1,7 @@
 # BigBBoy Agent Pulse UI — Video Aesthetic Visual Upgrade Spec (v1.0)
 
-- **Benchmark Reference**: `/workspace/bigbboy-ref-video/ref.mp4` (`1920×1080`, `60fps`, `30s`)
-- **Keyframes**: `/workspace/bigbboy-ref-video/frames/t_5.0.png`, `t_10.0.png`, `t_14.5.png`, `t_17.5.png`, `t_22.0.png`
+- **Reference video** (1920 × 1080, 60 fps, 30 s)
+- **Keyframes** at 5, 10, 14.5, 17.5 and 22 seconds
 - **Owner**: design → Implement: engineering → Verify: QA
 - **Hard Guardrails**:
   1. **Light mode 100% preserved** (do NOT break existing light-mode tokens/contrast; all dark glass tokens scope strictly under `:is(.theme-dark, [data-lg-theme="dark"])`).

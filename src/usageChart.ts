@@ -1,59 +1,59 @@
-import type {TraceUsage} from "./evidenceLedger";
 import type {OperationMonitor} from "./operationMonitor";
 import {actorLabel} from "./operationReport";
+import {count,hourPlot,restricted,type UsageView} from "./panelViews";
 
-export function usageChart(el:HTMLElement,m:OperationMonitor,data:TraceUsage){
-  const t=(key:string)=>m.label(key),date=(at:number)=>new Date(at).toLocaleDateString();
-  const value=(n?:number|null)=>n==null?t("unavailable"):n.toLocaleString();
-  const usd=(n?:number|null)=>n==null?t("unavailable"):"USD "+n.toLocaleString(undefined,{maximumFractionDigits:8});
+export function usageChart(el:HTMLElement,m:OperationMonitor,data:UsageView){
+  const t=(k:string)=>m.label(k),date=(at:number)=>new Date(at).toLocaleDateString();
+  const usd=(n:number)=>"USD "+n.toLocaleString(undefined,{maximumFractionDigits:8});
   const area=el.createDiv({cls:"bbp-usage"});
-  area.createEl("h4",{text:t("usage")});
   const total=area.createDiv({cls:"bbp-usage-total"});
-  total.createEl("strong",{text:t("tokens")+" · "+value(data.total)});
-  total.createSpan({text:t("cost")+" · "+usd(data.cost)});
-  const missing=m.hostList.filter(h=>h.enabled&&h.detected&&data.actors[h.id]==null);
-  if(missing.length)area.createDiv({cls:"bbp-hint",text:missing.map(h=>h.name).join(" · ")+" — "+t("unavailable")});
-  const list=Object.entries(data.heat).sort(([a],[b])=>Number(a)-Number(b));
-  if(list.length){
-    area.createEl("h5",{text:t("tokenHeat")});
-    const heat=area.createDiv({cls:"bbp-token-heat"});
-    const peak=Math.max(1,...list.flatMap(([,hours])=>hours.map(n=>n??0)));
-    heat.createSpan();
-    for(let i=0;i<24;i++)heat.createSpan({text:i%3?"":String(i)});
-    for(const [day,hours]of list){
-      heat.createSpan({text:new Date(Number(day)).toLocaleDateString(undefined,{month:"numeric",day:"numeric"})});
-      for(const [i,n]of hours.entries()){
-        const label=date(Number(day))+" · "+i+":00 · "+value(n);
-        const cell=heat.createDiv({attr:{title:label,"aria-label":label}});
-        if(n!==null){
-          cell.addClass("is-measured");
-          cell.style.setProperty("--bbp-weight",Math.round(12+88*Math.sqrt(n/peak))+"%");
-        }
-      }
+  const metric=(k:string,n?:number|null)=>{
+    const field=total.createDiv({cls:"bbp-inline-stat"});
+    field.createSpan({text:t(k)});
+    if(n==null)restricted(field,m,k==="cost"?"whyCost":"whyTokens");
+    else count(field,k==="cost"?usd(n):n);
+  };
+  metric("tokens",data.total);metric("cost",data.cost);
+  area.createEl("h4",{text:t("tokenHeat")});
+  if(data.days.length){
+    const plot=area.createDiv();
+    if(data.days.length>1){
+      const picker=area.createEl("select",{attr:{"aria-label":t("byDate")}});
+      area.insertBefore(picker,plot);
+      picker.createEl("option",{text:t("all"),value:""});
+      for(const d of data.days)picker.createEl("option",{text:date(d.day),value:String(d.day)});
+      picker.onchange=()=>{plot.empty();hourPlot(plot,m,data.days.find(v=>String(v.day)===picker.value)?.hours??data.hours,true)};
     }
+    hourPlot(plot,m,data.hours,true);
     area.createDiv({cls:"bbp-hint",text:t("usageHelp")});
-  }
+  }else restricted(area,m,"whyTokens");
   if(data.total!=null&&data.total>0){
     const columns=area.createDiv({cls:"bbp-splits"});
     for(const [key,values]of [["actor",data.actors],["model",data.models]] as const){
       const col=columns.createDiv();col.createEl("strong",{text:t(key)});
-      for(const [id,n]of Object.entries(values).sort((a,b)=>b[1]-a[1])){
+      for(const {id,n,share}of values){
         const row=col.createDiv({cls:"bbp-share"});
         row.createSpan({text:actorLabel(m,id)});
-        row.createEl("b",{text:(100*n/data.total).toLocaleString(undefined,{maximumFractionDigits:2})+"%"});
-        row.createEl("progress",{attr:{value:String(n),max:String(data.total),title:value(n),"aria-label":actorLabel(m,id)}});
+        count(row,share.toLocaleString()+"%");
+        row.createEl("progress",{attr:{value:String(share),max:"100",title:n.toLocaleString(),"aria-label":actorLabel(m,id)}});
       }
+    }
+  }
+  for(const host of m.hostList){
+    if(host.enabled&&host.detected&&!data.actors.some(v=>v.id===host.id)){
+      const row=area.createDiv({cls:"bbp-row"});
+      row.createSpan({text:host.name});restricted(row,m,"whyHostTokens",host.name);
     }
   }
   if(data.points.length){
     const table=area.createEl("details",{cls:"bbp-usage-table"});
     table.createEl("summary",{text:t("byDate")});
-    for(const point of data.points.slice().reverse()){
+    for(const point of data.points){
       const row=table.createDiv();
       row.createSpan({text:date(point.day)});
       row.createSpan({text:actorLabel(m,point.actor)+" · "+actorLabel(m,point.model)});
-      row.createEl("b",{text:value(point.tokens)});
-      row.createSpan({text:usd(point.cost)});
+      if(point.tokens!=null)count(row,point.tokens);else restricted(row,m,"whyTokens");
+      if(point.cost!=null)count(row,usd(point.cost));else restricted(row,m,"whyCost");
     }
   }
 }

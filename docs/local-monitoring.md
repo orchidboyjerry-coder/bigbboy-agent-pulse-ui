@@ -1,4 +1,4 @@
-# Local activity in BigBBoy Agent Pulse UI 0.20.0
+# Local activity in BigBBoy Agent Pulse UI 0.20.1
 
 Open Graph view, click the eye, then choose **Activity**. You can also open the local activity command, or use the file menu for one note. The time filter ranges from one hour to seven days. Click a path to see its history, including earlier names. The status, outcome and evidence labels answer different questions. A command can finish successfully while its effect on a specific file is still unknown.
 
@@ -8,7 +8,7 @@ Open Graph view, click the eye, then choose **Activity**. You can also open the 
 - On desktop the plugin reads OS package and process metadata, known app directories, metadata from coding tools and structured tool records. It observes changes to the vault's configuration and installed plugins, excluding its own files. It does not install or update plugins in response to these events.
 - Native Codex events may include session, turn, trigger, tool results, subagents, approval information and token usage. Where the runtime provides a compatible SQLite reader, the observer can query only status and update time for observed thread IDs in a stable local goals database. It does not checkpoint or write to host databases. The working directory is used locally for path resolution. Its final component can appear in the activity view.
 - ChatGPT, Claude Desktop and Grok Bot use non-conversation signals. Process metrics can suggest activity. They never identify a note. For Grok Bot the optional sources are the selected local roster, automation metadata and the execution daemon's structured spans. The parser skips message previews, prompts, credentials and all other record payloads. MCP detection uses per-server log filenames, sizes and modification times and explicit local channel reports. The observer does not open MCP logs or inspect their contents. Browser storage and account data are out of scope.
-- Operating-system access and local integrations are disabled on mobile. The activity journal uses the current device's IndexedDB, isolated by vault. It stores metadata such as paths, timestamps, outcomes, identifiers, counts and evidence. Records expire after seven days. The oldest records may be removed earlier at the 50,000-record limit. The observer expires records at startup and during use. The application must be running for cleanup. If local storage fails the panel indicates a limitation and the current in-memory view remains available.
+- Desktop Obsidian is required. Local monitoring uses Node.js file, HTTP and operating-system APIs. The activity journal uses the current device's IndexedDB, isolated by vault. It stores metadata such as paths, timestamps, outcomes, identifiers, counts and evidence. Records expire after seven days. The oldest records may be removed earlier at the 50,000-record limit. The observer expires records at startup and during use. The application must be running for cleanup. If local storage fails the panel indicates a limitation and the current in-memory view remains available.
 - No analytics, hosted reporting endpoint, external account, API key, payment or background daemon is required. This plugin never uploads monitoring data. The local history, files you export and any explicit video capture can show file names. The replay button records only the playback canvas to a local WebM, without desktop, video-camera or audio capture. Exports remain until you remove them.
 
 ## Optional integrations
@@ -111,6 +111,13 @@ The time-ordered history merges multiple signals for one operation. The same loc
 - Hourly usage and shares come from request counts or differences between cumulative readings. Blank cells lack measurements. Costs require reported USD fields. No conversion from token totals to subscription cost takes place. Quota cards show the last reported windows, sample times and reset times.
 - Daily counts distinguish observed actions from caller declarations. Searches without a result count stay unknown unless the tool explicitly signals a miss. Two distinct writers, or a write after a different reader, within 120 seconds can trigger an informational alert. Reports remain marked as such. No tools are blocked.
 
+
+## Reading the dashboard
+
+- Overview follows the selected time range. Daily activity starts at local midnight and uses the same action categories, including configuration changes. Independently observed unknown writes stay in the unknown row. Authenticated declarations have a separate table. Repeated reads and misses are separate segments of the same totals.
+- A lock with a reason marks missing data or an unavailable permission. Hover or focus it for details. A gray offline state and red failed operation have separate meanings. Open alert groups to inspect the tool, operation and structured cause. Missing causes are never reconstructed from chat text, terminal output or command lines.
+- For Grok Bot, role icons are local symbols based on visible roster entries. A green dot indicates a recorded activity in the past five minutes. Process and memory rings show shares among measured AI hosts. CPU displays the host's reported percentage. No message contents are read.
+- The hourly chart combines the selected range by local hour. Choose a day for a single 24-hour view. An empty slot without a reading is distinct from an observed zero.
 
 ## Release and recovery
 

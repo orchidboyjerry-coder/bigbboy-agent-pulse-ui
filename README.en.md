@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) · **English** · [日本語](./README.ja.md) · [한국어](./README.ko.md) · [Deutsch](./README.de.md) · [Français](./README.fr.md) · [Español](./README.es.md) · [Português](./README.pt-BR.md)
 
-**0.20.0**
+**0.20.1 · Desktop only**
 
 ## Local activity
 
 Issue or revoke a key for each AI or MCP client in settings. Review up to seven days of receipts, note changes, session trees and hourly token use. Signatures and reports are labelled as claims. Unreported costs and limits stay unavailable. Replay follows the original timestamps at 1× to 1200×.
 
-[0.20.0 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
+[0.20.1 · MCP / REST / JSON](./docs/local-monitoring.md#individual-clients)
 
 ## Core
 
@@ -31,7 +31,7 @@ The desktop plugin detects local apps on first open. Chat apps appear on the rai
 
 One graph eye shows a labelled vessel for each ongoing coding operation. Only known paths connect to notes. Choose Activity in the eye panel to filter by executor, note and time. Right-click a note to follow its path history. Only verified actions count. Signatures are separate claims. Video capture saves only the replay canvas after an explicit click.
 
-Desktop discovery reads installation and process metadata, structured coding events, skill and plugin folders outside the vault. Codex goal status is read-only. Chat hosts supply non-conversation signals only. No chat history, browser cache or sign-in data is read. Mobile disables host discovery, hooks and listeners. Local IndexedDB retains up to 50,000 operation records for seven days, pruned at startup and while running. No usage data is sent to external analytics.
+Desktop discovery reads installation and process metadata, structured coding events, skill and plugin folders outside the vault. Codex goal status is read-only. Chat hosts supply non-conversation signals only. No chat history, browser cache or sign-in data is read. This release supports desktop Obsidian only. Host discovery, log readers and the loopback receiver require Node.js. Local IndexedDB retains up to 50,000 operation records for seven days, pruned at startup and while running. No usage data is sent to external analytics.
 
 Toggle hosts or override folders in Settings. Only explicit approval adds the user-level hooks below. Hooks filter input using existing Node.js and the local Rust module. Optional Claude Code and Gemini CLI telemetry stays on loopback with prompts and unnecessary payloads disabled. Conflicting settings are preserved. Confirm any host-native trust prompt in that app. Revocation or normal unload removes only the entries added here.
 

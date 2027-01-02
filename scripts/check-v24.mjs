@@ -71,9 +71,12 @@ ok(!purpleHex.test(rd("styles.css").replace(/\/\*[\s\S]*?\*\//g, "")) && !purple
 const man = JSON.parse(rd("manifest.json")), pkg = JSON.parse(rd("package.json"));
 ok(man.author === "BigBBoy" && pkg.author === "BigBBoy", "author BigBBoy (manifest + package)");
 ok(pkg.license === "LicenseRef-All-Rights-Reserved" && /All Rights Reserved/i.test(rd("LICENSE")), "All Rights Reserved intact");
-ok(man.version === "0.20.0" && pkg.version === "0.20.0", "version match (manifest " + man.version + ", package " + pkg.version + ")");
+ok(man.version === "0.20.1" && pkg.version === "0.20.1", "version match (manifest " + man.version + ", package " + pkg.version + ")");
 ok(!/reportIndexFile|索引\.md/.test(rd("src/interactiveBridge.ts")) && !/reportIndexFile/.test(rd("src/nativeGraphOverlay.ts")), "no automatic index-file writes remain");
-ok(!/isL3Uuid|isL3Mc04|enableL1AutoRepair|dispatchNodesToBot|dispatch-queue\.jsonl|onGrokDrop|grokProfiles|configureJsonlTail/.test(srcAll), "no private project protections, unattended repairs or dispatch/JSONL tail");
+function hasProjectSpecificGuard(source) {
+  return /\bisL\d+(?:Uuid|[A-Z][a-z]*\d+|\w*LockedFile)/u.test(source);
+}
+ok(!hasProjectSpecificGuard(srcAll) && !/enableL1AutoRepair|dispatchNodesToBot|dispatch-queue\.jsonl|onGrokDrop|grokProfiles|configureJsonlTail/.test(srcAll), "no private project protections, unattended repairs or dispatch/JSONL tail");
 ok(!/\brgba?\s*\(|#[0-9a-f]{6}\b/i.test(rd("styles.css")+"\n"+srcAll), "styles and canvas consume theme colors");
 ok(/protectedPaths: \[\]/.test(rd("src/types.ts")) && /eventsEnabled: false/.test(rd("src/types.ts")), "empty protected paths and optional receiver");
 ok(!/new Phase3Runtime|getPhase3Avatars/.test(rd("src/nativeGraphOverlay.ts")), "No hardware monitor, registered avatar list or fallback folders");

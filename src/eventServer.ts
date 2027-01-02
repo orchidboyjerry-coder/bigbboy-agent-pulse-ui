@@ -76,10 +76,16 @@ export class ConstellationEventServer {
   }
 
   private receive(server: http.Server, req: http.IncomingMessage, res: http.ServerResponse) {
+    const media = req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() || "";
+    const audit=this.callbacks.audit,route=req.url||"";
+    const {code,limit,jsonl,checkIn,reserved,telemetry,auditFailure}=plan<{code:number;limit:number;jsonl:boolean;
+      checkIn:boolean;reserved:boolean;telemetry:boolean;auditFailure:boolean}>("trace-route",{
+        route,media,method:req.method,origin:req.headers.origin!==undefined,audit:!!audit,check:!!this.callbacks.checkIn
+      });
     let proved:string|undefined;
     const reply = (status: number, accepted = 0) => {
       if (res.writableEnded || res.destroyed) return;
-      if(status>=400&&req.method==="POST"&&["/event","/check-in","/audit/mcp","/audit/rest"].includes(req.url??"")){
+      if(status>=400&&auditFailure){
         try{this.callbacks.audit?.refused?.(proved,req.url!,status)}catch{}
       }
       res.setHeader("Cache-Control", "no-store");
@@ -88,19 +94,7 @@ export class ConstellationEventServer {
       res.statusCode = status;
       res.end(JSON.stringify(status === 200 ? { ok: true, accepted } : { ok: false }));
     };
-    const media = req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() || "";
-    const audit=this.callbacks.audit;
-    const route=req.url||"";
-    const checkIn=route==="/check-in"&&!!(audit||this.callbacks.checkIn);
-    const reserved=!!audit&&["/audit/mcp","/audit/rest","/v1/logs","/v1/metrics","/v1/traces"].includes(route);
-    const telemetry=reserved&&route.startsWith("/v1/");
-    const [code, maxBytes, jsonl] = plan<[number, number, boolean]>("route", [
-      req.method, reserved||checkIn||route==="/event"?"/event":"", req.headers.origin !== undefined,
-      telemetry&&media==="application/x-protobuf"?"application/json":media
-    ]);
-    if (code !== 200) return reply(code);
-    if(checkIn&&media!=="application/json")return reply(415);
-    const limit=telemetry?2*1024*1024:maxBytes;
+    if(code!==200)return reply(code);
     const identify=()=>{
       if(!audit || req.headers["x-pulse-token"]!==undefined)return;
       const supplied=/^Bearer +([a-f0-9]{64})$/i.exec(req.headers.authorization||"")?.[1];

@@ -78,6 +78,26 @@ fn matching_action(a: &V, b: &V) -> bool {
         && (!a["principal"].is_string() || !b["principal"].is_string())
 }
 
+pub(crate) fn category(r: &V) -> Option<&'static str> {
+    let op = s(r, "op");
+    if !meaningful(op) || r["state"] != "success" || !(verified(r) || r["applied"] == true) {
+        return None;
+    }
+    Some(if mutating(op) {
+        "writes"
+    } else if op == "search" {
+        "searches"
+    } else {
+        "reads"
+    })
+}
+pub(crate) fn owner(r: &V) -> &str {
+    if r["evidence"] == "declared" || r["ambiguous"] == true {
+        "unknown"
+    } else {
+        s(r, "actor")
+    }
+}
 pub(crate) fn day(rows: &[&V], start: i64) -> V {
     let (mut activity, mut reported) = (json!({}), json!({}));
     let mut targets = BTreeMap::<(&str, &str, bool), usize>::new();
@@ -87,24 +107,34 @@ pub(crate) fn day(rows: &[&V], start: i64) -> V {
             continue;
         }
         let (op, path) = (s(r, "op"), s(r, "path"));
-        let claim = r["evidence"] == "declared";
-        let physical = r["applied"] == true && r["state"] == "success";
-        if !active_source(r) && !physical {
+        let claim = r["evidence"] == "declared" && r["applied"] != true;
+        let metric = if claim && active_source(r) && meaningful(op) {
+            if mutating(op) {
+                "writes"
+            } else if op == "search" {
+                "searches"
+            } else {
+                "reads"
+            }
+        } else if let Some(k) = category(r) {
+            k
+        } else {
             continue;
-        }
-        if !reader(r) && !writer(r) && op != "search" {
-            continue;
-        }
-        let actor = if claim { display(r) } else { s(r, "actor") };
+        };
+        let actor = if claim { display(r) } else { owner(r) };
         let group = if claim { &mut reported } else { &mut activity };
         let v = &mut group[actor];
-        if writer(r) {
+        if metric == "writes" {
             increment(v, "writes", 1);
             last.remove(&(path, claim));
             last.remove(&(s(r, "previous"), claim));
-        } else if reader(r) {
+        } else if metric == "reads" {
             increment(v, "reads", 1);
-            if !path.is_empty() && !last.entry((path, claim)).or_default().insert(host(r)) {
+            if !path.is_empty()
+                && (claim || verified(r))
+                && actor != "unknown"
+                && !last.entry((path, claim)).or_default().insert(host(r))
+            {
                 increment(v, "repeated", 1)
             }
         } else {

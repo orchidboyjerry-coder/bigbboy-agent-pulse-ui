@@ -315,6 +315,10 @@ pub(crate) fn diff(a: &[&str], b: &[&str], d: &mut V) {
         old = x + 1;
         new = y + 1;
     }
+    if changes.len() > 256 {
+        d["truncated"] = json!(true);
+        changes.truncate(256)
+    }
     d["hunks"] = V::Array(changes);
 }
 // Current, same-revision evidence. A whole-note tag never promotes every
@@ -440,10 +444,16 @@ pub(crate) fn preview(a: &V) -> V {
     let before = old.lines().collect::<Vec<_>>();
     let after = new.lines().collect::<Vec<_>>();
     let mut parts = vec![];
-    for h in rows(&a["hunks"]).iter().take(64) {
+    for h in rows(&a["hunks"]).iter().take(24) {
         let mut pair = json!({});
         for (key, line, n, body, available) in [
-            ("minus", "oldLine", "before", &before, a["original"] == true),
+            (
+                "minus",
+                "oldLine",
+                "before",
+                &before,
+                a["original"] == true || (a["hash"].is_string() && a["hash"] == fingerprint(old)),
+            ),
             ("plus", "newLine", "after", &after, true),
         ] {
             if !available {
@@ -464,4 +474,147 @@ pub(crate) fn preview(a: &V) -> V {
         parts.push(pair)
     }
     V::Array(parts)
+}
+
+// Resolve declarations against the durable history only after it has loaded.
+pub(crate) fn signature_changes<'a>(a: &V, history: impl Iterator<Item = &'a V>) -> V {
+    use std::collections::BTreeSet;
+    let summary = &a["summary"];
+    let path = s(a, "path");
+    let mut prior = BTreeSet::new();
+    let mut next = rows(&summary["signatures"])
+        .iter()
+        .filter_map(V::as_str)
+        .collect::<BTreeSet<_>>();
+    if summary["agentAuthored"] == true && summary["tagSource"] == "unknown" {
+        next.insert("unknown");
+    }
+    for r in history {
+        if r["op"] != "signature" || r["path"] != path {
+            continue;
+        }
+        if r["phase"] == "removed" {
+            prior.remove(s(r, "actor"));
+        } else {
+            prior.insert(s(r, "actor"));
+        }
+    }
+    let mut out = vec![];
+    for actor in prior.symmetric_difference(&next) {
+        let phase = if next.contains(actor) {
+            "declared"
+        } else {
+            "removed"
+        };
+        let mut scope = a["scope"].clone();
+        scope["at"] = a["now"].clone();
+        scope["actor"] = json!(actor);
+        out.extend_from_slice(rows(&crate::trace::parse(
+            &scope,
+            &json!({"op":"signature","phase":phase,"path":path}),
+        )));
+    }
+    V::Array(out)
+}
+fn config_path(path: &str) -> bool {
+    let p = path.replace('\\', "/").to_ascii_lowercase();
+    let bad = p.split('/').any(|piece| {
+        piece.is_empty()
+            || piece.starts_with('.')
+            || piece.contains(':')
+            || matches!(
+                piece,
+                "node_modules"
+                    | "workspace.json"
+                    | "workspace-mobile.json"
+                    | "cache"
+                    | "log"
+                    | "logs"
+            )
+    });
+    !bad && !p.starts_with("plugins/bigbboy-agent-pulse-ui/")
+        && p != "plugins/bigbboy-agent-pulse-ui"
+        && ![".tmp", ".swp", "~"].iter().any(|ext| p.ends_with(ext))
+}
+pub(crate) fn witness(a: &V) -> V {
+    let now = num(a, "now");
+    let mark = &a["mark"];
+    let time = num(mark, "at");
+    match s(a, "op") {
+        "limits" => json!({"bytes":524288,"lines":180000,"notes":8000,"previews":24}),
+        "config" => json!(config_path(s(a, "path"))),
+        "configChange" => {
+            let key = s(a, "path");
+            let status = if a["deleted"] == true {
+                "deleted"
+            } else if a["existing"] == true {
+                "modified"
+            } else {
+                "created"
+            };
+            let op = if key.starts_with("plugins/") && key.ends_with("/manifest.json") {
+                match status {
+                    "deleted" => "uninstall",
+                    "created" => "install",
+                    _ => "update",
+                }
+            } else if key.ends_with("/main.js") {
+                "update"
+            } else {
+                "config"
+            };
+            json!({"op":op,"phase":status})
+        }
+        "view" => json!(if matches!(
+            s(a, "extension").to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "avif" | "svg" | "tiff" | "tif"
+        ) {
+            "image"
+        } else {
+            "open"
+        }),
+        "input" => json!(
+            a["trusted"] == true
+                && a["focused"] == true
+                && matches!(
+                    s(a, "inputType"),
+                    "insertText"
+                        | "insertCompositionText"
+                        | "insertLineBreak"
+                        | "insertParagraph"
+                        | "deleteContentBackward"
+                        | "deleteContentForward"
+                        | "deleteWordBackward"
+                        | "deleteWordForward"
+                        | "deleteSoftLineBackward"
+                        | "deleteSoftLineForward"
+                )
+        ),
+        "edit" => json!(
+            mark["path"] == a["path"]
+                && mark["hash"].is_null()
+                && (0..=800).contains(&(now - time))
+                && num(a, "len") <= 524288
+        ),
+        "save" => json!(
+            mark["hash"].is_string()
+                && mark["hash"] == a["hash"]
+                && mark["path"] == a["path"]
+                && (0..30000).contains(&(now - time))
+        ),
+        "signature" => {
+            let mut stamp = rows(&a["signatures"])
+                .iter()
+                .filter_map(V::as_str)
+                .collect::<Vec<_>>()
+                .join("|");
+            if a["tag"] == true {
+                stamp.push_str(":tag:");
+                stamp.push_str(s(a, "tagSource"))
+            }
+            json!({"changed":stamp!=s(a,"prior"),"key":stamp})
+        }
+        "retain" => json!(num(a, "at") >= now - 7 * 86400000 && a["known"] == true),
+        _ => V::Null,
+    }
 }

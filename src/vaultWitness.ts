@@ -17,15 +17,15 @@ interface Summary {
   blocks:Block[];widths:number[];agentAuthored:boolean;tagSource?:string;
   hash:string; rows:string[]; properties:string[]; tags:string[]; links:string[]; signatures:string[]; cut:boolean;
 }
-const MAX_FILE=512*1024;
-const image=/\.(png|jpe?g|gif|webp|bmp|avif|svg|tiff?)$/i;
-const self="bigbboy-agent-pulse-ui";
+const witness=<T>(op:string,args:object)=>plan<T>("trace-witness",{op,...args});
+const limits=()=>witness<{bytes:number;lines:number;notes:number;previews:number}>("limits",{});
 const digest=(body:string)=>plan<Summary>("trace-digest",body.replace(/\r\n/g,"\n"));
 const disk=()=>desktopModule<typeof import("node:fs")>("node:fs");
 const paths=()=>desktopModule<typeof import("node:path")>("node:path");
 
 /** Never patch adapter methods. Consume actual Obsidian notifications and reuse the health scan. */
 export class VaultWitness {
+  private cap=limits();
   private snapshots=new Map<string,Summary>();
   private lines=0;
   private editor?:{path:string;at:number;hash?:string};
@@ -43,21 +43,18 @@ export class VaultWitness {
   constructor(private app:App,private book:EvidenceLedger,private pluginsChanged?:()=>void,private protectedPath:(p:string)=>boolean=()=>false){}
   trustInput(e:Event){
     this.editor=undefined;
-    if(!e.isTrusted||!(e instanceof InputEvent)||!e.target||!(e.target instanceof Element)||
-      !/^(insert(Text|CompositionText|LineBreak|Paragraph)|delete(Content|Word|SoftLine)(Backward|Forward))$/.test(e.inputType))return;
+    if(!(e instanceof InputEvent)||!(e.target instanceof Element))return;
     const pane=e.target.closest(".markdown-source-view");
     const view=this.app.workspace.getActiveViewOfType(MarkdownView);
-    if(!pane||!e.target.closest(".cm-content,textarea")||!view?.file||!view.containerEl.contains(pane))return;
+    const focused=!!pane&&!!e.target.closest(".cm-content,textarea")&&!!view?.containerEl.contains(pane);
+    if(!view?.file||!witness<boolean>("input",{trusted:e.isTrusted,focused,inputType:e.inputType}))return;
     this.editor={path:view.file.path,at:Date.now()};
   }
   editorChange(path:string|undefined,getText:()=>string){
     const mark=this.editor;
     if(!mark||path!==mark.path)return;
-    // Consume exactly one native beforeinput. Another programmatic transaction
-    // invalidates it, even if it happened within the same save debounce.
-    if(mark.hash||Date.now()-mark.at>800){this.editor=undefined;return}
     const text=getText();
-    if(text.length<=MAX_FILE)mark.hash=digest(text).hash;
+    if(witness<boolean>("edit",{mark,path,len:text.length,now:Date.now()}))mark.hash=digest(text).hash;
     else this.editor=undefined;
   }
   private forget(path:string){
@@ -71,78 +68,56 @@ export class VaultWitness {
     this.forget(path);this.snapshots.set(path,d);this.lines+=d.rows.length;
     const entry=file&&scanState(this.app).entries.get(file);
     if(entry&&!this.protectedPath(path)&&typeof WeakRef!=="undefined")this.recentText.set(path,new WeakRef(entry));
-    while(this.lines>180000||this.snapshots.size>8000)this.forget(this.snapshots.keys().next().value!);
-    const declarations=[...d.signatures];
-    if(d.agentAuthored&&d.tagSource==="unknown")declarations.push("unknown");
-    const key=declarations.join("|")+(d.agentAuthored?":tag":"");
-    const previous=this.signatures.get(path);
-    if(key===(previous??""))return;
-    if(key)this.signatures.set(path,key);else this.signatures.delete(path);
+    while(this.lines>this.cap.lines||this.snapshots.size>this.cap.notes)this.forget(this.snapshots.keys().next().value!);
+    const stamp=witness<{key:string;changed:boolean}>("signature",{prior:this.signatures.get(path),
+      tag:d.agentAuthored,tagSource:d.tagSource,signatures:d.signatures});
+    if(!stamp.changed)return;
+    if(stamp.key)this.signatures.set(path,stamp.key);else this.signatures.delete(path);
     void this.book.restored.then(()=>{
       if(this.closed||this.snapshots.get(path)!==d)return;
-      const existing=new Set<string>();
-      for(const r of this.book.list()){
-        if(r.op!=="signature"||r.path!==path)continue;
-        if(r.phase==="removed")existing.delete(r.actor);else existing.add(r.actor);
-      }
-      for(const actor of existing)if(!declarations.includes(actor)){
-        this.book.ingest({via:"signature",actor},{op:"signature",path,phase:"removed"});
-      }
-      for(const actor of declarations)if(!existing.has(actor)){
-        this.book.ingest({via:"signature",actor},{op:"signature",path,phase:"declared"});
-      }
+      this.book.signatures(path,{signatures:d.signatures,agentAuthored:d.agentAuthored,tagSource:d.tagSource});
     });
   }
   baseline(file:TFile,body:string){
-    if(this.closed||this.current.has(file.path)||this.snapshots.has(file.path)||body.length>MAX_FILE)return;
+    if(this.closed||this.current.has(file.path)||this.snapshots.has(file.path)||body.length>this.cap.bytes)return;
     this.remember(file.path,digest(body),file);
   }
   async contribution(path:string):Promise<Contribution|undefined>{
     const file=this.app.vault.getAbstractFileByPath(path);
-    if(this.closed||!(file instanceof TFile)||file.extension!=="md"||file.stat.size>MAX_FILE)return;
+    if(this.closed||!(file instanceof TFile)||file.extension!=="md"||file.stat.size>this.cap.bytes)return;
     if(!this.snapshots.has(path)&&!this.current.has(path)){
       const body=await observeNote(this.app,file).catch(()=>undefined);
       if(body!==undefined&&file.path===path)this.baseline(file,body);
     }
     const d=this.snapshots.get(path);
     if(!d||d.cut||this.current.has(path)||this.closed)return;
-    let current=path;
-    const history=this.book.list().reverse().filter(row=>{
-      if(!row.applied||row.path!==current||row.state!=="success")return false;
-      if(row.previous&&(row.op==="move"||row.op==="rename"))current=row.previous;
-      return true;
-    }).reverse();
-    return plan<Contribution>("trace-contribution",{path,hash:d.hash,widths:d.widths,blocks:d.blocks,
-      agentAuthored:d.agentAuthored,tagSource:d.tagSource,history});
+    return this.book.contribution<Contribution>(path,{hash:d.hash,widths:d.widths,blocks:d.blocks,
+      agentAuthored:d.agentAuthored,tagSource:d.tagSource});
   }
   preview(e:Operation){
-    if(!e.path||this.protectedPath(e.path)||Date.now()-e.at>7*86400000)return;
+    if(!e.path||this.protectedPath(e.path)||!witness<boolean>("retain",{now:Date.now(),at:e.at,known:!!this.book.get(e.id)}))return;
     return this.previews.get(e.id)?.pairs;
   }
   private async makePreview(e:Operation,hunks:Hunk[],d:Summary|undefined,prior:Promise<string>|undefined,body:string){
     if(!e.path||!hunks.length||this.protectedPath(e.path)||detectSecretRisk(body))return;
     const old=await prior?.catch(()=>undefined);
     if(this.closed||this.protectedPath(e.path)||old&&detectSecretRisk(old))return;
-    const original=old!=null&&digest(old).hash===d?.hash;
-    const pairs=plan<Pair[]>("trace-preview",{old:original?old.replace(/\r\n/g,"\n"):"",original,new:body.replace(/\r\n/g,"\n"),hunks:hunks.slice(0,24)});
+    const pairs=plan<Pair[]>("trace-preview",{old:old?.replace(/\r\n/g,"\n")??"",hash:d?.hash,new:body.replace(/\r\n/g,"\n"),hunks});
     this.previews.set(e.id,{at:e.at,pairs});
-    while(this.previews.size>24)this.previews.delete(this.previews.keys().next().value!);
+    while(this.previews.size>this.cap.previews)this.previews.delete(this.previews.keys().next().value!);
   }
   prune(now:number){
-    for(const [id,v]of this.previews)if(now-v.at>7*86400000||!this.book.get(id))this.previews.delete(id);
+    for(const [id,v]of this.previews)if(!witness<boolean>("retain",{now,at:v.at,known:!!this.book.get(id)}))this.previews.delete(id);
   }
   view(file:TFile|null){
     if(this.closed||!file)return;
-    const op=image.test(file.path)?"image":"open";
+    const op=witness<string>("view",{extension:file.extension});
     this.book.ingest({via:"vault",actor:"unknown"},{op,path:file.path});
-    if(file.extension==="md"&&file.stat.size<=MAX_FILE&&!this.snapshots.has(file.path))
+    if(file.extension==="md"&&file.stat.size<=this.cap.bytes&&!this.snapshots.has(file.path))
       void observeNote(this.app,file).then(body=>this.baseline(file,body)).catch(()=>{});
   }
   private delta(before:Summary,after:Summary){
-    const d=plan<Partial<Operation>>("trace-delta",[before,after]);
-    if(d.hunks&&d.hunks.length>256){d.truncated=true;d.hunks=d.hunks.slice(0,256)}
-    d.beforeHash=before.hash;d.afterHash=after.hash;
-    return d;
+    return plan<Partial<Operation>>("trace-delta",[before,after]);
   }
   change(file:TAbstractFile,op:"create"|"modify"|"delete"|"move",previous?:string){
     if(this.closed||!(file instanceof TFile))return;
@@ -166,7 +141,7 @@ export class VaultWitness {
       }
       return;
     }
-    if(file.extension!=="md"||file.stat?.size>MAX_FILE){
+    if(file.extension!=="md"||file.stat?.size>this.cap.bytes){
       this.forget(p);this.current.delete(p);row();
       return;
     }
@@ -177,10 +152,10 @@ export class VaultWitness {
     invalidateObservation(this.app,file);
     const seen=row();
     void observeNote(this.app,file).then(body=>{
-      if(this.closed||this.current.get(p)!==seq||body.length>MAX_FILE)return;
+      if(this.closed||this.current.get(p)!==seq||body.length>this.cap.bytes)return;
       const after=digest(body);
       const delta:Partial<Operation>=before?this.delta(before,after):{afterHash:after.hash};
-      const human=mark&&mark.hash===after.hash&&mark.at<=at&&at-mark.at<30000;
+      const human=witness<boolean>("save",{mark,hash:after.hash,path:p,now:at});
       if(this.editor===mark)this.editor=undefined;
       if(seen){
         this.book.enrichEffect(seen.id,delta,!!human);
@@ -229,10 +204,7 @@ export class VaultWitness {
       this.watcher.on("error",()=>{this.configAvailable=false;this.watcher?.close()});
     }catch{this.configAvailable=false}
   }
-  private accept(p:string){
-    return !!p&&!p.split("/").some(k=>!k||k.startsWith(".")||k==="node_modules"||k.includes(":"))&&
-      p!=="plugins/"+self&&!p.startsWith("plugins/"+self+"/")&&!/(?:^|\/)(?:workspace(-mobile)?\.json|cache|logs?)(?:\/|$)|(?:\.tmp|\.swp|~)$/i.test(p);
-  }
+  private accept(path:string){return witness<boolean>("config",{path})}
   private async configFile(base:string,p:string,initial:boolean){
     const fs=disk().promises,full=paths().join(base,p),before=this.configs.get(p);
     const stat=await fs.lstat(full).catch(()=>undefined);
@@ -253,8 +225,8 @@ export class VaultWitness {
     if(before===key)return;
     if(key)this.configs.set(p,key);else this.configs.delete(p);
     if(initial)return;
-    const op=manifest?(!stat?"uninstall":!before?"install":"update"):p.endsWith("/main.js")?"update":"config";
-    this.book.ingest({actor:"unknown",via:"config"},{op,path:this.book.config+"/"+p,plugin:id,version,phase:stat?before?"modified":"created":"deleted"});
+    const event=witness<TraceData>("configChange",{path:p,existing:!!before,deleted:!stat});
+    this.book.ingest({actor:"unknown",via:"config"},{...event,path:this.book.config+"/"+p,plugin:id,version});
   }
   stop(){
     this.closed=true;
